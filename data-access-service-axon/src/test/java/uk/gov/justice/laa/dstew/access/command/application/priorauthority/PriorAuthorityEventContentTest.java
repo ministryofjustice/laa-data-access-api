@@ -67,7 +67,10 @@ class PriorAuthorityEventContentTest {
             AT,
             AT,
             new ExpertFeeInformation(
-                new BigDecimal("10.00"), new BigDecimal("20.50"), new TimeRequested(3, 15)),
+                new BigDecimal("10.00"),
+                new BigDecimal("20.50"),
+                new TimeRequested(3, 15),
+                new BigDecimal("30.50")),
             new DisbursementInformation(new BigDecimal("30.00")),
             new ApportionmentInformation(new BigDecimal("40.00")));
 
@@ -81,7 +84,7 @@ class PriorAuthorityEventContentTest {
             "expertFee",
             "disbursementInformation",
             "apportionmentInformation");
-    assertThat(split.kept().get("overallDecision").asText()).isEqualTo("GRANTED");
+    assertThat(split.kept().get("overallDecision").asString()).isEqualTo("GRANTED");
     assertThat(rejoin(split, PriorAuthorityDecisionMadeEvent.class))
         .usingRecursiveComparison()
         .isEqualTo(event);

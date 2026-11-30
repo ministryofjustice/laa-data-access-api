@@ -83,8 +83,7 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
   void givenSubmittedExpert_whenRefused_thenPersistsRefusal() {
     var priorAuthorityId = submittedAndAssigned(expertDraft(fixedRateCosts()));
     var request =
-        decisionRequest(
-            DecisionStatus.REFUSED, "Insufficient justification provided", BigDecimal.ZERO);
+        decisionRequest(DecisionStatus.REFUSED, "Insufficient justification provided", null);
 
     assertThat(patchDecision(priorAuthorityId, request).getStatusCode())
         .isEqualTo(HttpStatus.NO_CONTENT);
@@ -94,10 +93,12 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
   }
 
   @ParameterizedTest
-  @CsvSource({
-    "GRANTED, 150, PRIOR_AUTHORITY_MAKE_DECISION_GRANTED",
-    "REFUSED, 0, PRIOR_AUTHORITY_MAKE_DECISION_REFUSED"
-  })
+  @CsvSource(
+      value = {
+        "GRANTED, 150, PRIOR_AUTHORITY_MAKE_DECISION_GRANTED",
+        "REFUSED, NULL, PRIOR_AUTHORITY_MAKE_DECISION_REFUSED"
+      },
+      nullValues = "NULL")
   void givenDecidedPriorAuthority_whenGetHistory_thenIncludesDecisionEventType(
       DecisionStatus decision, BigDecimal amountGranted, PriorAuthorityEventType expected) {
     var draft = disbursementDraft();
@@ -133,7 +134,7 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
     var grant =
         decisionRequest(
             DecisionStatus.GRANTED, "Granted as per policy guidelines", BigDecimal.valueOf(150));
-    var refuse = decisionRequest(DecisionStatus.REFUSED, "Actually refused", BigDecimal.ZERO);
+    var refuse = decisionRequest(DecisionStatus.REFUSED, "Actually refused", null);
 
     assertThat(patchDecision(priorAuthorityId, grant).getStatusCode())
         .isEqualTo(HttpStatus.NO_CONTENT);
@@ -201,9 +202,7 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
     eraseContent(priorAuthorityId, "access.PriorAuthoritySubmitted");
     eraseContent(priorAuthorityId, "access.PriorAuthorityDecisionMade");
 
-    var refuse =
-        decisionRequest(DecisionStatus.REFUSED, "Refused", BigDecimal.ZERO)
-            .priorAuthorityVersion(1L);
+    var refuse = decisionRequest(DecisionStatus.REFUSED, "Refused", null).priorAuthorityVersion(1L);
 
     assertThat(patchDecision(priorAuthorityId, refuse).getStatusCode())
         .isEqualTo(HttpStatus.CONFLICT);
@@ -253,9 +252,7 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
 
     var staleDecision =
         decisionRequest(
-                DecisionStatus.REFUSED,
-                "Second decision attempt using a stale version",
-                BigDecimal.ZERO)
+                DecisionStatus.REFUSED, "Second decision attempt using a stale version", null)
             .priorAuthorityVersion(staleVersion);
 
     assertThat(patchDecision(priorAuthorityId, staleDecision).getStatusCode())
@@ -339,6 +336,96 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
     assertThat(decisionDataVersionCount(priorAuthorityId)).isZero();
   }
 
+  @Test
+  void givenHourlyExpert_whenDecisionWithGrantedTotalAmount_thenRecordedAndOriginalUnchanged() {
+    var priorAuthorityId = submittedAndAssigned(expertDraft(hourlyCosts()));
+    var request =
+        decisionRequest(DecisionStatus.GRANTED, "Granted", BigDecimal.valueOf(162.50))
+            .expert(
+                new ExpertMakePriorAuthorityDecisionRequest()
+                    .grantedHourlyRateAmount(BigDecimal.valueOf(50))
+                    .grantedTime(DecisionTimeRequested.builder().hours(3).minutes(15).build())
+                    .grantedTotalAmount(BigDecimal.valueOf(162.50)));
+
+    assertThat(patchDecision(priorAuthorityId, request).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+
+    projectionAwaiter.awaitDecidedPriorAuthority(priorAuthorityId);
+    var response = getPriorAuthority(priorAuthorityId);
+    assertThat(response.getDecisionDetails().getExpert().getGrantedTotalAmount())
+        .isEqualByComparingTo("162.50");
+    assertThat(response.getExpertDetails().getExpertCosts().getTotalAmount())
+        .isEqualByComparingTo("250");
+  }
+
+  @Test
+  void givenFixedRateExpert_whenDecisionWithGrantedTotalAmount_thenRecordedAndOriginalUnchanged() {
+    var priorAuthorityId = submittedAndAssigned(expertDraft(fixedRateCosts()));
+    var request =
+        decisionRequest(DecisionStatus.GRANTED, "Granted", BigDecimal.valueOf(1200))
+            .expert(
+                new ExpertMakePriorAuthorityDecisionRequest()
+                    .grantedFixedRateAmount(BigDecimal.valueOf(1200))
+                    .grantedTotalAmount(BigDecimal.valueOf(1200)));
+
+    assertThat(patchDecision(priorAuthorityId, request).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+
+    projectionAwaiter.awaitDecidedPriorAuthority(priorAuthorityId);
+    var response = getPriorAuthority(priorAuthorityId);
+    assertThat(response.getDecisionDetails().getExpert().getGrantedTotalAmount())
+        .isEqualByComparingTo("1200");
+    assertThat(response.getExpertDetails().getExpertCosts().getTotalAmount())
+        .isEqualByComparingTo("1500");
+  }
+
+  @Test
+  void givenDisbursement_whenDecisionWithGrantedTotalAmount_thenReturnsBadRequest() {
+    var priorAuthorityId = submittedAndAssigned(disbursementDraft());
+    var request =
+        decisionRequest(DecisionStatus.GRANTED, "Granted", BigDecimal.valueOf(150))
+            .expert(
+                new ExpertMakePriorAuthorityDecisionRequest()
+                    .grantedTotalAmount(BigDecimal.valueOf(150)));
+
+    var response = patchDecision(priorAuthorityId, request);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(response.getBody())
+        .contains("expert.grantedTotalAmount is only permitted for EXPERT prior authorities");
+    assertThat(decisionDataVersionCount(priorAuthorityId)).isZero();
+  }
+
+  @Test
+  void givenGrantedWithoutAmountOrDate_whenDecision_thenReturnsBadRequest() {
+    var priorAuthorityId = submittedAndAssigned(disbursementDraft());
+    var request = decisionRequest(DecisionStatus.GRANTED, "Granted", null);
+
+    var response = patchDecision(priorAuthorityId, request);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(response.getBody())
+        .contains(
+            "amountGranted is required when decision is GRANTED",
+            "dateGranted is required when decision is GRANTED");
+    assertThat(decisionDataVersionCount(priorAuthorityId)).isZero();
+  }
+
+  @Test
+  void givenRefusedWithAmountAndDate_whenDecision_thenReturnsBadRequest() {
+    var priorAuthorityId = submittedAndAssigned(disbursementDraft());
+    var request = decisionRequest(DecisionStatus.REFUSED, "Refused", BigDecimal.ZERO);
+
+    var response = patchDecision(priorAuthorityId, request);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(response.getBody())
+        .contains(
+            "amountGranted must not be provided when decision is REFUSED",
+            "dateGranted must not be provided when decision is REFUSED");
+    assertThat(decisionDataVersionCount(priorAuthorityId)).isZero();
+  }
+
   private void assertDecisionPersisted(
       UUID priorAuthorityId, DecisionEnum decision, String justification) {
     assertThat(decisionDataVersionCount(priorAuthorityId)).isOne();
@@ -393,7 +480,7 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
         .decision(decision)
         .decisionJustification(justification)
         .amountGranted(amountGranted)
-        .dateGranted(DATE_GRANTED)
+        .dateGranted(amountGranted == null ? null : DATE_GRANTED)
         .eventHistory(new EventHistoryRequest())
         .priorAuthorityVersion(0L);
   }

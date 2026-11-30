@@ -15,8 +15,8 @@ pluginManagement {
     }
 
     plugins {
-        id 'uk.gov.justice.service.laa.laa-spring-boot-gradle-plugin' version '4.0.0'
-        id 'org.openapi.generator' version '7.26.0'
+        id 'uk.gov.justice.service.laa.laa-spring-boot-gradle-plugin' version '4.1.1'
+        id 'org.openapi.generator' version '7.27.0'
     }
 }
 
@@ -24,5 +24,4 @@ rootProject.name = 'laa-data-access-api'
 
 include 'data-access-api'
 include 'data-access-service-axon'
-include 'data-access-shared'
 include 'data-access-tools'

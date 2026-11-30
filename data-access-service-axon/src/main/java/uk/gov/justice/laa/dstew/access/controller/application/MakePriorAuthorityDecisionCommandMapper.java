@@ -38,7 +38,7 @@ public class MakePriorAuthorityDecisionCommandMapper {
         expertFeeInformation(request.getExpert()),
         disbursementInformation(request.getDisbursement()),
         apportionmentInformation(request.getApportionment()),
-        request.getDateGranted().toInstant(),
+        request.getDateGranted() == null ? null : request.getDateGranted().toInstant(),
         Instant.now());
   }
 
@@ -47,7 +47,7 @@ public class MakePriorAuthorityDecisionCommandMapper {
     return value == null
         ? null
         : ApportionmentInformation.builder()
-            .newClientShareAmount(value.getNewClientShareAmount())
+            .grantedClientShareAmount(value.getGrantedClientShareAmount())
             .build();
   }
 
@@ -55,16 +55,17 @@ public class MakePriorAuthorityDecisionCommandMapper {
       DisbursementMakePriorAuthorityDecisionRequest value) {
     return value == null
         ? null
-        : DisbursementInformation.builder().newAmount(value.getNewAmount()).build();
+        : DisbursementInformation.builder().grantedAmount(value.getGrantedAmount()).build();
   }
 
   private ExpertFeeInformation expertFeeInformation(ExpertMakePriorAuthorityDecisionRequest value) {
     return value == null
         ? null
         : ExpertFeeInformation.builder()
-            .newFixedRateAmount(value.getNewFixedRateAmount())
-            .newHourlyRateAmount(value.getNewHourlyRateAmount())
+            .grantedFixedRateAmount(value.getGrantedFixedRateAmount())
+            .grantedHourlyRateAmount(value.getGrantedHourlyRateAmount())
             .grantedTime(toTimeRequested(value.getGrantedTime()))
+            .grantedTotalAmount(value.getGrantedTotalAmount())
             .build();
   }
 

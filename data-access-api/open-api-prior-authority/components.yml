@@ -5,8 +5,6 @@ components:
       required:
         - decision
         - decisionJustification
-        - amountGranted
-        - dateGranted
         - eventHistory
         - priorAuthorityVersion
       properties:
@@ -16,9 +14,11 @@ components:
           type: string
         amountGranted:
           type: number
+          description: Required when decision is GRANTED; must be omitted when decision is REFUSED.
         dateGranted:
           type: string
           format: date-time
+          description: Required when decision is GRANTED; must be omitted when decision is REFUSED.
         eventHistory:
           $ref: "../open-api-common/components.yml#/components/schemas/EventHistoryRequest"
         priorAuthorityVersion:
@@ -33,34 +33,81 @@ components:
         apportionment:
           $ref: "#/components/schemas/ApportionmentMakePriorAuthorityDecisionRequest"
 
+    MakePriorAuthorityDecisionValidationRequest:
+      description: >-
+        Rules that depend on the decision value. Requests are sent as
+        MakePriorAuthorityDecisionRequest; this schema only documents which fields are required or
+        must be omitted for each decision.
+      allOf:
+        - $ref: "#/components/schemas/MakePriorAuthorityDecisionRequest"
+      oneOf:
+        - title: GRANTED
+          description: amountGranted and dateGranted are required.
+          type: object
+          properties:
+            decision:
+              type: string
+              enum: [GRANTED]
+            amountGranted:
+              type: number
+              description: Required when decision is GRANTED.
+            dateGranted:
+              type: string
+              format: date-time
+              description: Required when decision is GRANTED.
+          required:
+            - decision
+            - amountGranted
+            - dateGranted
+        - title: REFUSED
+          description: amountGranted and dateGranted must be omitted.
+          type: object
+          properties:
+            decision:
+              type: string
+              enum: [REFUSED]
+            amountGranted:
+              description: Must be omitted when decision is REFUSED.
+              not: {}
+            dateGranted:
+              description: Must be omitted when decision is REFUSED.
+              not: {}
+          required:
+            - decision
+
     ApportionmentMakePriorAuthorityDecisionRequest:
       type: object
       description: Optional apportionment details for the decision
       properties:
-        newClientShareAmount:
+        grantedClientShareAmount:
           type: number
-          description: New client share amount if applicable
+          description: Amount granted by the Caseworker as the client's share of a cost apportioned between parties, whether or not it differs from the amount requested.
 
     DisbursementMakePriorAuthorityDecisionRequest:
       type: object
       description: Optional disbursement details for the decision
       properties:
-        newAmount:
+        grantedAmount:
           type: number
-          description: New amount if applicable
+          description: The disbursement amount granted by the Caseworker as part of the decision, whether or not it differs from the amount requested.
 
     ExpertMakePriorAuthorityDecisionRequest:
       type: object
-      description: Optional expert details for the decision
+      description: Optional expert values granted by the Caseworker. Supply either a fixed or an hourly rate amount, not both.
       properties:
-        newFixedRateAmount:
+        grantedFixedRateAmount:
           type: number
-          description: New fixed rate amount if applicable
-        newHourlyRateAmount:
+          description: Fixed rate amount granted by the Caseworker as part of the decision, whether or not it differs from the amount requested. Only for fixed-rate expert fees; mutually exclusive with grantedHourlyRateAmount.
+        grantedHourlyRateAmount:
           type: number
-          description: New hourly rate amount if applicable
+          description: Hourly rate amount granted by the Caseworker as part of the decision, whether or not it differs from the amount requested. Only for hourly-rate expert fees; mutually exclusive with grantedFixedRateAmount.
         grantedTime:
           $ref: "#/components/schemas/DecisionTimeRequested"
+        grantedTotalAmount:
+          type: number
+          description: >-
+            Total amount granted by the Caseworker for the expert (fixed-rate or hourly-rate).
+            May differ from the Provider's originally requested totalAmount, which is unchanged.
 
     PriorAuthorityResponse:
       type: object
@@ -216,26 +263,41 @@ components:
         disbursementDetails:
           $ref: "#/components/schemas/SubmitDisbursementDetails"
       oneOf:
-        - type: object
+        - title: EXPERT
+          description: expertDetails is required.
+          type: object
           properties:
             priorAuthorityType:
               type: string
               enum: [EXPERT]
+            expertDetails:
+              $ref: "#/components/schemas/SubmitExpertDetails"
           required:
+            - priorAuthorityType
             - expertDetails
-        - type: object
+        - title: COUNSEL
+          description: counselDetails is required.
+          type: object
           properties:
             priorAuthorityType:
               type: string
               enum: [COUNSEL]
+            counselDetails:
+              $ref: "#/components/schemas/SubmitCounselDetails"
           required:
+            - priorAuthorityType
             - counselDetails
-        - type: object
+        - title: DISBURSEMENT
+          description: disbursementDetails is required.
+          type: object
           properties:
             priorAuthorityType:
               type: string
               enum: [DISBURSEMENT]
+            disbursementDetails:
+              $ref: "#/components/schemas/SubmitDisbursementDetails"
           required:
+            - priorAuthorityType
             - disbursementDetails
 
     SubmitExpertDetails:
@@ -561,35 +623,46 @@ components:
           format: date-time
           description: Date granted if decision is GRANTED
         expert:
-          description: Expert fee details if applicable
+          description: Expert values granted by the Caseworker. Contains either a fixed or an hourly rate amount, not both.
           allOf:
             - $ref: "#/components/schemas/ExpertFeeInformation"
         disbursement:
-          description: Disbursement details if applicable
+          description: Optional disbursement value granted by the Caseworker
           allOf:
             - $ref: "#/components/schemas/DisbursementInformation"
         apportionment:
-          description: Apportionment details if applicable
+          description: Optional apportionment value granted by the Caseworker
           allOf:
-            - $ref: "#/components/schemas/Apportionment"
+            - $ref: "#/components/schemas/ApportionmentInformation"
 
     ExpertFeeInformation:
       type: object
-      description: Expert fee information for a prior authority decision
+      description: Expert values granted by the Caseworker. Contains either a fixed or an hourly rate amount, not both.
       properties:
-        newFixedRateAmount:
+        grantedFixedRateAmount:
           type: number
-          description: New fixed rate amount if applicable
-        newHourlyRateAmount:
+          description: Fixed rate amount granted by the Caseworker as part of the decision, whether or not it differs from the amount requested. Only for fixed-rate expert fees; mutually exclusive with grantedHourlyRateAmount.
+        grantedHourlyRateAmount:
           type: number
-          description: New hourly rate amount if applicable
+          description: Hourly rate amount granted by the Caseworker as part of the decision, whether or not it differs from the amount requested. Only for hourly-rate expert fees; mutually exclusive with grantedFixedRateAmount.
         grantedTime:
           $ref: "#/components/schemas/TimeRequested"
+        grantedTotalAmount:
+          type: number
+          description: Total amount granted by the Caseworker for the expert
 
     DisbursementInformation:
       type: object
-      description: Disbursement information for a prior authority decision
+      description: Optional disbursement value granted by the Caseworker
       properties:
-        newAmount:
+        grantedAmount:
           type: number
-          description: New disbursement amount if applicable
+          description: The disbursement amount granted by the Caseworker as part of the decision, whether or not it differs from the amount requested.
+
+    ApportionmentInformation:
+      type: object
+      description: Optional apportionment value granted by the Caseworker
+      properties:
+        grantedClientShareAmount:
+          type: number
+          description: Amount granted by the Caseworker as the client's share of a cost apportioned between parties, whether or not it differs from the amount requested.

@@ -28,6 +28,11 @@ public class AxonEventProcessingConfig {
     this.reportingErrorHandler = reportingErrorHandler;
   }
 
+  @Bean("projectionErrorDelegate")
+  static PropagatingErrorHandler projectionErrorDelegate() {
+    return PropagatingErrorHandler.instance();
+  }
+
   @Bean
   EventProcessorDefinition applicationProjectionProcessor(
       ObjectProvider<EventContentSeparator> separator,

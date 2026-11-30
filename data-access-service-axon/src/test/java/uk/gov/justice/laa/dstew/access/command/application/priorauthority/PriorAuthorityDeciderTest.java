@@ -12,6 +12,7 @@ import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.decision.MakePriorAuthorityDecisionCommand;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.decision.PriorAuthorityDecisionMadeEvent;
@@ -177,13 +178,46 @@ class PriorAuthorityDeciderTest {
             "expert.grantedTime is only permitted for EXPERT prior authorities with HOURLY billing");
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"HOURLY", "FIXED_RATE"})
+  void givenExpert_whenDecideDecisionWithGrantedTotalAmount_thenReturnsEvent(String billingType) {
+    PriorAuthorityState state = submittedState(UUID.randomUUID(), UUID.randomUUID(), 4L);
+    state.billingType = billingType;
+    MakePriorAuthorityDecisionCommand command =
+        decisionCommand(
+            state,
+            ExpertFeeInformation.builder().grantedTotalAmount(BigDecimal.valueOf(250)).build());
+
+    assertThat(PriorAuthorityDecider.decideDecision(state, command)).isPresent();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"DISBURSEMENT", "COUNSEL"})
+  void givenNonExpert_whenDecideDecisionWithGrantedTotalAmount_thenThrowsValidation(
+      String priorAuthorityType) {
+    PriorAuthorityState state = submittedState(UUID.randomUUID(), UUID.randomUUID(), 4L);
+    state.priorAuthorityType = priorAuthorityType;
+    MakePriorAuthorityDecisionCommand command =
+        decisionCommand(
+            state,
+            ExpertFeeInformation.builder().grantedTotalAmount(BigDecimal.valueOf(250)).build());
+
+    assertThatThrownBy(() -> PriorAuthorityDecider.decideDecision(state, command))
+        .isInstanceOf(ValidationException.class)
+        .extracting(ValidationException.class::cast)
+        .extracting(ValidationException::errors)
+        .asInstanceOf(InstanceOfAssertFactories.LIST)
+        .containsExactly(
+            "expert.grantedTotalAmount is only permitted for EXPERT prior authorities");
+  }
+
   @Test
   void givenFixedRateExpertWithoutTimeOverride_whenDecideDecision_thenReturnsEvent() {
     PriorAuthorityState state = submittedState(UUID.randomUUID(), UUID.randomUUID(), 4L);
     state.billingType = BillingType.FIXED_RATE.name();
     MakePriorAuthorityDecisionCommand command =
         decisionCommand(
-            state, ExpertFeeInformation.builder().newFixedRateAmount(BigDecimal.TEN).build());
+            state, ExpertFeeInformation.builder().grantedFixedRateAmount(BigDecimal.TEN).build());
 
     Optional<PriorAuthorityDecisionMadeEvent> result =
         PriorAuthorityDecider.decideDecision(state, command);
@@ -212,6 +246,43 @@ class PriorAuthorityDeciderTest {
 
     assertThatThrownBy(() -> PriorAuthorityDecider.decideDecision(state, command))
         .isInstanceOf(ValidationException.class);
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      value = {
+        "GRANTED,NULL,true,amountGranted is required when decision is GRANTED",
+        "GRANTED,100,false,dateGranted is required when decision is GRANTED",
+        "REFUSED,0,false,amountGranted must not be provided when decision is REFUSED",
+        "REFUSED,NULL,true,dateGranted must not be provided when decision is REFUSED"
+      },
+      nullValues = "NULL")
+  void givenInvalidGrantedFields_whenDecideDecision_thenThrowsValidation(
+      String decision, BigDecimal amountGranted, boolean withDateGranted, String expectedError) {
+    PriorAuthorityState state = submittedState(UUID.randomUUID(), UUID.randomUUID(), 0L);
+    MakePriorAuthorityDecisionCommand command =
+        decisionCommand(state, decision, amountGranted, withDateGranted ? OCCURRED_AT : null);
+
+    assertThatThrownBy(() -> PriorAuthorityDecider.decideDecision(state, command))
+        .isInstanceOf(ValidationException.class)
+        .extracting(ValidationException.class::cast)
+        .extracting(ValidationException::errors)
+        .asInstanceOf(InstanceOfAssertFactories.LIST)
+        .containsExactly(expectedError);
+  }
+
+  @Test
+  void givenRefusedWithoutGrantedFields_whenDecideDecision_thenReturnsEventWithoutThem() {
+    PriorAuthorityState state = submittedState(UUID.randomUUID(), UUID.randomUUID(), 0L);
+    MakePriorAuthorityDecisionCommand command = decisionCommand(state, "REFUSED", null, null);
+
+    Optional<PriorAuthorityDecisionMadeEvent> result =
+        PriorAuthorityDecider.decideDecision(state, command);
+
+    assertThat(result).isPresent();
+    assertThat(result.get().overallDecision()).isEqualTo("REFUSED");
+    assertThat(result.get().amountGranted()).isNull();
+    assertThat(result.get().dateGranted()).isNull();
   }
 
   @Test
@@ -250,11 +321,11 @@ class PriorAuthorityDeciderTest {
             1L,
             "REFUSED",
             "Recorded",
-            BigDecimal.ZERO,
             null,
             null,
             null,
-            OCCURRED_AT,
+            null,
+            null,
             OCCURRED_AT);
 
     assertThatThrownBy(() -> PriorAuthorityDecider.decideDecision(state, command))
@@ -421,6 +492,22 @@ class PriorAuthorityDeciderTest {
         null,
         null,
         OCCURRED_AT,
+        OCCURRED_AT);
+  }
+
+  private static MakePriorAuthorityDecisionCommand decisionCommand(
+      PriorAuthorityState state, String decision, BigDecimal amountGranted, Instant dateGranted) {
+    return new MakePriorAuthorityDecisionCommand(
+        state.priorAuthorityId,
+        TestJwtDecoderConfig.CASEWORKER_ID,
+        state.dataVersion,
+        decision,
+        "Recorded",
+        amountGranted,
+        null,
+        null,
+        null,
+        dateGranted,
         OCCURRED_AT);
   }
 

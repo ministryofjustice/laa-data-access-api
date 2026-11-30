@@ -8,7 +8,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.Duration;
 import org.axonframework.extension.spring.config.EventProcessorDefinition;
 import org.axonframework.extension.spring.config.EventProcessorSettings;
 import org.axonframework.messaging.core.annotation.Namespace;
@@ -19,29 +18,32 @@ import org.axonframework.messaging.eventhandling.processing.subscribing.Subscrib
 import org.axonframework.messaging.eventstreaming.StreamableEventSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentSeparator;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
 import uk.gov.justice.laa.dstew.access.eventcontent.axon.ContentReadingEventSource;
-import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
 import uk.gov.justice.laa.dstew.access.observability.ReportingErrorHandler;
 
 @ExtendWith(MockitoExtension.class)
 class AxonEventProcessingConfigTest {
 
-  @Mock private PooledStreamingEventProcessorConfiguration pooledConfiguration;
-  @Mock private ObjectProvider<EventContentSeparator> separator;
+  @Mock private StreamableEventSource eventSource;
   @Mock private ObjectProvider<EventContentStore> store;
   @Mock private ObjectProvider<EventConverter> converter;
-  @Mock private StreamableEventSource eventSource;
+  @Mock private ObjectProvider<EventContentSeparator> separator;
+  @Mock private ReportingErrorHandler reportingErrorHandler;
+  @Mock private PooledStreamingEventProcessorConfiguration pooledConfiguration;
 
-  private final ReportingErrorHandler reportingErrorHandler =
-      new ReportingErrorHandler(new ErrorReporter(), Duration.ofMinutes(5));
+  @InjectMocks private AxonEventProcessingConfig config;
 
-  private final AxonEventProcessingConfig config =
-      new AxonEventProcessingConfig(reportingErrorHandler);
+  @Test
+  void projectionErrorDelegateUsesPropagatingErrorHandler() {
+    assertThat(AxonEventProcessingConfig.projectionErrorDelegate())
+        .isSameAs(PropagatingErrorHandler.instance());
+  }
 
   @Test
   void priorAuthorityProjectionProcessorBeanUsesPooledStreamingWithCorrectNamespace() {

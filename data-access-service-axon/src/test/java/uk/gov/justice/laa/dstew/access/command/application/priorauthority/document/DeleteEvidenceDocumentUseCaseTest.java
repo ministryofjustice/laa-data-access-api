@@ -7,12 +7,13 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -45,22 +46,24 @@ class DeleteEvidenceDocumentUseCaseTest {
 
   private static final AuthenticatedCaller CALLER =
       new AuthenticatedCaller(Optional.empty(), Set.of(), Set.of("1A001B"), Set.of());
+  private static final Clock CLOCK = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
 
+  @Mock private SdsService sdsService;
   @Mock private QueryGateway queryGateway;
+  @Mock private ErrorReporter errorReporter;
   @Mock private RetryingCommandDispatcher dispatcher;
 
   private static Stream<Arguments> missingDrafts() {
     return Stream.of(Arguments.of(PriorAuthorityDraftSummary.NONE), Arguments.of((Object) null));
   }
 
-  @Mock private SdsService sdsService;
-
   @ParameterizedTest
   @NullAndEmptySource
   @ValueSource(strings = {"evidence.pdf", "evidence.PDF", "evidence.png", "evidence"})
   void givenDraftExists_whenExecute_thenDispatchesBeforeDeletingTheSdsFile(String filename) {
-    DeletePriorAuthorityDocumentUseCase useCase =
-        new DeletePriorAuthorityDocumentUseCase(queryGateway, dispatcher, sdsService);
+    final DeletePriorAuthorityDocumentUseCase useCase =
+        new DeletePriorAuthorityDocumentUseCase(
+            queryGateway, dispatcher, sdsService, errorReporter, CLOCK);
     UUID priorAuthorityId = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
     stubDraft(
@@ -83,8 +86,9 @@ class DeleteEvidenceDocumentUseCaseTest {
 
   @Test
   void givenSdsDeletionFails_whenExecute_thenDoesNotPropagateTheFailure() {
-    DeletePriorAuthorityDocumentUseCase useCase =
-        new DeletePriorAuthorityDocumentUseCase(queryGateway, dispatcher, sdsService);
+    final DeletePriorAuthorityDocumentUseCase useCase =
+        new DeletePriorAuthorityDocumentUseCase(
+            queryGateway, dispatcher, sdsService, errorReporter, CLOCK);
     UUID priorAuthorityId = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
     stubDraft(
@@ -105,10 +109,9 @@ class DeleteEvidenceDocumentUseCaseTest {
 
   @Test
   void givenSdsDeletionFails_whenExecute_thenReportsToSentry() {
-    ErrorReporter errorReporter = mock(ErrorReporter.class);
-    DeletePriorAuthorityDocumentUseCase useCase =
+    final DeletePriorAuthorityDocumentUseCase useCase =
         new DeletePriorAuthorityDocumentUseCase(
-            queryGateway, dispatcher, sdsService, errorReporter);
+            queryGateway, dispatcher, sdsService, errorReporter, CLOCK);
     UUID priorAuthorityId = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
     stubDraft(
@@ -131,7 +134,8 @@ class DeleteEvidenceDocumentUseCaseTest {
   void givenDraftMissing_whenExecute_thenThrowsNotFoundWithoutDeletingFromSds(
       PriorAuthorityDraftSummary missingDraft) {
     DeletePriorAuthorityDocumentUseCase useCase =
-        new DeletePriorAuthorityDocumentUseCase(queryGateway, dispatcher, sdsService);
+        new DeletePriorAuthorityDocumentUseCase(
+            queryGateway, dispatcher, sdsService, errorReporter, CLOCK);
     UUID priorAuthorityId = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
     stubDraft(priorAuthorityId, documentId, missingDraft);
@@ -152,7 +156,8 @@ class DeleteEvidenceDocumentUseCaseTest {
             any(PriorAuthorityDocumentDeleteCommand.class), eq(DocumentMetadata.class)))
         .thenReturn(pdfDocument(documentId).withFileSuffix(suffix));
 
-    new DeletePriorAuthorityDocumentUseCase(queryGateway, dispatcher, sdsService)
+    new DeletePriorAuthorityDocumentUseCase(
+            queryGateway, dispatcher, sdsService, errorReporter, CLOCK)
         .execute(ownerId, documentId, CALLER);
 
     verify(sdsService).deleteEvidenceFile(ownerId, documentId, documentId + suffix);
@@ -160,7 +165,7 @@ class DeleteEvidenceDocumentUseCaseTest {
 
   private DocumentMetadata pdfDocument(UUID documentId) {
     return new DocumentMetadata(
-        documentId, null, Instant.now(), 1L, "application/pdf", null, "test", false);
+        documentId, null, Instant.EPOCH, 1L, "application/pdf", null, "test", false);
   }
 
   private void stubDraft(UUID priorAuthorityId, UUID documentId, PriorAuthorityDraftSummary draft) {
