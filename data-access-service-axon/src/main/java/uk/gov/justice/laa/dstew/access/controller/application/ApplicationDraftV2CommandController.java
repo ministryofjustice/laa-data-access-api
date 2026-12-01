@@ -19,6 +19,7 @@ import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftV2Request;
 import uk.gov.justice.laa.dstew.access.model.SaveApplicationDraftV2Response;
 import uk.gov.justice.laa.dstew.access.model.ServiceName;
 import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftResponse;
+import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftV2Request;
 import uk.gov.justice.laa.dstew.access.model.UpdateApplicationDraftV2Request;
 import uk.gov.justice.laa.dstew.access.observability.logging.aspects.LogMethodArguments;
 import uk.gov.justice.laa.dstew.access.observability.logging.aspects.LogMethodResponse;
@@ -96,8 +97,12 @@ public class ApplicationDraftV2CommandController implements ApplicationDraftsV2A
   @LogMethodArguments
   @LogMethodResponse
   public ResponseEntity<SubmitApplicationDraftResponse> submitApplicationDraftV2(
-      ServiceName serviceName, UUID applicationId) {
-    SubmitApplicationDraftV2Command command = mapper.toSubmitCommand(applicationId);
+      ServiceName serviceName, UUID applicationId, SubmitApplicationDraftV2Request request) {
+    SubmitApplicationDraftV2Command command =
+        mapper.toSubmitCommand(
+            applicationId,
+            request == null ? null : request.getDraftVersion(),
+            authenticatedCallerFactory.currentCaller());
     URI location =
         ServletUriComponentsBuilder.fromCurrentContextPath()
             .path("/api/v0/applications/{id}")

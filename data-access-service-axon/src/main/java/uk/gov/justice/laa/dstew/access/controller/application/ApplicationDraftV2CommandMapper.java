@@ -57,8 +57,9 @@ public class ApplicationDraftV2CommandMapper {
   }
 
   /** Creates a submit command for the given v2 draft. */
-  public SubmitApplicationDraftV2Command toSubmitCommand(UUID applicationId) {
-    return new SubmitApplicationDraftV2Command(applicationId, Instant.now());
+  public SubmitApplicationDraftV2Command toSubmitCommand(
+      UUID applicationId, Long draftVersion, AuthenticatedCaller caller) {
+    return new SubmitApplicationDraftV2Command(applicationId, Instant.now(), draftVersion, caller);
   }
 
   private String serialiseBusinessRequest(Object request) {

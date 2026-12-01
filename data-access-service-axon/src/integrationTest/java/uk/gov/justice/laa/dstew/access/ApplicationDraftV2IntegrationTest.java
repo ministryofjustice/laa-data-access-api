@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
+import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.validApplicationContent;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -51,6 +52,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUpdatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.handler.SubmitApplicationDraftV2CommandHandler;
 import uk.gov.justice.laa.dstew.access.command.application.handler.UpdateApplicationDraftCommandHandler;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
@@ -76,6 +78,7 @@ class ApplicationDraftV2IntegrationTest {
   @Autowired private CommandGateway commandGateway;
   @MockitoBean private SdsService sdsService;
   @MockitoSpyBean private UpdateApplicationDraftCommandHandler updateHandler;
+  @MockitoSpyBean private SubmitApplicationDraftV2CommandHandler submitHandler;
 
   @Command
   record FixtureCommand(UUID id) {}
@@ -94,6 +97,326 @@ class ApplicationDraftV2IntegrationTest {
     FixtureHandler fixtureHandler() {
       return new FixtureHandler();
     }
+  }
+
+  @Test
+  void validDraftCanBeSubmittedAndRetriedWithoutMetadata() {
+    ResponseEntity<String> created =
+        create(
+            Map.of(
+                "status",
+                "APPLICATION_SUBMITTED",
+                "laaReference",
+                "LAA-123",
+                "applicationContent",
+                validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
+                "metadata",
+                Map.of("errors", "temporary")),
+            TestJwtDecoderConfig.BEARER_TOKEN);
+    assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    String url = "http://localhost:" + port + "/api/v2/application-drafts/" + id + "/submit";
+    HttpEntity<Map<String, Object>> request =
+        new HttpEntity<>(Map.of("draftVersion", 0), headers(TestJwtDecoderConfig.BEARER_TOKEN));
+    assertThat(restTemplate.postForEntity(url, request, String.class).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(restTemplate.postForEntity(url, request, String.class).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody())
+        .doesNotContain("temporary", "metadata");
+    assertThat(
+            update(
+                    id,
+                    Map.of("draftVersion", 0, "applicationContent", Map.of("changed", true)),
+                    TestJwtDecoderConfig.BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(submit(id, 1, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(submit(id, 0, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void invalidAndUnauthorisedSubmissionsLeaveTheDraftUnchanged() {
+    ResponseEntity<String> created =
+        create(
+            Map.of(
+                "status",
+                "APPLICATION_SUBMITTED",
+                "laaReference",
+                "LAA-123",
+                "applicationContent",
+                Map.of("provider", Map.of("officeCode", "1A001B")),
+                "metadata",
+                Map.of("errors", "keep")),
+            TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    ResponseEntity<String> invalid = submit(id, 0, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    assertThat(invalid.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(invalid.getBody()).contains("submittedAt");
+    JsonNode draft =
+        objectMapper.readTree(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                .getBody());
+    assertThat(draft.path("metadata").path("errors").asText()).isEqualTo("keep");
+    assertThat(draft.path("draftVersion").asLong()).isZero();
+    assertThat(
+            update(
+                    id,
+                    Map.of(
+                        "draftVersion",
+                        0,
+                        "status",
+                        "APPLICATION_SUBMITTED",
+                        "laaReference",
+                        "LAA-123",
+                        "applicationContent",
+                        validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
+                        "metadata",
+                        Map.of("errors", "keep")),
+                    TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(submit(id, 0, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(submit(id, 1, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(
+            objectMapper
+                .readTree(
+                    get(
+                            created.getHeaders().getLocation(),
+                            TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                        .getBody())
+                .path("metadata")
+                .path("errors")
+                .asText())
+        .isEqualTo("keep");
+    assertThat(submit(id, 1, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  void concurrentUpdatePreventsSubmissionOfUnseenContent() throws Exception {
+    ResponseEntity<String> created =
+        create(
+            Map.of(
+                "status",
+                "APPLICATION_SUBMITTED",
+                "laaReference",
+                "LAA-123",
+                "applicationContent",
+                validApplicationContent(UUID.randomUUID(), UUID.randomUUID())),
+            TestJwtDecoderConfig.BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    CountDownLatch loaded = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicInteger attempts = new AtomicInteger();
+    doAnswer(
+            invocation -> {
+              if (attempts.incrementAndGet() == 1) {
+                loaded.countDown();
+                assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
+              }
+              return invocation.callRealMethod();
+            })
+        .when(submitHandler)
+        .handle(any(), any(), any(), any(), any(), any(), any());
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var submission =
+          CompletableFuture.supplyAsync(
+              () -> submit(id, 0, TestJwtDecoderConfig.BEARER_TOKEN), executor);
+      assertThat(loaded.await(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(
+              update(
+                      id,
+                      Map.of("draftVersion", 0, "applicationContent", Map.of("new", true)),
+                      TestJwtDecoderConfig.BEARER_TOKEN)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.OK);
+      release.countDown();
+      assertThat(submission.get(30, TimeUnit.SECONDS).getStatusCode())
+          .isEqualTo(HttpStatus.CONFLICT);
+      JsonNode draft =
+          objectMapper.readTree(
+              get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+      assertThat(draft.path("applicationContent").path("new").asBoolean()).isTrue();
+      assertThat(
+              jdbcTemplate.queryForObject(
+                  "SELECT count(*) FROM axon.application_data WHERE application_id = ?",
+                  Integer.class,
+                  UUID.fromString(id)))
+          .isZero();
+    } finally {
+      release.countDown();
+      executor.shutdownNow();
+      assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+    }
+  }
+
+  @Test
+  void concurrentSubmissionPreventsUpdateOfSubmittedDraft() throws Exception {
+    ResponseEntity<String> created =
+        create(
+            Map.of(
+                "status", "APPLICATION_SUBMITTED",
+                "laaReference", "LAA-123",
+                "applicationContent",
+                    validApplicationContent(UUID.randomUUID(), UUID.randomUUID())),
+            TestJwtDecoderConfig.BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    CountDownLatch loaded = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicInteger attempts = new AtomicInteger();
+    doAnswer(
+            invocation -> {
+              if (attempts.incrementAndGet() == 1) {
+                loaded.countDown();
+                assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
+              }
+              return invocation.callRealMethod();
+            })
+        .when(updateHandler)
+        .handle(any(), any(), any());
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var update =
+          CompletableFuture.supplyAsync(
+              () ->
+                  update(
+                      id,
+                      Map.of("draftVersion", 0, "applicationContent", Map.of("new", true)),
+                      TestJwtDecoderConfig.BEARER_TOKEN),
+              executor);
+      assertThat(loaded.await(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(submit(id, 0, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+          .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+      release.countDown();
+      assertThat(update.get(30, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+      assertThat(
+              get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody())
+          .doesNotContain("\"new\"");
+    } finally {
+      release.countDown();
+      executor.shutdownNow();
+      assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+    }
+  }
+
+  @Test
+  void failedSubmissionRollsBackDataAndEventContent() {
+    ResponseEntity<String> created =
+        create(
+            Map.of(
+                "status",
+                "APPLICATION_SUBMITTED",
+                "laaReference",
+                "LAA-123",
+                "applicationContent",
+                validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
+                "metadata",
+                Map.of("errors", "keep")),
+            TestJwtDecoderConfig.BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    jdbcTemplate.execute(
+        """
+        CREATE FUNCTION axon.reject_draft_submit() RETURNS trigger AS $$
+        BEGIN
+          IF NEW.aggregate_identifier = '%s' AND NEW.payload_type = 'access.ApplicationCreated' THEN
+            RAISE EXCEPTION 'forced failure';
+          END IF;
+          RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql
+        """
+            .formatted(id));
+    jdbcTemplate.execute(
+        """
+        CREATE TRIGGER reject_draft_submit BEFORE INSERT ON axon.domain_event_entry
+        FOR EACH ROW EXECUTE FUNCTION axon.reject_draft_submit()
+        """);
+    try {
+      assertThat(
+              submit(id, 0, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode().is5xxServerError())
+          .isTrue();
+      assertThat(
+              jdbcTemplate.queryForObject(
+                  "SELECT count(*) FROM axon.application_data WHERE application_id = ?",
+                  Integer.class,
+                  UUID.fromString(id)))
+          .isZero();
+      assertThat(
+              jdbcTemplate.queryForObject(
+                  "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+                  Integer.class,
+                  id))
+          .isEqualTo(1);
+      assertThat(
+              objectMapper
+                  .readTree(
+                      get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN)
+                          .getBody())
+                  .path("metadata")
+                  .path("errors")
+                  .asText())
+          .isEqualTo("keep");
+    } finally {
+      jdbcTemplate.execute("DROP TRIGGER IF EXISTS reject_draft_submit ON axon.domain_event_entry");
+      jdbcTemplate.execute("DROP FUNCTION IF EXISTS axon.reject_draft_submit()");
+    }
+    assertThat(submit(id, 0, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+  }
+
+  @Test
+  void submittedDraftRetainsRetryFactsAfterDraftContentIsErased() {
+    ResponseEntity<String> created =
+        create(
+            Map.of(
+                "status",
+                "APPLICATION_SUBMITTED",
+                "laaReference",
+                "LAA-123",
+                "applicationContent",
+                validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
+                "metadata",
+                Map.of("errors", "secret")),
+            TestJwtDecoderConfig.BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    assertThat(submit(id, 0, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    Map<String, Object> started =
+        jdbcTemplate.queryForMap(
+            "SELECT e.event_identifier, convert_from(e.payload, 'UTF8') AS payload, c.content::text AS content"
+                + " FROM axon.domain_event_entry e JOIN axon.event_content c ON c.event_id = e.event_identifier"
+                + " WHERE e.aggregate_identifier = ? AND e.payload_type = 'access.ApplicationDraftStarted'",
+            id);
+    assertThat(started.get("payload").toString()).doesNotContain("secret");
+    assertThat(started.get("content").toString()).contains("secret");
+    eventContentStore.erase(List.of((String) started.get("event_identifier")));
+    assertThat(submit(id, 0, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(submit(id, 1, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?"
+                    + " AND payload_type = 'access.ApplicationCreated'",
+                Integer.class,
+                id))
+        .isEqualTo(1);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT convert_from(payload, 'UTF8') FROM axon.domain_event_entry WHERE event_identifier = ?",
+                String.class,
+                started.get("event_identifier")))
+        .contains(id);
   }
 
   @Test
@@ -390,10 +713,34 @@ class ApplicationDraftV2IntegrationTest {
     assertThat(
             update(
                     id,
-                    Map.of("draftVersion", 0, "applicationContent", Map.of("changed", true)),
+                    Map.of(
+                        "draftVersion",
+                        0,
+                        "status",
+                        "APPLICATION_SUBMITTED",
+                        "laaReference",
+                        "LAA-123",
+                        "applicationContent",
+                        validApplicationContent(UUID.randomUUID(), UUID.randomUUID())),
                     TestJwtDecoderConfig.BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.OK);
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () -> {
+              ResponseEntity<byte[]> download =
+                  restTemplate.exchange(
+                      documentsUrl + "/" + documentId,
+                      HttpMethod.GET,
+                      new HttpEntity<>(headers(TestJwtDecoderConfig.BEARER_TOKEN)),
+                      byte[].class);
+              assertThat(download.getStatusCode()).isEqualTo(HttpStatus.OK);
+              assertThat(download.getHeaders().getContentDisposition().getFilename())
+                  .isEqualTo("evidence.pdf");
+            });
+    assertThat(submit(id, 1, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
     await()
         .atMost(Duration.ofSeconds(10))
         .untilAsserted(
@@ -509,6 +856,33 @@ class ApplicationDraftV2IntegrationTest {
               String.class);
       assertThat(submit.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     }
+    Map<String, Object> validContent =
+        validApplicationContent(UUID.randomUUID(), UUID.randomUUID());
+    ResponseEntity<String> directCreate =
+        restTemplate.postForEntity(
+            base + "/api/v0/applications",
+            new HttpEntity<>(
+                Map.of(
+                    "id",
+                    id,
+                    "status",
+                    "APPLICATION_SUBMITTED",
+                    "laaReference",
+                    "LAA-123",
+                    "applicationContent",
+                    validContent),
+                headers(TestJwtDecoderConfig.BEARER_TOKEN)),
+            String.class);
+    assertThat(directCreate.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    ResponseEntity<String> directUpdate =
+        restTemplate.exchange(
+            base + "/api/v0/applications/" + id,
+            HttpMethod.PATCH,
+            new HttpEntity<>(
+                Map.of("status", "APPLICATION_SUBMITTED", "applicationContent", validContent),
+                headers(TestJwtDecoderConfig.BEARER_TOKEN)),
+            String.class);
+    assertThat(directUpdate.getStatusCode().is2xxSuccessful()).isFalse();
     JsonNode draft =
         objectMapper.readTree(
             get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
@@ -533,6 +907,13 @@ class ApplicationDraftV2IntegrationTest {
         "http://localhost:" + port + "/api/v2/application-drafts/" + id,
         HttpMethod.PUT,
         new HttpEntity<>(body, headers(token)),
+        String.class);
+  }
+
+  private ResponseEntity<String> submit(String id, long version, String token) {
+    return restTemplate.postForEntity(
+        "http://localhost:" + port + "/api/v2/application-drafts/" + id + "/submit",
+        new HttpEntity<>(Map.of("draftVersion", version), headers(token)),
         String.class);
   }
 

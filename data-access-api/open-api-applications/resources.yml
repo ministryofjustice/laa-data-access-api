@@ -618,8 +618,8 @@ paths:
         - application-drafts-v2
       summary: Submit an in-progress Application draft after validating its content
       description: |
-        Not available until version-checked submission is implemented. Requests are rejected
-        with a conflict so they cannot submit content the caller has not seen.
+        Supply the last-read draftVersion. A repeat submission of the submitted version
+        succeeds without submitting again.
       operationId: submitApplicationDraftV2
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
@@ -629,6 +629,12 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "./components.yml#/components/schemas/SubmitApplicationDraftV2Request"
       responses:
         '200':
           description: Application draft submitted and projection readable
@@ -654,7 +660,7 @@ paths:
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '404': { description: Application draft not found }
-        '409': { description: Version-checked draft submission is not yet available }
+        '409': { description: Missing or stale draft version }
         '500': { description: Internal server error }
 
   /api/v0/applications/{id}/certificate:
