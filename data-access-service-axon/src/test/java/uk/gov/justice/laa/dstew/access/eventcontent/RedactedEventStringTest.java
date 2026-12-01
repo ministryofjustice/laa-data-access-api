@@ -18,6 +18,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEve
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorAuthorityDocumentTypeUpdatedEvent;
@@ -110,6 +111,16 @@ class RedactedEventStringTest {
             "reference",
             Map.of("applicant", CONTENT_SECRET),
             null),
+        new ApplicationDraftReplacedEvent(
+            ID,
+            Instant.EPOCH,
+            2,
+            "office",
+            "DRAFT",
+            "reference",
+            Map.of("applicant", CONTENT_SECRET),
+            List.of(),
+            Map.of("note", CONTENT_SECRET)),
         new ApplicationUpdatedEvent(
             ID,
             1,
