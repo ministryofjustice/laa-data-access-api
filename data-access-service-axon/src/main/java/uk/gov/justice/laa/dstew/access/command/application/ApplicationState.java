@@ -36,6 +36,8 @@ public class ApplicationState {
   String laaReference;
   // Draft content, held only until submission.
   String draftStatus;
+  boolean versionedDraft;
+  @Nullable Map<String, Object> draftMetadata;
 
   @Getter(AccessLevel.NONE)
   @Nullable Map<String, Object> draftApplicationContent;

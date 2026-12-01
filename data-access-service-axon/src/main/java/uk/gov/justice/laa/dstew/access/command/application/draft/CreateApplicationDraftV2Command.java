@@ -23,4 +23,9 @@ public record CreateApplicationDraftV2Command(
     int schemaVersion,
     Instant occurredAt,
     List<PotentialDuplicate> potentialDuplicates,
-    Map<String, Object> metadata) {}
+    Map<String, Object> metadata) {
+  @Override
+  public String toString() {
+    return "CreateApplicationDraftV2Command[applicationId=" + applicationId + "]";
+  }
+}

@@ -13,6 +13,7 @@ import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataP
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftContent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftCommand;
+import uk.gov.justice.laa.dstew.access.exception.ApplicationVersionConflictException;
 
 /** Handles submission of application drafts. */
 @Component
@@ -26,6 +27,9 @@ public class SubmitApplicationDraftCommandHandler {
       ApplicationCreationDetailsFactory detailsFactory,
       ApplicationDataStore applicationDataStore,
       EventAppender eventAppender) {
+    if (application.getState().isVersionedDraft()) {
+      throw new ApplicationVersionConflictException(command.applicationId(), -1);
+    }
     ApplicationDraftContent draft =
         ApplicationCommandHandlerSupport.requireDraft(application, command.applicationId());
     ApplicationCreationDetails details =
