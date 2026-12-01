@@ -12,6 +12,7 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.DecisionValue;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMeritsDecision;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ready.ApplicationReadyForManualAssessmentEvent;
@@ -60,6 +61,17 @@ public final class ApplicationEvolve {
     state.versionedDraft = Boolean.TRUE.equals(event.versionedDraft());
     state.draftApplicationContent = event.applicationContent();
     state.draftPotentialDuplicates = event.potentialDuplicates();
+  }
+
+  /** Applies a versioned replacement without changing previously recorded document filenames. */
+  public static void apply(ApplicationState state, ApplicationDraftReplacedEvent event) {
+    state.draftVersion = event.draftVersion();
+    state.officeCode = event.officeCode();
+    state.laaReference = event.laaReference();
+    state.draftStatus = event.status();
+    state.draftApplicationContent = event.applicationContent();
+    state.draftPotentialDuplicates = event.potentialDuplicates();
+    state.draftMetadata = event.metadata();
   }
 
   /** Applies an {@link ApplicationUpdatedEvent} to the given state. */

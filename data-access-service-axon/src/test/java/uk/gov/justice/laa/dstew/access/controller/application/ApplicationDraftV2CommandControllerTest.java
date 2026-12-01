@@ -109,6 +109,7 @@ class ApplicationDraftV2CommandControllerTest {
             Instant.now(),
             List.of(),
             Map.of(),
+            null,
             null);
     when(mapper.toUpdateCommand(applicationId, request, null)).thenReturn(command);
     when(updateUseCase.execute(command)).thenReturn(3L);

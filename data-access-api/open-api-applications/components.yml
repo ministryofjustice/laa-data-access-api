@@ -470,6 +470,13 @@ components:
 
     UpdateApplicationDraftV2Request:
       allOf:
+        - type: object
+          properties:
+            draftVersion:
+              type: integer
+              format: int64
+              minimum: 0
+              description: Last-read draft version; required to update the draft.
         - $ref: "#/components/schemas/SaveApplicationDraftV2Request"
 
     SaveApplicationDraftV2Response:

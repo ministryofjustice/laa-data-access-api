@@ -25,5 +25,11 @@ public record UpdateApplicationDraftCommand(
     Instant occurredAt,
     List<PotentialDuplicate> potentialDuplicates,
     Map<String, Object> metadata,
+    Long draftVersion,
     AuthenticatedCaller caller)
-    implements CallerCommand {}
+    implements CallerCommand {
+  @Override
+  public String toString() {
+    return "UpdateApplicationDraftCommand[applicationId=" + applicationId + "]";
+  }
+}
