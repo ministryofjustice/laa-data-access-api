@@ -15,12 +15,21 @@ public final class ApplicationFixtureFactory {
         "laaReference",
         "BDD-" + applicationId.toString().substring(0, 8),
         "applicationContent",
-        Map.of(
-            "createdAt", "2026-01-01T00:00:00Z",
-            "submittedAt", "2026-01-01T00:00:00Z",
-            "provider", Map.of("officeCode", officeCode, "contactEmail", "bdd@example.com"),
-            "client", client(),
-            "proceedings", List.of(proceeding(proceedingId))));
+        applicationContent(proceedingId, officeCode));
+  }
+
+  /** Returns a complete V2 replacement body for an Application draft. */
+  public Map<String, Object> versionedDraft(
+      UUID applicationId, UUID proceedingId, String officeCode) {
+    return Map.of(
+        "status",
+        "APPLICATION_SUBMITTED",
+        "laaReference",
+        "BDD-" + applicationId.toString().substring(0, 8),
+        "applicationContent",
+        applicationContent(proceedingId, officeCode),
+        "metadata",
+        Map.of("formState", "complete"));
   }
 
   /** Builds a decision request; {@code decision} is {@code GRANTED} or {@code REFUSED}. */
@@ -69,6 +78,15 @@ public final class ApplicationFixtureFactory {
                     "GBR",
                     "countryName",
                     "United Kingdom"))));
+  }
+
+  private Map<String, Object> applicationContent(UUID proceedingId, String officeCode) {
+    return Map.of(
+        "createdAt", "2026-01-01T00:00:00Z",
+        "submittedAt", "2026-01-01T00:00:00Z",
+        "provider", Map.of("officeCode", officeCode, "contactEmail", "bdd@example.com"),
+        "client", client(),
+        "proceedings", List.of(proceeding(proceedingId)));
   }
 
   private Map<String, Object> proceeding(UUID proceedingId) {

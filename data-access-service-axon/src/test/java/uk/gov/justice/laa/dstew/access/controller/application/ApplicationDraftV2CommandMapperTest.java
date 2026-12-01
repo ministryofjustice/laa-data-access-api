@@ -2,12 +2,15 @@ package uk.gov.justice.laa.dstew.access.controller.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftResult;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV2Command;
 import uk.gov.justice.laa.dstew.access.command.application.draft.UpdateApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
@@ -81,6 +84,43 @@ class ApplicationDraftV2CommandMapperTest {
     CreateApplicationDraftV2Command command = mapper.toCreateCommand(request, 2);
 
     assertThat(command.status()).isNull();
+  }
+
+  @Test
+  void draftCommandsAndResultDoNotLogContentOrMetadata() {
+    UUID id = UUID.randomUUID();
+    Map<String, Object> content = Map.of("name", "private-content");
+    Map<String, Object> metadata = Map.of("note", "private-metadata");
+    var create =
+        new CreateApplicationDraftV2Command(
+            id,
+            "status",
+            "reference",
+            content,
+            "private-request",
+            1,
+            Instant.EPOCH,
+            List.of(),
+            metadata);
+    var update =
+        new UpdateApplicationDraftCommand(
+            id,
+            "status",
+            "reference",
+            content,
+            "private-request",
+            Instant.EPOCH,
+            List.of(),
+            metadata,
+            2L,
+            null);
+    var result = new ApplicationDraftResult(id, content, metadata, 2L);
+
+    assertThat(create.toString()).contains(id.toString()).doesNotContain("private", "reference");
+    assertThat(update.toString()).contains(id.toString()).doesNotContain("private", "reference");
+    assertThat(result.toString())
+        .contains(id.toString(), "draftVersion=2")
+        .doesNotContain("private");
   }
 
   private JsonNode readJson(String json) {
