@@ -60,7 +60,7 @@ public class ApplicationDraftV2CommandController implements ApplicationDraftsV2A
         mapper.toCreateCommand(createApplicationDraftV2Request, schemaVersion);
     URI location =
         ServletUriComponentsBuilder.fromCurrentContextPath()
-            .path("/api/v2/application-drafts/{applicationId}")
+            .path("/api/v0/applications/{applicationId}")
             .buildAndExpand(command.applicationId())
             .toUri();
     ApplicationDraftSaveResult result = createUseCase.execute(command);

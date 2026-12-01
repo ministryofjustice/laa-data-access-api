@@ -43,6 +43,7 @@ public final class ApplicationEvolve {
     state.proceedingDecisions.clear();
     state.content = createdContent(state, event);
     state.draftStatus = null;
+    state.draftMetadata = null;
     state.draftApplicationContent = null;
     state.draftPotentialDuplicates = null;
     state.draftDocumentFilenames.clear();
@@ -56,6 +57,8 @@ public final class ApplicationEvolve {
     state.officeCode = event.officeCode();
     state.laaReference = event.laaReference();
     state.draftStatus = event.status();
+    state.draftMetadata = event.metadata();
+    state.versionedDraft = Boolean.TRUE.equals(event.versionedDraft());
     state.draftApplicationContent = event.applicationContent();
     state.draftPotentialDuplicates = event.potentialDuplicates();
   }

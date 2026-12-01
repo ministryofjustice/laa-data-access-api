@@ -6,6 +6,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.springframework.stereotype.Service;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftResult;
+import uk.gov.justice.laa.dstew.access.command.application.draft.FindApplicationDraftQuery;
 import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateResult;
 import uk.gov.justice.laa.dstew.access.command.application.certificate.FindApplicationCertificateQuery;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
@@ -22,6 +24,7 @@ import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHist
 import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHistoryResult;
 import uk.gov.justice.laa.dstew.access.query.application.history.FindApplicationHistoryQuery;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
+import uk.gov.justice.laa.dstew.access.security.ApplicationDraftAccess;
 
 /** Secured use case for Application read operations. */
 @Service
@@ -85,6 +88,16 @@ public class ApplicationQueryUseCase {
       throw new ResourceNotFoundException("No application found with ID: " + id);
     }
     return detail;
+  }
+
+  /** Loads an open draft directly from its event stream for a provider or caseworker. */
+  public ApplicationDraftResult getDraft(UUID id) {
+    ApplicationDraftResult draft =
+        queryGateway.query(new FindApplicationDraftQuery(id), ApplicationDraftResult.class).join();
+    if (draft.applicationId() != null) {
+      ApplicationDraftAccess.requireAccess();
+    }
+    return draft;
   }
 
   /** Returns the stored certificate for an application. */

@@ -17,6 +17,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.ResponseEntity;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftResult;
 import uk.gov.justice.laa.dstew.access.model.ApplicationHistoryResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationOrderBy;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
@@ -65,6 +66,7 @@ class ApplicationQueryControllerTest {
         new ApplicationDetailResult(
             application, linkedGroup, priorAuthorities, linkedMemberDetails);
     ApplicationResponse expectedResponse = new ApplicationResponse();
+    when(applicationQueryUseCase.getDraft(applicationId)).thenReturn(ApplicationDraftResult.NONE);
     when(applicationQueryUseCase.getApplicationDetail(applicationId)).thenReturn(detail);
     when(responseMapper.toResponse(application, linkedGroup, priorAuthorities, linkedMemberDetails))
         .thenReturn(expectedResponse);

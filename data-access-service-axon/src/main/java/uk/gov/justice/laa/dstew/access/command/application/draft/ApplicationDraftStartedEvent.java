@@ -27,8 +27,35 @@ public record ApplicationDraftStartedEvent(
     @RetainedField(nullable = true) String status,
     @RetainedField(nullable = true) String laaReference,
     @Nullable Map<String, Object> applicationContent,
-    @Nullable List<PotentialDuplicate> potentialDuplicates)
+    @Nullable List<PotentialDuplicate> potentialDuplicates,
+    @Nullable Map<String, Object> metadata,
+    @RetainedField(nullable = true) Boolean versionedDraft)
     implements GenesisScoped {
+
+  /** Preserves the constructor used by legacy draft creation. */
+  public ApplicationDraftStartedEvent(
+      UUID applicationId,
+      int schemaVersion,
+      String requestFingerprint,
+      Instant occurredAt,
+      String officeCode,
+      String status,
+      String laaReference,
+      Map<String, Object> applicationContent,
+      List<PotentialDuplicate> potentialDuplicates) {
+    this(
+        applicationId,
+        schemaVersion,
+        requestFingerprint,
+        occurredAt,
+        officeCode,
+        status,
+        laaReference,
+        applicationContent,
+        potentialDuplicates,
+        null,
+        null);
+  }
 
   @Override
   public Set<UUID> genesisIds() {

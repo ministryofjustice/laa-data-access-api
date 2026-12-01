@@ -25,11 +25,11 @@ public class ApplicationDraftV2CommandMapper {
     this.objectMapper = objectMapper;
   }
 
-  /** Creates a command for a new v2 draft using the client-supplied Application ID. */
+  /** Creates a command for a new v2 draft using a service-generated Application ID. */
   public CreateApplicationDraftV2Command toCreateCommand(
       CreateApplicationDraftV2Request request, int schemaVersion) {
     return new CreateApplicationDraftV2Command(
-        request.getId(),
+        UUID.randomUUID(),
         request.getStatus() == null ? null : request.getStatus().name(),
         request.getLaaReference(),
         request.getApplicationContent(),

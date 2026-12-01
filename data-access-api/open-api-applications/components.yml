@@ -163,6 +163,28 @@ components:
           nullable: true
           description: Opponent organisation name
 
+    ApplicationDraftResponse:
+      type: object
+      required:
+        - applicationId
+        - applicationContent
+        - draftVersion
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+        applicationContent:
+          type: object
+          additionalProperties: true
+        metadata:
+          type: object
+          nullable: true
+          additionalProperties: true
+        draftVersion:
+          type: integer
+          format: int64
+          minimum: 0
+
     ApplicationResponse:
       type: object
       required:
@@ -414,9 +436,7 @@ components:
     SaveApplicationDraftV2Request:
       type: object
       required:
-        - status
         - applicationContent
-        - laaReference
       properties:
         status:
           $ref: "../open-api-common/components.yml#/components/schemas/ApplicationStatus"
@@ -440,13 +460,12 @@ components:
     CreateApplicationDraftV2Request:
       allOf:
         - type: object
-          required:
-            - id
           properties:
             id:
               type: string
               format: uuid
-              description: The unique reference used to identify the application.
+              deprecated: true
+              description: Ignored; the service generates the application ID.
         - $ref: "#/components/schemas/SaveApplicationDraftV2Request"
 
     UpdateApplicationDraftV2Request:
