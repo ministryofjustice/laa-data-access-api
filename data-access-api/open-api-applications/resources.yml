@@ -587,8 +587,7 @@ paths:
         - application-drafts-v2
       summary: Replace the body of an in-progress Application draft
       description: |
-        Not available until version-checked updates are implemented. Requests are rejected
-        with a conflict so they cannot overwrite another draft.
+        Supply the last-read draftVersion. Missing or stale versions are rejected with a conflict.
       operationId: updateApplicationDraftV2
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
@@ -615,7 +614,7 @@ paths:
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '404': { description: Application draft not found }
-        '409': { description: Version-checked draft updates are not yet available }
+        '409': { description: Missing or stale draft version }
         '500': { description: Internal server error }
 
   /api/v2/application-drafts/{applicationId}/submit:

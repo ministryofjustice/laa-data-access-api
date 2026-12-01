@@ -1,12 +1,23 @@
 package uk.gov.justice.laa.dstew.access;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.when;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.axonframework.messaging.commandhandling.annotation.Command;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
@@ -21,6 +32,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -29,13 +41,20 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUpdatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.handler.UpdateApplicationDraftCommandHandler;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
+import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
+import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 
 @Testcontainers
@@ -55,6 +74,8 @@ class ApplicationDraftV2IntegrationTest {
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private EventContentStore eventContentStore;
   @Autowired private CommandGateway commandGateway;
+  @MockitoBean private SdsService sdsService;
+  @MockitoSpyBean private UpdateApplicationDraftCommandHandler updateHandler;
 
   @Command
   record FixtureCommand(UUID id) {}
@@ -122,6 +143,271 @@ class ApplicationDraftV2IntegrationTest {
     assertThat(draft.path("applicationContent").path("incomplete").asBoolean()).isTrue();
     assertThat(draft.path("applicationContent").has("id")).isFalse();
     assertThat(draft.path("metadata").path("errors").path("name").asText()).isEqualTo("required");
+  }
+
+  @Test
+  void updateReplacesContentAndMetadataAndIsImmediatelyReadable() {
+    ResponseEntity<String> created =
+        create(
+            Map.of(
+                "applicationContent", Map.of("old", true),
+                "metadata", Map.of("oldError", true)),
+            TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    ResponseEntity<String> updated =
+        update(
+            id,
+            Map.of(
+                "draftVersion", 0,
+                "applicationContent", Map.of("provider", Map.of("officeCode", "1C001C")),
+                "metadata", Map.of("newError", "required")),
+            TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN);
+    assertThat(updated.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(objectMapper.readTree(updated.getBody()).path("draftVersion").asLong()).isEqualTo(1);
+    JsonNode draft =
+        objectMapper.readTree(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+    assertThat(draft.path("draftVersion").asLong()).isEqualTo(1);
+    assertThat(draft.path("applicationContent").path("provider").path("officeCode").asText())
+        .isEqualTo("1C001C");
+    assertThat(draft.path("applicationContent").has("old")).isFalse();
+    assertThat(draft.path("metadata").path("newError").asText()).isEqualTo("required");
+    assertThat(draft.path("metadata").has("oldError")).isFalse();
+  }
+
+  @Test
+  void updateRejectsUnauthorizedAndStaleWritesWithoutChangingTheDraft() {
+    ResponseEntity<String> created =
+        create(Map.of("applicationContent", Map.of()), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    var first = Map.<String, Object>of("draftVersion", 0, "applicationContent", Map.of("value", 1));
+    var stale = Map.<String, Object>of("draftVersion", 0, "applicationContent", Map.of("value", 2));
+    assertThat(update(id, first, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    assertThat(update(id, first, TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(update(id, first, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(update(id, stale, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+    JsonNode draft =
+        objectMapper.readTree(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+    assertThat(draft.path("draftVersion").asLong()).isEqualTo(1);
+    assertThat(draft.path("applicationContent").path("value").asInt()).isEqualTo(1);
+    assertThat(
+            update(
+                    id,
+                    Map.of("draftVersion", 1, "applicationContent", Map.of("value", 3)),
+                    TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    JsonNode latest =
+        objectMapper.readTree(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+    assertThat(latest.path("draftVersion").asLong()).isEqualTo(2);
+    assertThat(latest.path("applicationContent").path("value").asInt()).isEqualTo(3);
+  }
+
+  @Test
+  void competingUpdatesCannotBothSucceed() throws Exception {
+    ResponseEntity<String> created =
+        create(Map.of("applicationContent", Map.of()), TestJwtDecoderConfig.BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    CountDownLatch loaded = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicInteger attempts = new AtomicInteger();
+    doAnswer(
+            invocation -> {
+              if (attempts.incrementAndGet() == 1) {
+                loaded.countDown();
+                assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
+              }
+              return invocation.callRealMethod();
+            })
+        .when(updateHandler)
+        .handle(any(), any(), any());
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var first =
+          CompletableFuture.supplyAsync(
+              () -> {
+                return update(
+                    id,
+                    Map.of("draftVersion", 0, "applicationContent", Map.of("value", 1)),
+                    TestJwtDecoderConfig.BEARER_TOKEN);
+              },
+              executor);
+      assertThat(loaded.await(10, TimeUnit.SECONDS)).isTrue();
+      var second =
+          update(
+              id,
+              Map.of("draftVersion", 0, "applicationContent", Map.of("value", 2)),
+              TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN);
+      assertThat(second.getStatusCode()).isEqualTo(HttpStatus.OK);
+      release.countDown();
+      assertThat(first.get(30, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+      assertThat(attempts.get()).isEqualTo(3);
+      JsonNode draft =
+          objectMapper.readTree(
+              get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+      assertThat(draft.path("draftVersion").asLong()).isEqualTo(1);
+      assertThat(draft.path("applicationContent").path("value").asInt()).isEqualTo(2);
+    } finally {
+      release.countDown();
+      executor.shutdownNow();
+      assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+    }
+  }
+
+  @Test
+  void erasedReplacementDoesNotRevealEarlierContent() {
+    ResponseEntity<String> created =
+        create(
+            Map.of("applicationContent", Map.of("oldSecret", true)),
+            TestJwtDecoderConfig.BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    assertThat(
+            update(
+                    id,
+                    Map.of(
+                        "draftVersion",
+                        0,
+                        "applicationContent",
+                        Map.of("newSecret", true),
+                        "metadata",
+                        Map.of("errorSecret", true)),
+                    TestJwtDecoderConfig.BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    Map<String, Object> row =
+        jdbcTemplate.queryForMap(
+            "SELECT e.event_identifier, convert_from(e.payload, 'UTF8') AS payload, c.content::text AS content"
+                + " FROM axon.domain_event_entry e JOIN axon.event_content c ON c.event_id = e.event_identifier"
+                + " WHERE e.aggregate_identifier = ? AND e.payload_type = 'access.ApplicationDraftReplaced'",
+            id);
+    assertThat(row.get("payload").toString())
+        .contains(id, "draftVersion")
+        .doesNotContain("newSecret", "errorSecret");
+    assertThat(row.get("content").toString()).contains("newSecret", "errorSecret");
+    eventContentStore.erase(List.of((String) row.get("event_identifier")));
+    assertThat(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(
+            update(
+                    id,
+                    Map.of("draftVersion", 1, "applicationContent", Map.of()),
+                    TestJwtDecoderConfig.BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT convert_from(payload, 'UTF8') FROM axon.domain_event_entry WHERE event_identifier = ?",
+                String.class,
+                row.get("event_identifier")))
+        .contains(id, "draftVersion");
+  }
+
+  @Test
+  void failedEventAppendRollsBackReplacementContent() {
+    ResponseEntity<String> created =
+        create(
+            Map.of("applicationContent", Map.of("original", true)),
+            TestJwtDecoderConfig.BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    jdbcTemplate.execute(
+        """
+        CREATE FUNCTION axon.reject_draft_replacement() RETURNS trigger AS $$
+        BEGIN
+          IF NEW.aggregate_identifier = '%s' AND NEW.payload_type = 'access.ApplicationDraftReplaced' THEN
+            RAISE EXCEPTION 'forced failure';
+          END IF;
+          RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql
+        """
+            .formatted(id));
+    jdbcTemplate.execute(
+        """
+        CREATE TRIGGER reject_draft_replacement BEFORE INSERT ON axon.domain_event_entry
+        FOR EACH ROW EXECUTE FUNCTION axon.reject_draft_replacement()
+        """);
+    try {
+      assertThat(
+              update(
+                      id,
+                      Map.of(
+                          "draftVersion", 0, "applicationContent", Map.of("rollbackMarker", true)),
+                      TestJwtDecoderConfig.BEARER_TOKEN)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+      assertThat(
+              jdbcTemplate.queryForObject(
+                  "SELECT count(*) FROM axon.event_content WHERE content::text LIKE '%rollbackMarker%'",
+                  Integer.class))
+          .isZero();
+      JsonNode draft =
+          objectMapper.readTree(
+              get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+      assertThat(draft.path("draftVersion").asLong()).isZero();
+      assertThat(draft.path("applicationContent").path("original").asBoolean()).isTrue();
+    } finally {
+      jdbcTemplate.execute(
+          "DROP TRIGGER IF EXISTS reject_draft_replacement ON axon.domain_event_entry");
+      jdbcTemplate.execute("DROP FUNCTION IF EXISTS axon.reject_draft_replacement()");
+    }
+  }
+
+  @Test
+  void updatePreservesUploadedDocumentFilename() {
+    ResponseEntity<String> created =
+        create(Map.of("applicationContent", Map.of()), TestJwtDecoderConfig.BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+    byte[] content = "%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8);
+    body.add(
+        "file",
+        new ByteArrayResource(content) {
+          @Override
+          public String getFilename() {
+            return "evidence.pdf";
+          }
+        });
+    body.add("documentType", "GATEWAY_EVIDENCE");
+    HttpHeaders multipart = headers(TestJwtDecoderConfig.BEARER_TOKEN);
+    multipart.setContentType(MediaType.MULTIPART_FORM_DATA);
+    String documentsUrl = "http://localhost:" + port + "/api/v0/applications/" + id + "/documents";
+    ResponseEntity<String> upload =
+        restTemplate.postForEntity(documentsUrl, new HttpEntity<>(body, multipart), String.class);
+    assertThat(upload.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    UUID documentId =
+        UUID.fromString(objectMapper.readTree(upload.getBody()).path("documentId").asText());
+    when(sdsService.getEvidenceFile(UUID.fromString(id), documentId, documentId + ".pdf"))
+        .thenReturn(new ByteArrayResource(content));
+    assertThat(
+            update(
+                    id,
+                    Map.of("draftVersion", 0, "applicationContent", Map.of("changed", true)),
+                    TestJwtDecoderConfig.BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () -> {
+              ResponseEntity<byte[]> download =
+                  restTemplate.exchange(
+                      documentsUrl + "/" + documentId,
+                      HttpMethod.GET,
+                      new HttpEntity<>(headers(TestJwtDecoderConfig.BEARER_TOKEN)),
+                      byte[].class);
+              assertThat(download.getStatusCode()).isEqualTo(HttpStatus.OK);
+              assertThat(download.getHeaders().getContentDisposition().getFilename())
+                  .isEqualTo("evidence.pdf");
+            });
   }
 
   @Test
@@ -240,6 +526,14 @@ class ApplicationDraftV2IntegrationTest {
   private ResponseEntity<String> get(URI location, String token) {
     return restTemplate.exchange(
         location, HttpMethod.GET, new HttpEntity<>(headers(token)), String.class);
+  }
+
+  private ResponseEntity<String> update(String id, Map<String, Object> body, String token) {
+    return restTemplate.exchange(
+        "http://localhost:" + port + "/api/v2/application-drafts/" + id,
+        HttpMethod.PUT,
+        new HttpEntity<>(body, headers(token)),
+        String.class);
   }
 
   private HttpHeaders headers(String token) {

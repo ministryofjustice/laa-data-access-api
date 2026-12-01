@@ -1,0 +1,15 @@
+{
+  "kept": {
+    "applicationId": "00000000-0000-0000-0000-000000000001",
+    "occurredAt": "2026-11-24T09:48:22Z",
+    "draftVersion": 1,
+    "officeCode": "1A001B",
+    "status": "APPLICATION_IN_PROGRESS",
+    "laaReference": "LAA-FIXTURE-1"
+  },
+  "content": {
+    "applicationContent": {"client": {"firstName": "Fixture"}},
+    "potentialDuplicates": [],
+    "metadata": {"errors": {"name": "required"}}
+  }
+}

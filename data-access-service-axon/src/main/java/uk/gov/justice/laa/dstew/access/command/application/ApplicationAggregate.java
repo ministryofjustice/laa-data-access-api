@@ -7,6 +7,7 @@ import org.axonframework.eventsourcing.annotation.reflection.EntityCreator;
 import org.axonframework.extension.spring.stereotype.EventSourced;
 import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
@@ -52,9 +53,13 @@ public class ApplicationAggregate implements OfficeCodeOwned {
     this.applicationId = state.applicationId;
   }
 
-  /** No state change; the event exists so draft writes advance the stream's concurrency gate. */
   @EventSourcingHandler
   void on(ApplicationDraftUpdatedEvent event) {}
+
+  @EventSourcingHandler
+  void on(ApplicationDraftReplacedEvent event) {
+    ApplicationEvolve.apply(state, event);
+  }
 
   @EventSourcingHandler
   void on(ApplicationDecisionMadeEvent event) {

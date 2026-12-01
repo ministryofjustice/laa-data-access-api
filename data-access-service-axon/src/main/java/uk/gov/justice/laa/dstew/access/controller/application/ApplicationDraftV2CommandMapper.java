@@ -52,6 +52,7 @@ public class ApplicationDraftV2CommandMapper {
         Instant.now(),
         request.getPotentialDuplicates(),
         request.getMetadata(),
+        request.getDraftVersion(),
         caller);
   }
 
@@ -64,6 +65,7 @@ public class ApplicationDraftV2CommandMapper {
     try {
       ObjectNode node = objectMapper.valueToTree(request);
       node.remove(METADATA_FIELD);
+      node.remove("draftVersion");
       return objectMapper.writeValueAsString(node);
     } catch (JacksonException exception) {
       throw new IllegalStateException("Unable to serialise draft request", exception);

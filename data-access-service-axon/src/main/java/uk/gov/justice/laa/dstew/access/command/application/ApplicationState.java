@@ -37,6 +37,7 @@ public class ApplicationState {
   // Draft content, held only until submission.
   String draftStatus;
   boolean versionedDraft;
+  long draftVersion;
   @Nullable Map<String, Object> draftMetadata;
 
   @Getter(AccessLevel.NONE)
