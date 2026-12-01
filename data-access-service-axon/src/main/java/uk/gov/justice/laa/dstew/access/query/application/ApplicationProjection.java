@@ -100,6 +100,13 @@ public class ApplicationProjection {
         query.applicationId());
   }
 
+  /** Returns whether the projection has processed the given Application version. */
+  @QueryHandler
+  public boolean handle(ApplicationVersionProjectedQuery query) {
+    return applicationReadRepository.existsByApplicationIdAndApplicationVersionGreaterThanEqual(
+        query.applicationId(), query.applicationVersion());
+  }
+
   /** Returns a live document with its filename hydrated when available, or null if absent. */
   @QueryHandler
   public @Nullable EvidenceDocument handle(FindApplicationDocumentQuery query) {
