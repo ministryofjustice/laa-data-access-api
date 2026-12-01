@@ -32,6 +32,7 @@ import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftV2Request;
 import uk.gov.justice.laa.dstew.access.model.SaveApplicationDraftV2Response;
 import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftResponse;
+import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftV2Request;
 import uk.gov.justice.laa.dstew.access.model.UpdateApplicationDraftV2Request;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
 
@@ -127,12 +128,13 @@ class ApplicationDraftV2CommandControllerTest {
   void submitApplicationDraftReturnsStatusReflectingProjection(
       boolean projected, int expectedStatus) {
     UUID applicationId = UUID.randomUUID();
-    var command = new SubmitApplicationDraftV2Command(applicationId, Instant.now());
-    when(mapper.toSubmitCommand(applicationId)).thenReturn(command);
+    var request = new SubmitApplicationDraftV2Request().draftVersion(0L);
+    var command = new SubmitApplicationDraftV2Command(applicationId, Instant.now(), 0L, null);
+    when(mapper.toSubmitCommand(applicationId, 0L, null)).thenReturn(command);
     when(submitUseCase.submit(command)).thenReturn(projected);
 
     ResponseEntity<SubmitApplicationDraftResponse> response =
-        controller.submitApplicationDraftV2(null, applicationId);
+        controller.submitApplicationDraftV2(null, applicationId, request);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.valueOf(expectedStatus));
     assertThat(response.getBody().getApplicationId()).isEqualTo(applicationId);

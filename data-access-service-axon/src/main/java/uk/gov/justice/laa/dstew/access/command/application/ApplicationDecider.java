@@ -179,7 +179,8 @@ public final class ApplicationDecider {
       long applicationDataVersion) {
 
     if (state.applicationId != null) {
-      if (Objects.equals(state.requestFingerprint, fingerprint)
+      if (state.submissionRecorded
+          && Objects.equals(state.requestFingerprint, fingerprint)
           && state.schemaVersion == schemaVersion) {
         return Collections.emptyList();
       }

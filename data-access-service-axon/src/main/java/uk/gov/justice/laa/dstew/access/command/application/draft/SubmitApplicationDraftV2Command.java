@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 import org.axonframework.messaging.commandhandling.annotation.Command;
 import org.axonframework.modelling.annotation.TargetEntityId;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
 
 /**
  * Command that submits a v2 Application draft. The stored content is validated against the
@@ -11,4 +12,7 @@ import org.axonframework.modelling.annotation.TargetEntityId;
  */
 @Command(routingKey = "applicationId")
 public record SubmitApplicationDraftV2Command(
-    @TargetEntityId UUID applicationId, Instant occurredAt) {}
+    @TargetEntityId UUID applicationId,
+    Instant occurredAt,
+    Long draftVersion,
+    AuthenticatedCaller caller) {}

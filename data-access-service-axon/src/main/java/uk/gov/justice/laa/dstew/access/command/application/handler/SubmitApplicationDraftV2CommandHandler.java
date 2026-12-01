@@ -1,16 +1,79 @@
 package uk.gov.justice.laa.dstew.access.command.application.handler;
 
+import java.util.ArrayList;
 import java.util.UUID;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
+import org.axonframework.messaging.eventhandling.gateway.EventAppender;
+import org.axonframework.modelling.annotation.InjectEntity;
 import org.springframework.stereotype.Component;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDetailsFactory;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDecider;
+import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
+import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftContent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV2Command;
 import uk.gov.justice.laa.dstew.access.exception.ApplicationVersionConflictException;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
+import uk.gov.justice.laa.dstew.access.validation.JsonSchemaValidator;
+import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 
-/** Rejects submissions that cannot yet provide an expected draft version. */
+/** Validates and submits a versioned draft. */
 @Component
 public class SubmitApplicationDraftV2CommandHandler {
+  /** Submits the last-read version or accepts a retry of the submitted version. */
   @CommandHandler
-  public UUID handle(SubmitApplicationDraftV2Command command) {
-    throw new ApplicationVersionConflictException(command.applicationId(), -1);
+  public UUID handle(
+      SubmitApplicationDraftV2Command command,
+      @InjectEntity(idProperty = "applicationId") ApplicationAggregate application,
+      ApplicationCreationDetailsFactory detailsFactory,
+      JsonSchemaValidator validator,
+      OfficeCodeWriteAccessPolicy accessPolicy,
+      ApplicationDataStore applicationDataStore,
+      EventAppender events) {
+    ApplicationCommandHandlerSupport.requireApplicationExists(application, command.applicationId());
+    var state = application.getState();
+    if (!state.isVersionedDraft()
+        || command.draftVersion() == null
+        || command.draftVersion() != state.getDraftVersion()) {
+      throw new ApplicationVersionConflictException(
+          command.applicationId(), state.getDraftVersion());
+    }
+    if (state.isSubmissionRecorded()) {
+      accessPolicy.requireOfficeCodeWriteAccess(state.getOfficeCode(), command.caller());
+      ApplicationCommandHandlerSupport.requireContentNotErased(application);
+      return command.applicationId();
+    }
+    ApplicationDraftContent draft =
+        ApplicationCommandHandlerSupport.requireDraft(application, command.applicationId());
+    validator.validate(
+        draft.applicationContent(), "BaseCivilApplication.json", state.getSchemaVersion());
+    var errors = new ArrayList<String>();
+    if (draft.status() == null) {
+      errors.add("status is required");
+    }
+    if (draft.laaReference() == null || draft.laaReference().isBlank()) {
+      errors.add("laaReference is required");
+    }
+    if (!errors.isEmpty()) {
+      throw new ValidationException(errors);
+    }
+    var details =
+        detailsFactory.prepare(
+            draft.status(),
+            draft.laaReference(),
+            draft.applicationContent(),
+            state.getSchemaVersion(),
+            draft.potentialDuplicates());
+    accessPolicy.requireOfficeCodeWriteAccess(state.getOfficeCode(), command.caller());
+    ApplicationDataPayload payload = ApplicationDataPayload.from(details);
+    for (var filename : draft.documentFilenames().entrySet()) {
+      payload = payload.withDocumentFilename(filename.getKey(), filename.getValue());
+    }
+    applicationDataStore.append(command.applicationId(), 0L, payload, details.occurredAt());
+    events.append(
+        ApplicationDecider.decideSubmitDraft(
+            command.applicationId(), 0L, state.getRequestFingerprint(), details));
+    return command.applicationId();
   }
 }

@@ -18,6 +18,11 @@ public class UpdateApplicationDraftCommandHandler {
       UpdateApplicationDraftCommand command,
       @InjectEntity(idProperty = "applicationId") ApplicationAggregate application,
       EventAppender events) {
+    if (application.getState().isVersionedDraft()
+        && application.getState().isSubmissionRecorded()) {
+      throw new ApplicationVersionConflictException(
+          command.applicationId(), application.getState().getDraftVersion());
+    }
     ApplicationCommandHandlerSupport.requireDraft(application, command.applicationId());
     long version = application.getState().getDraftVersion();
     if (!application.getState().isVersionedDraft()
