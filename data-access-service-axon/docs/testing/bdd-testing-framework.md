@@ -88,9 +88,9 @@ matching method.
 Tags, such as `@smoke`, `@application`, and `@prior-authority`, classify scenarios
 and can be used to select runs.
 
-For example, `application-prior-authority-lifecycle.feature` describes the lifecycle in business
-language. Its `Given I am logged in as "smoke-test"` step obtains a token, while its `When` and
-`Then` steps invoke and verify the live API. 
+For example, `draftApplicationJourney.feature` describes creating, documenting and submitting a
+draft application in business language. Its `Given I am logged in as "smoke-test"` step obtains a
+token, while its `When` and `Then` steps invoke and verify the live API. 
 
 ## Journeys
 
@@ -98,7 +98,6 @@ Each feature file covers one journey.
 
 | Feature file | Covers |
 | --- | --- |
-| `application-prior-authority-lifecycle.feature` | An application is created, submitted, granted and decided, then its prior authority is submitted and decided |
 | `draftApplicationJourney.feature` | Create a draft application, upload a document and submit it |
 | `applicationDecisionJourney.feature` | Assign a manually granted application to yourself, decide it as `GRANTED` or `REFUSED`, or unassign it |
 | `applicationUpdateAndNoteJourney.feature` | Add a note to a submitted application |

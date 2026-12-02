@@ -31,12 +31,6 @@ public final class WorkListApi {
     return findItem(response.body(), itemId);
   }
 
-  public void awaitItemAbsent(UUID itemId) {
-    polling.awaitGet(
-        "/api/v0/work-list?unassigned=true&assignedToMe=true&pageSize=100",
-        candidate -> findItem(candidate.body(), itemId) == null);
-  }
-
   public ApiResponse assign(UUID workItemId, long expectedAssignmentVersion) {
     return apiClient.post(
         "/api/v0/work-list/" + workItemId + "/assign",
