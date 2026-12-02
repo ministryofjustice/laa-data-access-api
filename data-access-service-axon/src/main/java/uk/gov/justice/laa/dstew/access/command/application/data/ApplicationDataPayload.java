@@ -17,7 +17,7 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.ParsedAppContentDetail
 import uk.gov.justice.laa.dstew.access.applicationcontent.Proceeding;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDetails;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
-import uk.gov.justice.laa.dstew.access.command.application.certificate.CertificateMapSnapshot;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.CertificateMapCopy;
 
 /**
  * Sensitive application data stored outside the Axon event stream. Unknown properties are ignored
@@ -322,7 +322,7 @@ public record ApplicationDataPayload(
         overallDecision,
         autoGranted,
         meritsDecisions,
-        newCertificate == null ? null : CertificateMapSnapshot.copyOf(newCertificate),
+        newCertificate == null ? null : CertificateMapCopy.copyOf(newCertificate),
         decisionEventDescription,
         assignmentEventDescription,
         notes,

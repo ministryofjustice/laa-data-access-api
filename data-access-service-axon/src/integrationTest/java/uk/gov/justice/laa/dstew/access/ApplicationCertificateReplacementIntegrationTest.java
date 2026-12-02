@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.validCreateApplicationRequest;
 
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
@@ -22,8 +25,11 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import tools.jackson.databind.ObjectMapper;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateResult;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.FindApplicationCertificateQuery;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantedOutcomeRequest;
+import uk.gov.justice.laa.dstew.access.query.utils.security.OfficeCodeReadAccessScope;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 import util.ProjectionAwaiter;
 
@@ -113,6 +119,77 @@ class ApplicationCertificateReplacementIntegrationTest extends BaseIntegrationTe
   void givenUnknownApplication_whenCertificateReplaced_thenReturnsNotFound() {
     assertThat(putCertificate(UUID.randomUUID(), "{\"certificate\":\"value\"}"))
         .isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  void givenProjectionCannotAdvance_whenCertificateReplaced_thenGetReturnsLatest()
+      throws Exception {
+    UUID applicationId = createApplication();
+    String replacement = "{\"certificateNumber\":\"CURRENT\"}";
+    try (Connection connection =
+        Objects.requireNonNull(jdbcTemplate.getDataSource()).getConnection()) {
+      connection.setAutoCommit(false);
+      try (var lock =
+          connection.prepareStatement(
+              "SELECT application_id FROM axon.application_current_state"
+                  + " WHERE application_id = ? FOR UPDATE")) {
+        lock.setObject(1, applicationId);
+        try (var rows = lock.executeQuery()) {
+          assertThat(rows.next()).isTrue();
+        }
+      }
+      try {
+        assertThat(putCertificate(applicationId, replacement)).isEqualTo(HttpStatus.NO_CONTENT);
+        var response = getCertificate(applicationId);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isEqualTo(objectMapper.readValue(replacement, Map.class));
+
+        assertThat(
+                queryGateway
+                    .query(
+                        new FindApplicationCertificateQuery(
+                            applicationId, new OfficeCodeReadAccessScope(Set.of("1A001B"))),
+                        ApplicationCertificateResult.class)
+                    .join()
+                    .certificate())
+            .isEqualTo(objectMapper.readValue(replacement, Map.class));
+        assertThat(
+                queryGateway
+                    .query(
+                        new FindApplicationCertificateQuery(
+                            applicationId, new OfficeCodeReadAccessScope(Set.of("OTHER"))),
+                        ApplicationCertificateResult.class)
+                    .join())
+            .isNull();
+        assertThat(
+                queryGateway
+                    .query(
+                        new FindApplicationCertificateQuery(
+                            applicationId, new OfficeCodeReadAccessScope(Set.of())),
+                        ApplicationCertificateResult.class)
+                    .join())
+            .isNull();
+      } finally {
+        connection.rollback();
+      }
+    }
+    await()
+        .atMost(10, TimeUnit.SECONDS)
+        .untilAsserted(
+            () ->
+                assertThat(
+                        jdbcTemplate.queryForObject(
+                            "SELECT application_data_version FROM axon.application_current_state"
+                                + " WHERE application_id = ?",
+                            Long.class,
+                            applicationId))
+                    .isGreaterThan(0L));
+  }
+
+  @Test
+  void givenMissingApplicationOrCertificate_whenGettingCertificate_thenReturnsNotFound() {
+    assertThat(getCertificate(UUID.randomUUID()).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(getCertificate(createApplication()).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
   }
 
   @Test

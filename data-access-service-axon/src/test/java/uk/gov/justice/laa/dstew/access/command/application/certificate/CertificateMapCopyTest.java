@@ -12,11 +12,11 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 
-class CertificateMapSnapshotTest {
+class CertificateMapCopyTest {
 
   @Test
   void givenJsonObject_whenRecorded_thenEachCertificateHolderKeepsAnImmutableSnapshot() {
-    UUID applicationId = UUID.randomUUID();
+    final UUID applicationId = UUID.randomUUID();
     Map<String, Object> nested = new LinkedHashMap<>();
     nested.put("count", 3);
     nested.put("empty", null);
@@ -30,7 +30,7 @@ class CertificateMapSnapshotTest {
         new ApplicationCertificateUpdatedEvent(
             applicationId, 1L, Instant.parse("2026-07-22T10:00:00Z"), submitted);
     var command = new ReplaceApplicationCertificateCommand(applicationId, submitted);
-    var payload =
+    final var payload =
         ApplicationDataPayload.from(applicationCreationDetails(applicationId))
             .withCertificate(submitted);
 
