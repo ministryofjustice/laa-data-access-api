@@ -1,5 +1,7 @@
 package uk.gov.justice.laa.dstew.access.testutils;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionUseCase;
@@ -14,6 +16,7 @@ import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
 import uk.gov.justice.laa.dstew.access.model.ManualOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModel;
+import uk.gov.justice.laa.dstew.access.query.application.ApplicationSubmissionProjectedQuery;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuery;
 
 /** Creates valid application examples in explicit lifecycle states for integration tests. */
@@ -58,6 +61,7 @@ public class ApplicationTestDataSeeder {
       UUID caseworkerId) {
     SubmittedApplicationFixture.create(
         createDraftUseCase, submitDraftUseCase, saveDraftCommandMapper, request);
+    awaitSubmissionProjected(applicationId);
     if (lifecycle.autoGranted()) {
       recordAutoGrantOutcomeUseCase.record(
           autoGrantOutcomeCommandMapper.toCommand(
@@ -81,6 +85,25 @@ public class ApplicationTestDataSeeder {
               applicationId,
               caseworkerId == null ? UUID.randomUUID() : caseworkerId,
               new GeneratedRequestFactory("").decision(proceedingId, lifecycle.decisionStatus())));
+    }
+  }
+
+  // Seeded applications are also read through list projections, so wait for them here.
+  private void awaitSubmissionProjected(UUID applicationId) {
+    Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
+    while (!Boolean.TRUE.equals(
+        queryGateway
+            .query(new ApplicationSubmissionProjectedQuery(applicationId), Boolean.class)
+            .join())) {
+      if (Instant.now().isAfter(deadline)) {
+        throw new IllegalStateException("Create projection did not become available");
+      }
+      try {
+        Thread.sleep(25);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException(e);
+      }
     }
   }
 }

@@ -479,7 +479,7 @@ class ApplicationDraftIntegrationTest {
   }
 
   @Test
-  void givenSubmissionNotYetProjected_whenGetById_thenReturnsNotFoundUntilProjected()
+  void givenSubmissionNotYetProjected_whenGetById_thenReturnsApplicationFromAggregate()
       throws Exception {
     UUID applicationId = saveValidDraft();
     await()
@@ -512,24 +512,14 @@ class ApplicationDraftIntegrationTest {
                       submitUrl(applicationId), new HttpEntity<>(null, headers()), String.class));
       assertThat(projectionStarted.await(10, TimeUnit.SECONDS)).isTrue();
 
-      ResponseEntity<String> pending =
+      assertThat(submission.get(20, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.OK);
+      ResponseEntity<String> beforeProjection =
           restTemplate.exchange(
               applicationUrl(applicationId),
               HttpMethod.GET,
               new HttpEntity<>(headers()),
               String.class);
-      assertThat(pending.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-
-      releaseProjection.countDown();
-      assertThat(submission.get(20, TimeUnit.SECONDS).getStatusCode())
-          .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
-      ResponseEntity<String> projected =
-          restTemplate.exchange(
-              applicationUrl(applicationId),
-              HttpMethod.GET,
-              new HttpEntity<>(headers()),
-              String.class);
-      assertThat(projected.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(beforeProjection.getStatusCode()).isEqualTo(HttpStatus.OK);
     } finally {
       releaseProjection.countDown();
     }
@@ -828,7 +818,7 @@ class ApplicationDraftIntegrationTest {
   }
 
   @Test
-  void givenUploadProjectionPaused_whenDownloaded_thenNotFoundUntilMetadataIsProjected()
+  void givenUploadProjectionPaused_whenDownloaded_thenReturnsDocumentFromAggregate()
       throws Exception {
     UUID applicationId = saveValidDraft();
     when(sdsService.saveEvidenceFile(any(), any(), any()))
@@ -853,31 +843,16 @@ class ApplicationDraftIntegrationTest {
       when(sdsService.getEvidenceFile(applicationId, documentId, documentId + ".PDF"))
           .thenReturn(new ByteArrayResource(content));
 
-      ResponseEntity<byte[]> pending =
+      ResponseEntity<byte[]> beforeProjection =
           restTemplate.exchange(
               documentUrl(applicationId, documentId),
               HttpMethod.GET,
               new HttpEntity<>(headers()),
               byte[].class);
-      assertThat(pending.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-      verify(sdsService, never()).getEvidenceFile(any(), any(), any());
-
-      releaseProjection.countDown();
-      await()
-          .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () -> {
-                ResponseEntity<byte[]> projected =
-                    restTemplate.exchange(
-                        documentUrl(applicationId, documentId),
-                        HttpMethod.GET,
-                        new HttpEntity<>(headers()),
-                        byte[].class);
-                assertThat(projected.getStatusCode()).isEqualTo(HttpStatus.OK);
-                assertThat(projected.getHeaders().getContentDisposition().getFilename())
-                    .isEqualTo("projected.PDF");
-                assertThat(projected.getBody()).containsExactly(content);
-              });
+      assertThat(beforeProjection.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(beforeProjection.getHeaders().getContentDisposition().getFilename())
+          .isEqualTo("projected.PDF");
+      assertThat(beforeProjection.getBody()).containsExactly(content);
       verify(sdsService).getEvidenceFile(applicationId, documentId, documentId + ".PDF");
     } finally {
       releaseProjection.countDown();

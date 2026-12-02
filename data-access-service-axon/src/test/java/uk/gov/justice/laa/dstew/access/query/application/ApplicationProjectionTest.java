@@ -37,7 +37,6 @@ import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataId;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
-import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationNote;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupCreatedEvent;
@@ -49,7 +48,6 @@ import uk.gov.justice.laa.dstew.access.command.application.ready.ApplicationRead
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssigned;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemType;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
-import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadModel;
@@ -85,6 +83,7 @@ class ApplicationProjectionTest {
             listIndexAccessPolicy,
             new ApplicationReadModelAssembler(
                 applicationDataStore,
+                applicationReadRepository,
                 groupReadRepository,
                 listIndexRepository,
                 priorAuthorityReadRepository));
@@ -141,84 +140,6 @@ class ApplicationProjectionTest {
     assertThat(projection.handle(new ApplicationSubmissionProjectedQuery(applicationId)))
         .isEqualTo(exists);
     verifyNoInteractions(applicationDataStore);
-  }
-
-  @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void givenProjectionExistence_whenQueried_thenReturnsExistenceWithoutHydration(boolean exists) {
-    UUID applicationId = UUID.randomUUID();
-    when(applicationReadRepository.existsById(applicationId)).thenReturn(exists);
-
-    assertThat(projection.handle(new ApplicationProjectionExistsQuery(applicationId)))
-        .isEqualTo(exists);
-    org.mockito.Mockito.verifyNoInteractions(applicationDataStore);
-  }
-
-  @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void givenProjectedDocument_whenFound_thenHydratesFilenameFromSubmittedOrDraftContent(
-      boolean submitted) {
-    UUID applicationId = UUID.randomUUID();
-    UUID documentId = UUID.randomUUID();
-    Instant uploadedAt = Instant.parse("2026-09-28T15:10:27.430Z");
-    ApplicationReadModel application =
-        documentReadModel(applicationId, uploadedDocument(documentId, uploadedAt, false));
-    when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.of(application));
-    givenDocumentFilenames(application, submitted, Map.of(documentId, "original evidence.pdf"));
-
-    assertThat(projection.handle(new FindApplicationDocumentQuery(applicationId, documentId)))
-        .isEqualTo(
-            new EvidenceDocument(
-                documentId,
-                "GATEWAY_EVIDENCE",
-                "original evidence.pdf",
-                null,
-                "application/pdf",
-                12L,
-                uploadedAt,
-                "CIVIL_APPLY",
-                "checksum"));
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"missing application", "unknown document", "deleted"})
-  void givenDocumentUnavailable_whenQueried_thenReturnsNull(String scenario) {
-    UUID applicationId = UUID.randomUUID();
-    UUID documentId = UUID.randomUUID();
-    ApplicationReadModel application =
-        documentReadModel(
-            applicationId,
-            uploadedDocument(
-                "unknown document".equals(scenario) ? UUID.randomUUID() : documentId,
-                Instant.parse("2026-09-28T15:10:27.430Z"),
-                "deleted".equals(scenario)));
-    when(applicationReadRepository.findById(applicationId))
-        .thenReturn(
-            "missing application".equals(scenario) ? Optional.empty() : Optional.of(application));
-    assertThat(projection.handle(new FindApplicationDocumentQuery(applicationId, documentId)))
-        .isNull();
-  }
-
-  @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void givenDocumentWithoutFilename_whenQueried_thenReturnsMetadata(boolean submitted) {
-    UUID applicationId = UUID.randomUUID();
-    UUID documentId = UUID.randomUUID();
-    ApplicationReadModel application =
-        documentReadModel(
-            applicationId,
-            uploadedDocument(documentId, Instant.now(), false).withFileSuffix(".PDF"));
-    when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.of(application));
-    givenDocumentFilenames(application, submitted, Map.of());
-
-    EvidenceDocument document =
-        projection.handle(new FindApplicationDocumentQuery(applicationId, documentId));
-
-    assertThat(document).isNotNull();
-    assertThat(document.documentId()).isEqualTo(documentId);
-    assertThat(document.fileName()).isNull();
-    assertThat(document.fileSuffix()).isEqualTo(".PDF");
-    assertThat(document.storageFilename()).isEqualTo(documentId + ".PDF");
   }
 
   private ApplicationDraftStartedEvent draftStarted(
@@ -436,33 +357,6 @@ class ApplicationProjectionTest {
         null,
         ".pdf",
         originalFilename);
-  }
-
-  @Test
-  void givenDocumentFilenamePayload_whenDetailQueried_thenHydratesReferencedVersion() {
-    UUID applicationId = UUID.randomUUID();
-    UUID documentId = UUID.randomUUID();
-    ApplicationReadModel application =
-        ApplicationReadModel.builder()
-            .applicationId(applicationId)
-            .applicationDataVersion(2L)
-            .build();
-    ApplicationDataId dataId = new ApplicationDataId(applicationId, 2L);
-    when(applicationReadQueryGateway.findApplication(any(), any()))
-        .thenReturn(Optional.of(application));
-    when(applicationDataStore.getAll(List.of(dataId)))
-        .thenReturn(
-            Map.of(
-                dataId,
-                ApplicationDataPayload.from(applicationCreationDetails(applicationId))
-                    .withDocumentFilename(documentId, "client-report.pdf")));
-
-    ApplicationDetailResult result =
-        projection.handle(new FindApplicationDetailQuery(applicationId));
-
-    assertThat(result.application().getDocumentFilenames())
-        .containsEntry(documentId, "client-report.pdf");
-    verify(applicationDataStore).getAll(List.of(dataId));
   }
 
   @Test
@@ -831,62 +725,6 @@ class ApplicationProjectionTest {
   }
 
   @Test
-  void givenExistingApplication_whenFindNotesQuery_thenReturnsNotesFromPayload() {
-    UUID applicationId = UUID.randomUUID();
-    Instant createdAt = Instant.parse("2026-07-20T10:00:00Z");
-    ApplicationNote note = new ApplicationNote("Test note", createdAt);
-    ApplicationReadModel existing =
-        ApplicationReadModel.builder()
-            .applicationId(applicationId)
-            .applicationDataVersion(1L)
-            .build();
-    when(applicationReadQueryGateway.findApplication(any(), any()))
-        .thenReturn(Optional.of(existing));
-    ApplicationDataPayload payload =
-        ApplicationDataPayload.from(applicationCreationDetails(applicationId))
-            .withNote("Test note", createdAt);
-    when(applicationDataStore.get(applicationId, 1L)).thenReturn(payload);
-
-    ApplicationNotesResult result =
-        projection.handle(new FindNotesForApplicationQuery(applicationId));
-
-    assertThat(result).isNotNull();
-    assertThat(result.notes()).containsExactly(note);
-  }
-
-  @Test
-  void givenMissingApplication_whenFindNotesQuery_thenReturnsEmpty() {
-    UUID applicationId = UUID.randomUUID();
-    when(applicationReadQueryGateway.findApplication(any(), any())).thenReturn(Optional.empty());
-
-    ApplicationNotesResult result =
-        projection.handle(new FindNotesForApplicationQuery(applicationId));
-
-    assertThat(result).isNull();
-  }
-
-  @Test
-  void givenApplicationWithNoNotes_whenFindNotesQuery_thenReturnsEmptyNotesList() {
-    UUID applicationId = UUID.randomUUID();
-    ApplicationReadModel existing =
-        ApplicationReadModel.builder()
-            .applicationId(applicationId)
-            .applicationDataVersion(0L)
-            .build();
-    when(applicationReadQueryGateway.findApplication(any(), any()))
-        .thenReturn(Optional.of(existing));
-    ApplicationDataPayload payload =
-        ApplicationDataPayload.from(applicationCreationDetails(applicationId));
-    when(applicationDataStore.get(applicationId, 0L)).thenReturn(payload);
-
-    ApplicationNotesResult result =
-        projection.handle(new FindNotesForApplicationQuery(applicationId));
-
-    assertThat(result).isNotNull();
-    assertThat(result.notes()).isEmpty();
-  }
-
-  @Test
   @SuppressWarnings("unchecked")
   void givenIndexReturnsPage_whenFindAllApplicationsQuery_thenBatchLoadsBothSourcesAndAssembles() {
     UUID appId = UUID.randomUUID();
@@ -1192,192 +1030,6 @@ class ApplicationProjectionTest {
   }
 
   @Test
-  void givenDataMissingForApplication_whenFindByIdQuery_thenReturnsNull() {
-    UUID applicationId = UUID.randomUUID();
-    ApplicationReadModel existing =
-        ApplicationReadModel.builder()
-            .applicationId(applicationId)
-            .applicationDataVersion(0L)
-            .build();
-    when(applicationReadQueryGateway.findApplication(any(), any()))
-        .thenReturn(Optional.of(existing));
-    when(applicationDataStore.getAll(any())).thenReturn(Map.of());
-
-    ApplicationReadModel result = projection.handle(new FindApplicationByIdQuery(applicationId));
-
-    assertThat(result).isNull();
-  }
-
-  @Test
-  void givenLeadApplication_whenFindingDetail_thenReturnsHydratedApplicationAndRelatedData() {
-    UUID applicationId = UUID.randomUUID();
-    UUID linkedApplicationId = UUID.randomUUID();
-    ApplicationReadModel application =
-        ApplicationReadModel.builder()
-            .applicationId(applicationId)
-            .linkedGroupId(UUID.randomUUID())
-            .applicationDataVersion(1L)
-            .build();
-    ApplicationDataId dataId = new ApplicationDataId(applicationId, 1L);
-    ApplicationDataPayload applicationData =
-        ApplicationDataPayload.from(applicationCreationDetails(applicationId));
-    LinkedApplicationGroupReadModel group =
-        LinkedApplicationGroupReadModel.builder()
-            .leadApplicationId(applicationId)
-            .memberIds(List.of(applicationId, linkedApplicationId))
-            .build();
-    PriorAuthorityReadModel priorAuthority =
-        PriorAuthorityReadModel.builder()
-            .priorAuthorityId(UUID.randomUUID())
-            .applicationId(applicationId)
-            .status("DRAFT")
-            .createdAt(Instant.parse("2026-09-01T10:00:00Z"))
-            .build();
-    when(applicationReadQueryGateway.findApplication(any(), any()))
-        .thenReturn(Optional.of(application));
-    when(applicationDataStore.getAll(List.of(dataId))).thenReturn(Map.of(dataId, applicationData));
-    UUID groupId = application.getLinkedGroupId();
-    group.setGroupId(groupId);
-    when(groupReadRepository.findById(groupId)).thenReturn(Optional.of(group));
-    when(listIndexRepository.findAllById(List.of(applicationId, linkedApplicationId)))
-        .thenReturn(
-            List.of(
-                ApplicationListIndexReadModel.builder()
-                    .applicationId(applicationId)
-                    .laaReference("LAA-APPLICATION")
-                    .status("APPLICATION_SUBMITTED")
-                    .clientFirstName("Ada")
-                    .clientLastName("Lovelace")
-                    .build(),
-                ApplicationListIndexReadModel.builder()
-                    .applicationId(linkedApplicationId)
-                    .laaReference("LAA-LINKED")
-                    .status("APPLICATION_SUBMITTED")
-                    .clientFirstName("Grace")
-                    .clientLastName("Hopper")
-                    .build()));
-    when(priorAuthorityReadRepository.findAllByApplicationIdIn(List.of(applicationId)))
-        .thenReturn(List.of(priorAuthority));
-
-    ApplicationDetailResult result =
-        projection.handle(new FindApplicationDetailQuery(applicationId));
-
-    assertThat(result.application().getLaaReference()).isEqualTo("LAA-123");
-    assertThat(result.linkedGroup()).isSameAs(group);
-    assertThat(result.priorAuthorities()).containsExactly(priorAuthority);
-    verify(applicationReadQueryGateway).findApplication(any(), any());
-  }
-
-  @Test
-  void givenMemberApplication_whenFindingDetail_thenReturnsLeadGroup() {
-    UUID applicationId = UUID.randomUUID();
-    UUID leadApplicationId = UUID.randomUUID();
-    ApplicationReadModel application =
-        ApplicationReadModel.builder()
-            .applicationId(applicationId)
-            .applicationDataVersion(1L)
-            .linkedGroupId(UUID.randomUUID())
-            .build();
-    ApplicationDataId dataId = new ApplicationDataId(applicationId, 1L);
-    ApplicationDataPayload applicationData =
-        ApplicationDataPayload.from(applicationCreationDetails(applicationId));
-    LinkedApplicationGroupReadModel group =
-        LinkedApplicationGroupReadModel.builder()
-            .leadApplicationId(leadApplicationId)
-            .memberIds(List.of(leadApplicationId, applicationId))
-            .build();
-    when(applicationReadQueryGateway.findApplication(any(), any()))
-        .thenReturn(Optional.of(application));
-    when(applicationDataStore.getAll(List.of(dataId))).thenReturn(Map.of(dataId, applicationData));
-    group.setGroupId(application.getLinkedGroupId());
-    when(groupReadRepository.findById(application.getLinkedGroupId()))
-        .thenReturn(Optional.of(group));
-    when(listIndexRepository.findAllById(List.of(leadApplicationId, applicationId)))
-        .thenReturn(
-            List.of(
-                ApplicationListIndexReadModel.builder()
-                    .applicationId(leadApplicationId)
-                    .laaReference("LAA-LEAD")
-                    .status("APPLICATION_SUBMITTED")
-                    .clientFirstName("Ada")
-                    .clientLastName("Lovelace")
-                    .build(),
-                ApplicationListIndexReadModel.builder()
-                    .applicationId(applicationId)
-                    .laaReference("LAA-MEMBER")
-                    .status("APPLICATION_SUBMITTED")
-                    .clientFirstName("Grace")
-                    .clientLastName("Hopper")
-                    .build()));
-    when(priorAuthorityReadRepository.findAllByApplicationIdIn(List.of(applicationId)))
-        .thenReturn(List.of());
-
-    ApplicationDetailResult result =
-        projection.handle(new FindApplicationDetailQuery(applicationId));
-
-    assertThat(result.application().getApplicationId()).isEqualTo(applicationId);
-    assertThat(result.linkedGroup()).isSameAs(group);
-    assertThat(result.priorAuthorities()).isEmpty();
-  }
-
-  @Test
-  void givenStandaloneApplication_whenFindingDetail_thenReturnsWithoutRelatedData() {
-    UUID applicationId = UUID.randomUUID();
-    ApplicationReadModel application =
-        ApplicationReadModel.builder()
-            .applicationId(applicationId)
-            .applicationDataVersion(1L)
-            .build();
-    ApplicationDataId dataId = new ApplicationDataId(applicationId, 1L);
-    ApplicationDataPayload applicationData =
-        ApplicationDataPayload.from(applicationCreationDetails(applicationId));
-    when(applicationReadQueryGateway.findApplication(any(), any()))
-        .thenReturn(Optional.of(application));
-    when(applicationDataStore.getAll(List.of(dataId))).thenReturn(Map.of(dataId, applicationData));
-    when(priorAuthorityReadRepository.findAllByApplicationIdIn(List.of(applicationId)))
-        .thenReturn(List.of());
-
-    ApplicationDetailResult result =
-        projection.handle(new FindApplicationDetailQuery(applicationId));
-
-    assertThat(result.application().getApplicationId()).isEqualTo(applicationId);
-    assertThat(result.linkedGroup()).isNull();
-    assertThat(result.priorAuthorities()).isEmpty();
-  }
-
-  @Test
-  void givenMissingApplication_whenFindingDetail_thenReturnsNull() {
-    UUID applicationId = UUID.randomUUID();
-    when(applicationReadQueryGateway.findApplication(any(), any())).thenReturn(Optional.empty());
-
-    ApplicationDetailResult result =
-        projection.handle(new FindApplicationDetailQuery(applicationId));
-
-    assertThat(result).isNull();
-  }
-
-  @Test
-  void givenExistingApplicationWithData_whenFindByIdQuery_thenReturnsHydratedModel() {
-    UUID applicationId = UUID.randomUUID();
-    ApplicationReadModel existing =
-        ApplicationReadModel.builder()
-            .applicationId(applicationId)
-            .applicationDataVersion(1L)
-            .build();
-    when(applicationReadQueryGateway.findApplication(any(), any()))
-        .thenReturn(Optional.of(existing));
-    ApplicationDataId dataId = new ApplicationDataId(applicationId, 1L);
-    ApplicationDataPayload payload =
-        ApplicationDataPayload.from(applicationCreationDetails(applicationId));
-    when(applicationDataStore.getAll(List.of(dataId))).thenReturn(Map.of(dataId, payload));
-
-    ApplicationReadModel result = projection.handle(new FindApplicationByIdQuery(applicationId));
-
-    assertThat(result).isNotNull();
-    assertThat(result.getApplicationId()).isEqualTo(applicationId);
-  }
-
-  @Test
   void givenApplicationWithMissingData_whenStalledQuery_thenExcluded() {
     Instant threshold = Instant.parse("2026-08-04T09:45:00Z");
     UUID appId = UUID.randomUUID();
@@ -1390,24 +1042,5 @@ class ApplicationProjectionTest {
     StalledAssessments result = projection.handle(new FindStalledAssessmentsQuery(threshold));
 
     assertThat(result.applications()).isEmpty();
-  }
-
-  @Test
-  void givenNullDataFromStore_whenFindNotesQuery_thenReturnsEmptyNotes() {
-    UUID applicationId = UUID.randomUUID();
-    ApplicationReadModel existing =
-        ApplicationReadModel.builder()
-            .applicationId(applicationId)
-            .applicationDataVersion(0L)
-            .build();
-    when(applicationReadQueryGateway.findApplication(any(), any()))
-        .thenReturn(Optional.of(existing));
-    when(applicationDataStore.get(applicationId, 0L)).thenReturn(null);
-
-    ApplicationNotesResult result =
-        projection.handle(new FindNotesForApplicationQuery(applicationId));
-
-    assertThat(result).isNotNull();
-    assertThat(result.notes()).isEmpty();
   }
 }

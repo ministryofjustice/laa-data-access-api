@@ -45,8 +45,8 @@ import uk.gov.justice.laa.dstew.access.command.application.note.CreateNoteComman
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationProjection;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModel;
+import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModelAssembler;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadRepository;
-import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuery;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexProjection;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
@@ -72,6 +72,7 @@ class ApplicationProjectionSequencingIntegrationTest {
   @Autowired private ApplicationReadRepository applications;
   @Autowired private ApplicationListIndexReadRepository listIndex;
   @Autowired private ApplicationProjection applicationProjection;
+  @Autowired private ApplicationReadModelAssembler assembler;
   @Autowired private ApplicationDataStore applicationDataStore;
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private ObjectMapper objectMapper;
@@ -155,7 +156,9 @@ class ApplicationProjectionSequencingIntegrationTest {
         .untilAsserted(
             () -> {
               ApplicationReadModel row =
-                  applicationProjection.handle(new FindApplicationByIdQuery(applicationId));
+                  assembler
+                      .hydrate(List.of(applications.findById(applicationId).orElseThrow()))
+                      .getFirst();
               assertThat(row.getSubmittedAt()).isEqualTo(createdAt);
               assertThat(row.getCategoryOfLawCode()).isEqualTo("MAT");
               assertThat(row.getMatterTypeCode()).isEqualTo("KPBLW");
