@@ -3,7 +3,6 @@ package uk.gov.justice.laa.dstew.access.pact;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
-import org.axonframework.common.configuration.AxonConfiguration;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -76,7 +75,6 @@ public abstract class AbstractProviderPactTests {
       "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 
   @Autowired private QueryGateway queryGateway;
-  @Autowired private AxonConfiguration axonConfiguration;
   @Autowired private WorkListItemReadRepository workListItemReadRepository;
   @Autowired private CreateApplicationUseCase createApplicationUseCase;
   @Autowired private RecordAutoGrantOutcomeUseCase recordAutoGrantOutcomeUseCase;
@@ -142,7 +140,7 @@ public abstract class AbstractProviderPactTests {
             assignWorkItemUseCase,
             savePriorAuthorityDraftCommandMapper,
             authenticatedCallerFactory);
-    states = new ProviderStates(applications, priorAuthorities, axonConfiguration);
+    states = new ProviderStates(applications, priorAuthorities);
   }
 
   @AfterEach

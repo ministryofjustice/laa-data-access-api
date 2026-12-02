@@ -42,6 +42,12 @@ public final class ApplicationEvolve {
     state.decisionRequestFingerprint = null;
     state.proceedingDecisions.clear();
     state.content = createdContent(state, event);
+    state.potentialDuplicates = event.potentialDuplicates();
+    if (state.createdAt == null) {
+      state.createdAt = event.occurredAt();
+    }
+    state.submittedAt = event.occurredAt();
+    state.modifiedAt = event.occurredAt();
     state.draftStatus = null;
     state.draftApplicationContent = null;
     state.draftPotentialDuplicates = null;
@@ -58,11 +64,16 @@ public final class ApplicationEvolve {
     state.draftStatus = event.status();
     state.draftApplicationContent = event.applicationContent();
     state.draftPotentialDuplicates = event.potentialDuplicates();
+    if (state.createdAt == null) {
+      state.createdAt = event.occurredAt();
+      state.modifiedAt = event.occurredAt();
+    }
   }
 
   /** Applies an {@link ApplicationUpdatedEvent} to the given state. */
   public static void apply(ApplicationState state, ApplicationUpdatedEvent event) {
     state.status = event.status();
+    state.modifiedAt = event.occurredAt();
     state.applicationVersion = event.applicationVersion();
     state.applicationDataVersion = event.applicationDataVersion();
     state.autoGranted = event.enteredSubmitted() ? AutoGrantedState.PENDING : state.autoGranted;
@@ -98,6 +109,7 @@ public final class ApplicationEvolve {
               ? ApplicationStatus.APPLICATION_REFUSED.getValue()
               : ApplicationStatus.APPLICATION_GRANTED.getValue();
     }
+    state.modifiedAt = event.occurredAt();
     state.applicationVersion = event.applicationVersion();
     state.applicationDataVersion = event.applicationDataVersion();
     state.autoGranted = event.autoGranted();
@@ -125,6 +137,7 @@ public final class ApplicationEvolve {
 
   /** Applies an {@link ApplicationReadyForManualAssessmentEvent} to the given state. */
   public static void apply(ApplicationState state, ApplicationReadyForManualAssessmentEvent event) {
+    state.modifiedAt = event.occurredAt();
     state.applicationVersion = event.applicationVersion();
     state.applicationDataVersion = event.applicationDataVersion();
     state.autoGranted = AutoGrantedState.MANUAL;
@@ -137,17 +150,20 @@ public final class ApplicationEvolve {
   public static void apply(ApplicationState state, WorkItemAssigned event) {
     state.assignmentVersion = event.assignmentVersion();
     state.caseworkerId = event.caseworkerId();
+    state.modifiedAt = event.occurredAt();
   }
 
   /** Applies a generic direct unassignment event to the owning application state. */
   public static void apply(ApplicationState state, WorkItemUnassigned event) {
     state.assignmentVersion = event.assignmentVersion();
     state.caseworkerId = null;
+    state.modifiedAt = event.occurredAt();
   }
 
   /** Applies a {@link NoteCreatedEvent} to the given state. */
   public static void apply(ApplicationState state, NoteCreatedEvent event) {
     state.applicationDataVersion = event.applicationDataVersion();
+    state.modifiedAt = event.occurredAt();
     // applicationVersion intentionally not updated — notes are decoupled from optimistic locking
     state.content =
         state.content == null || event.noteText() == null
@@ -169,6 +185,7 @@ public final class ApplicationEvolve {
             false,
             event.fileSuffix()));
     state.draftDocumentFilenames.put(event.documentId(), event.originalFilename());
+    state.modifiedAt = event.uploadedAt();
     if (event.applicationDataVersion() != null) {
       state.applicationDataVersion = event.applicationDataVersion();
     }

@@ -120,12 +120,13 @@ class ApplicationCommandControllerSecurityTest {
     org.assertj.core.api.Assertions.assertThat(response.getStatusCode())
         .isEqualTo(HttpStatus.UNAUTHORIZED);
 
-    verifyNoInteractions(commandMapper, dispatcher, projectionGateway);
+    verifyNoInteractions(commandMapper, dispatcher);
   }
 
   @Test
-  void givenAuthenticatedJwtUser_whenCreateApplication_thenReturnsAccepted() {
-    when(commandMapper.toCommand(any(), anyInt())).thenReturn(validCommand());
+  void givenAuthenticatedJwtUser_whenCreateApplication_thenReturnsCreated() {
+    var command = validCommand();
+    when(commandMapper.toCommand(any(), anyInt())).thenReturn(command);
 
     HttpHeaders headers = new HttpHeaders();
     headers.set("X-Service-Name", "CIVIL_APPLY");
@@ -136,9 +137,9 @@ class ApplicationCommandControllerSecurityTest {
         restTemplate.exchange(
             url(), HttpMethod.POST, new HttpEntity<>(validRequest(), headers), String.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 
-    verifyNoInteractions(dispatcher);
+    verify(dispatcher).dispatch((Object) command);
   }
 
   @Test
