@@ -846,13 +846,6 @@ class ApplicationDraftV2IntegrationTest {
               }
               assertThat(
                       jdbcTemplate.queryForObject(
-                          "SELECT draft_document_filenames::text FROM axon.application_current_state"
-                              + " WHERE application_id = ?",
-                          String.class,
-                          UUID.fromString(id)))
-                  .isNull();
-              assertThat(
-                      jdbcTemplate.queryForObject(
                           "SELECT uploaded_documents::text FROM axon.application_current_state"
                               + " WHERE application_id = ?",
                           String.class,

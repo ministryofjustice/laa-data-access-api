@@ -4,7 +4,6 @@ import static uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStat
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -445,18 +444,6 @@ public class ApplicationProjection {
             false,
             event.fileSuffix()));
     application.setUploadedDocuments(List.copyOf(documents));
-    if (application.getSubmittedAt() == null) {
-      String originalFilename = event.originalFilename();
-      if (originalFilename != null) {
-        Map<UUID, String> filenames =
-            new HashMap<>(
-                application.getDraftDocumentFilenames() == null
-                    ? Map.of()
-                    : application.getDraftDocumentFilenames());
-        filenames.put(event.documentId(), originalFilename);
-        application.setDraftDocumentFilenames(Map.copyOf(filenames));
-      }
-    }
     if (event.applicationDataVersion() != null) {
       application.setApplicationDataVersion(event.applicationDataVersion());
     }
@@ -558,12 +545,7 @@ public class ApplicationProjection {
     if (data != null) {
       return Optional.ofNullable(data.documentFilenames().get(documentId));
     }
-    if (application.getSubmittedAt() != null) {
-      return Optional.empty();
-    }
-    // Only open drafts may fall back to their projected filenames.
-    Map<UUID, String> filenames = application.getDraftDocumentFilenames();
-    return Optional.ofNullable(filenames == null ? null : filenames.get(documentId));
+    return Optional.empty();
   }
 
   /** Clears the disposable current-state table before replay. */
