@@ -777,6 +777,71 @@ class ApplicationDraftV2IntegrationTest {
   }
 
   @Test
+  void draftDocumentsAllowDelegatedAccessAcrossOfficesButRejectUnscopedCallers() {
+    ResponseEntity<String> created =
+        create(
+            Map.of("applicationContent", Map.of("provider", Map.of("officeCode", "1A001B"))),
+            TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    String documentsUrl = "http://localhost:" + port + "/api/v0/applications/" + id + "/documents";
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    byte[] content = "%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8);
+    MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+    body.add(
+        "file",
+        new ByteArrayResource(content) {
+          @Override
+          public String getFilename() {
+            return "evidence.PDF";
+          }
+        });
+    body.add("documentType", "GATEWAY_EVIDENCE");
+
+    for (String token :
+        List.of(
+            TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN,
+            TestJwtDecoderConfig.PROVIDER_WITHOUT_ROLE_BEARER_TOKEN,
+            TestJwtDecoderConfig.DELEGATED_WITHOUT_ROLE_BEARER_TOKEN,
+            TestJwtDecoderConfig.BEARER_TOKEN)) {
+      HttpHeaders multipart = headers(token);
+      multipart.setContentType(MediaType.MULTIPART_FORM_DATA);
+      ResponseEntity<String> upload =
+          restTemplate.postForEntity(documentsUrl, new HttpEntity<>(body, multipart), String.class);
+      assertThat(upload.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      UUID documentId =
+          UUID.fromString(objectMapper.readTree(upload.getBody()).path("documentId").asText());
+      when(sdsService.getEvidenceFile(UUID.fromString(id), documentId, documentId + ".PDF"))
+          .thenReturn(new ByteArrayResource(content));
+      assertThat(
+              restTemplate
+                  .exchange(
+                      documentsUrl + "/" + documentId,
+                      HttpMethod.GET,
+                      new HttpEntity<>(headers(token)),
+                      byte[].class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.OK);
+      assertThat(
+              restTemplate
+                  .exchange(
+                      documentsUrl + "/" + documentId,
+                      HttpMethod.GET,
+                      new HttpEntity<>(headers(TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN)),
+                      byte[].class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+    HttpHeaders unscoped = headers(TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN);
+    unscoped.setContentType(MediaType.MULTIPART_FORM_DATA);
+    assertThat(
+            restTemplate
+                .postForEntity(documentsUrl, new HttpEntity<>(body, unscoped), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+  }
+
+  @Test
   void providersAndCaseworkersCanReadDraftAcrossOfficesButOtherCallersCannot() {
     assertThat(
             create(

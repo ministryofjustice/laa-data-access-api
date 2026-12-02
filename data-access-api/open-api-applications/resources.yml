@@ -809,6 +809,18 @@ paths:
               schema:
                 type: string
               description: Supporting document type assigned to the document
+            X-Document-File-Suffix:
+              schema:
+                type: string
+              description: Exact case-sensitive storage suffix, empty for an extensionless filename
+            X-Document-Source-Service:
+              schema:
+                type: string
+              description: Service that uploaded the document
+            X-Document-Checksum:
+              schema:
+                type: string
+              description: Checksum returned by SDS at upload
           content:
             application/octet-stream:
               schema:
