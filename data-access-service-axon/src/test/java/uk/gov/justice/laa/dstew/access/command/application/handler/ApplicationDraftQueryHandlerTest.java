@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -20,6 +21,48 @@ import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 
 class ApplicationDraftQueryHandlerTest {
+  private final ApplicationDraftQueryHandler handler = new ApplicationDraftQueryHandler();
+
+  @Test
+  void draftDocumentQueryDistinguishesMissingSubmittedAndErasedDrafts() {
+    UUID applicationId = UUID.randomUUID();
+    var query = new FindDraftDocumentQuery(applicationId, UUID.randomUUID());
+    ApplicationAggregate application = mock(ApplicationAggregate.class);
+    ApplicationState state = mock(ApplicationState.class);
+
+    assertThat(handler.handle(query, null)).isEqualTo(new DraftDocumentResult(false, null));
+    assertThat(handler.handle(query, application)).isEqualTo(new DraftDocumentResult(false, null));
+
+    when(application.getApplicationId()).thenReturn(applicationId);
+    when(application.getState()).thenReturn(state);
+    when(state.getStatus()).thenReturn("SUBMITTED", (String) null);
+    assertThat(handler.handle(query, application)).isEqualTo(new DraftDocumentResult(false, null));
+
+    when(state.draftApplicationContent()).thenReturn(Optional.empty());
+    assertThat(handler.handle(query, application)).isEqualTo(new DraftDocumentResult(true, null));
+  }
+
+  @Test
+  void draftDocumentQueryExcludesDeletedAndOtherDocuments() {
+    UUID applicationId = UUID.randomUUID();
+    UUID documentId = UUID.randomUUID();
+    ApplicationAggregate application = mock(ApplicationAggregate.class);
+    ApplicationState state = mock(ApplicationState.class);
+    when(application.getApplicationId()).thenReturn(applicationId);
+    when(application.getState()).thenReturn(state);
+    when(state.draftApplicationContent()).thenReturn(Optional.of(Map.of()));
+    when(state.getUploadedDocuments())
+        .thenReturn(
+            List.of(
+                new DocumentMetadata(
+                    UUID.randomUUID(), null, Instant.now(), 12L, null, null, null, false, null),
+                new DocumentMetadata(
+                    documentId, null, Instant.now(), 12L, null, null, null, true, null)));
+
+    assertThat(handler.handle(new FindDraftDocumentQuery(applicationId, documentId), application))
+        .isEqualTo(new DraftDocumentResult(true, null));
+  }
+
   @ParameterizedTest
   @NullSource
   @ValueSource(strings = ".PDF")
@@ -47,9 +90,8 @@ class ApplicationDraftQueryHandlerTest {
                     false,
                     suffix)));
 
-    assertThat(
-            new ApplicationDraftQueryHandler()
-                .handle(new FindDraftDocumentQuery(applicationId, documentId), application))
+    var result = handler.handle(new FindDraftDocumentQuery(applicationId, documentId), application);
+    assertThat(result)
         .isEqualTo(
             new DraftDocumentResult(
                 true,
@@ -64,5 +106,6 @@ class ApplicationDraftQueryHandlerTest {
                     "CIVIL_APPLY",
                     "checksum",
                     suffix)));
+    assertThat(result.toString()).contains("openDraft=true").doesNotContain("evidence.pdf");
   }
 }

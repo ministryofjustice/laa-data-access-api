@@ -19,6 +19,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.io.Resource;
+import org.springframework.security.access.AccessDeniedException;
 import uk.gov.justice.laa.dstew.access.command.application.draft.DraftDocumentResult;
 import uk.gov.justice.laa.dstew.access.command.application.draft.FindDraftDocumentQuery;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
@@ -71,6 +72,23 @@ class DownloadApplicationDocumentUseCaseTest {
     assertThatExceptionOfType(ResourceNotFoundException.class)
         .isThrownBy(() -> useCase.downloadDocument(APPLICATION_ID, DOCUMENT_ID))
         .withMessageContaining(DOCUMENT_ID.toString());
+    verifyNoInteractions(sdsService);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void givenIncompleteAuthorization_whenDownloadingSubmittedDocument_thenDeniesAccess(
+      boolean hasRole) {
+    when(queryGateway.query(
+            new FindDraftDocumentQuery(APPLICATION_ID, DOCUMENT_ID), DraftDocumentResult.class))
+        .thenReturn(CompletableFuture.completedFuture(new DraftDocumentResult(false, null)));
+    when(authorization.hasAppRole("LAA_CASEWORKER")).thenReturn(hasRole);
+    if (hasRole) {
+      when(authorization.hasName()).thenReturn(false);
+    }
+
+    assertThatExceptionOfType(AccessDeniedException.class)
+        .isThrownBy(() -> useCase.downloadDocument(APPLICATION_ID, DOCUMENT_ID));
     verifyNoInteractions(sdsService);
   }
 
