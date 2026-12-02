@@ -4,6 +4,7 @@ import static uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStat
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,8 +32,6 @@ import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataId;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
-import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDraftPayload;
-import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDraftStore;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupCreatedEvent;
@@ -48,21 +47,30 @@ import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemType;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
+import uk.gov.justice.laa.dstew.access.eventcontent.ReadsEventContent;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexAccessPolicy;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexSpecification;
 
-/** Independently replayable projection of the current state of each Application. */
+/**
+ * Independently replayable projection of the current state of each Application.
+ *
+ * <p>Reads event content. It stores the potential duplicates from {@link ApplicationCreatedEvent};
+ * the document type, size, content type, source service and file suffix of each document from
+ * {@link ApplicationDocumentUploadedEvent}; and, until the draft is submitted, each document's
+ * original filename from the same event. Erasure reaches this content through replay: resetting and
+ * replaying the projection after erasure rebuilds these values as absent.
+ */
 @Component
 @SequencingPolicy
 @RequiredArgsConstructor
 @Namespace("application-projection")
+@ReadsEventContent
 public class ApplicationProjection {
 
   private final ApplicationReadRepository applicationReadRepository;
   private final ApplicationDataStore applicationDataStore;
-  private final ApplicationDraftStore draftStore;
   private final ApplicationReadQueryGateway applicationReadQueryGateway;
   private final ApplicationCurrentStateAccessPolicy currentStateAccessPolicy;
   private final ApplicationListIndexAccessPolicy listIndexAccessPolicy;
@@ -107,7 +115,10 @@ public class ApplicationProjection {
         query.applicationId(), query.applicationVersion());
   }
 
-  /** Returns a live document with its filename hydrated when available, or null if absent. */
+  /**
+   * Returns a live document with its filename hydrated when available, or null if absent. A draft's
+   * filenames are projected from its upload events until submission.
+   */
   @QueryHandler
   public @Nullable EvidenceDocument handle(FindApplicationDocumentQuery query) {
     return applicationReadRepository
@@ -420,6 +431,18 @@ public class ApplicationProjection {
             false,
             event.fileSuffix()));
     application.setUploadedDocuments(List.copyOf(documents));
+    if (application.getSubmittedAt() == null) {
+      String originalFilename = event.originalFilename();
+      if (originalFilename != null) {
+        Map<UUID, String> filenames =
+            new HashMap<>(
+                application.getDraftDocumentFilenames() == null
+                    ? Map.of()
+                    : application.getDraftDocumentFilenames());
+        filenames.put(event.documentId(), originalFilename);
+        application.setDraftDocumentFilenames(Map.copyOf(filenames));
+      }
+    }
     if (event.applicationDataVersion() != null) {
       application.setApplicationDataVersion(event.applicationDataVersion());
     }
@@ -518,15 +541,12 @@ public class ApplicationProjection {
         new ApplicationDataId(
             application.getApplicationId(), application.getApplicationDataVersion());
     ApplicationDataPayload data = applicationDataStore.getAll(List.of(id)).get(id);
+    if (data != null) {
+      return Optional.ofNullable(data.documentFilenames().get(documentId));
+    }
     // Drafts have no immutable content until submission.
-    Map<UUID, java.lang.String> filenames =
-        data != null
-            ? data.documentFilenames()
-            : draftStore
-                .find(application.getApplicationId())
-                .map(ApplicationDraftPayload::documentFilenames)
-                .orElse(Map.of());
-    return java.util.Optional.ofNullable(filenames.get(documentId));
+    Map<UUID, String> filenames = application.getDraftDocumentFilenames();
+    return Optional.ofNullable(filenames == null ? null : filenames.get(documentId));
   }
 
   private EvidenceDocument evidenceDocument(DocumentMetadata document, String fileName) {

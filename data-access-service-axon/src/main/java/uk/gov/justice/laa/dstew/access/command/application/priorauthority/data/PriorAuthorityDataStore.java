@@ -8,7 +8,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.applicationcontent.JacksonExceptionMessageBuilder;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
-import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 
 /** Writes and retrieves immutable prior-authority data versions. */
 @Component
@@ -25,27 +24,21 @@ public class PriorAuthorityDataStore {
    * @param dataVersion the data version
    * @param applicationId the parent application identifier
    * @param payload the payload to persist
-   * @param serialisedRequest the raw request responsible for this version
    * @param occurredAt when the version was created
-   * @return the fingerprint of the serialised request
    */
-  public String append(
+  public void append(
       UUID priorAuthorityId,
       long dataVersion,
       UUID applicationId,
       PriorAuthorityDataPayload payload,
-      String serialisedRequest,
       Instant occurredAt) {
-    String fingerprint = PayloadFingerprint.compute(serialisedRequest);
     repository.saveAndFlush(
         PriorAuthorityData.builder()
             .id(new PriorAuthorityDataId(priorAuthorityId, dataVersion))
             .applicationId(applicationId)
             .payload(payload)
-            .payloadHash(fingerprint)
             .createdAt(occurredAt)
             .build());
-    return fingerprint;
   }
 
   /**

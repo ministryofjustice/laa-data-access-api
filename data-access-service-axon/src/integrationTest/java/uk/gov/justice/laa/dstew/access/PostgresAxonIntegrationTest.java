@@ -57,6 +57,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUp
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftCommand;
+import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
 import uk.gov.justice.laa.dstew.access.model.ApplicationHistoryResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationProceedingResponse;
@@ -96,6 +97,7 @@ import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHist
 import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHistoryResult;
 import uk.gov.justice.laa.dstew.access.query.application.history.FindApplicationHistoryQuery;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 import util.ProjectionAwaiter;
 
@@ -120,6 +122,8 @@ class PostgresAxonIntegrationTest {
   @Autowired private EventStorageEngine eventStorageEngine;
 
   @Autowired private JdbcTemplate jdbcTemplate;
+
+  @Autowired private EventContentStore eventContentStore;
 
   @Autowired private CommandGateway commandGateway;
 
@@ -158,7 +162,11 @@ class PostgresAxonIntegrationTest {
     assertThat(
             environment.getProperty("spring.main.allow-circular-references", Boolean.class, false))
         .isFalse();
-    assertThat(eventStorageEngine).isInstanceOf(AggregateBasedJpaEventStorageEngine.class);
+    assertThat(eventStorageEngine.getClass().getSimpleName())
+        .isEqualTo("ContentSeparatingStorageEngine");
+    assertThat(eventStorageEngine)
+        .extracting("delegate")
+        .isInstanceOf(AggregateBasedJpaEventStorageEngine.class);
     assertThat(axonTables).containsExactly("domain_event_entry", "token_entry");
   }
 
@@ -184,9 +192,11 @@ class PostgresAxonIntegrationTest {
 
     List<Map<String, Object>> events =
         jdbcTemplate.queryForList(
-            "SELECT aggregate_identifier, payload_type, sequence_number, convert_from(payload, 'UTF8') AS payload "
-                + "FROM axon.domain_event_entry "
-                + "WHERE aggregate_identifier = ? ORDER BY sequence_number",
+            "SELECT e.aggregate_identifier, e.payload_type, e.sequence_number, "
+                + "convert_from(e.payload, 'UTF8') AS payload, c.content::text AS content "
+                + "FROM axon.domain_event_entry e "
+                + "LEFT JOIN axon.event_content c ON c.event_id = e.event_identifier "
+                + "WHERE e.aggregate_identifier = ? ORDER BY e.sequence_number",
             applicationId.toString());
 
     assertThat(events)
@@ -195,28 +205,19 @@ class PostgresAxonIntegrationTest {
         .satisfies(
             event -> {
               assertThat(event.get("aggregate_identifier")).isEqualTo(applicationId.toString());
-              assertThat(event.get("payload_type"))
-                  .isEqualTo(
-                      "uk.gov.justice.laa.dstew.access.command.application"
-                          + ".ApplicationDocumentUploadedEvent");
+              assertThat(event.get("payload_type")).isEqualTo("access.ApplicationDocumentUploaded");
               assertThat(event.get("sequence_number")).isEqualTo(1L);
               assertThat(event.get("payload").toString())
-                  .doesNotContain("originalFilename.pdf", "originalFilename", "fileName");
-              assertThat(
-                      objectMapper
-                          .readTree(event.get("payload").toString())
-                          .get("fileSuffix")
-                          .asString())
-                  .isEqualTo(".pdf");
+                  .doesNotContain("originalFilename.pdf", "originalFilename", "fileName")
+                  .doesNotContain("fileSuffix");
+              var content = objectMapper.readTree(event.get("content").toString());
+              assertThat(content.get("fileSuffix").asString()).isEqualTo(".pdf");
+              assertThat(content.get("originalFilename").asString())
+                  .isEqualTo("originalFilename.pdf");
             });
 
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT payload -> 'documentFilenames' ->> ? FROM axon.application_draft WHERE application_id = ?",
-                String.class,
-                documentId.toString(),
-                applicationId))
-        .isEqualTo("originalFilename.pdf");
+    assertThat(uploadedFilenames(applicationId, documentId))
+        .containsExactly("originalFilename.pdf");
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM axon.application_data WHERE application_id = ?",
@@ -259,12 +260,6 @@ class PostgresAxonIntegrationTest {
         .contains(documentId.toString())
         .contains("fileSuffix", ".pdf")
         .doesNotContain("originalFilename.pdf", "fileName");
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.application_draft WHERE application_id = ?",
-                Integer.class,
-                applicationId))
-        .isZero();
     assertThatThrownBy(
             () ->
                 commandGateway.sendAndWait(
@@ -286,7 +281,7 @@ class PostgresAxonIntegrationTest {
   }
 
   @Test
-  void givenDocumentEventAppendFails_whenUploaded_thenDraftFilenameRollsBack() {
+  void givenDocumentEventAppendFails_whenUploaded_thenFilenameContentRollsBack() {
     UUID applicationId = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
     createDocumentDraft(applicationId);
@@ -335,13 +330,7 @@ class PostgresAxonIntegrationTest {
                 Integer.class,
                 applicationId))
         .isZero();
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT payload -> 'documentFilenames' ->> ? FROM axon.application_draft WHERE application_id = ?",
-                String.class,
-                documentId.toString(),
-                applicationId))
-        .isNull();
+    assertThat(uploadedFilenames(applicationId, documentId)).isEmpty();
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
@@ -350,14 +339,146 @@ class PostgresAxonIntegrationTest {
         .isEqualTo(1);
 
     commandGateway.sendAndWait(command);
+    assertThat(uploadedFilenames(applicationId, documentId)).containsExactly("client-report.pdf");
+  }
+
+  private List<String> uploadedFilenames(UUID applicationId, UUID documentId) {
+    return jdbcTemplate.queryForList(
+        "SELECT c.content ->> 'originalFilename' FROM axon.domain_event_entry e"
+            + " JOIN axon.event_content c ON c.event_id = e.event_identifier"
+            + " WHERE e.aggregate_identifier = ?"
+            + " AND e.payload_type = 'access.ApplicationDocumentUploaded'"
+            + " AND convert_from(e.payload, 'UTF8')::jsonb ->> 'documentId' = ?",
+        String.class,
+        applicationId.toString(),
+        documentId.toString());
+  }
+
+  @Test
+  void givenUploadedDocument_whenContentErased_thenRowIsKeptAndAggregateStillLoads() {
+    UUID applicationId = UUID.randomUUID();
+    createDocumentDraft(applicationId);
+    commandGateway.sendAndWait(uploadCommand(applicationId, "client-report.pdf"));
+    String eventId = uploadedEventIds(applicationId).getFirst();
+
+    eventContentStore.erase(List.of(eventId));
+
+    Map<String, Object> erased = contentRow(eventId);
+    assertThat(erased.get("content")).isEqualTo("{}");
+    assertThat(erased.get("erased_at")).isNotNull();
+    eventContentStore.erase(List.of(eventId));
+    assertThat(contentRow(eventId)).isEqualTo(erased);
+
+    commandGateway.sendAndWait(uploadCommand(applicationId, "another.pdf"));
+    assertThat(uploadedEventIds(applicationId)).hasSize(2);
+  }
+
+  @Test
+  void givenEventContentRow_whenChangedOtherThanByErasure_thenRejected() {
+    UUID applicationId = UUID.randomUUID();
+    createDocumentDraft(applicationId);
+    commandGateway.sendAndWait(uploadCommand(applicationId, "client-report.pdf"));
+    commandGateway.sendAndWait(uploadCommand(applicationId, "another.pdf"));
+    List<String> eventIds = uploadedEventIds(applicationId);
+    String eventId = eventIds.getFirst();
+
     assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT payload -> 'documentFilenames' ->> ? FROM axon.application_draft "
-                    + "WHERE application_id = ?",
-                String.class,
-                documentId.toString(),
-                applicationId))
-        .isEqualTo("client-report.pdf");
+            List.of(
+                "DELETE FROM axon.event_content WHERE event_id = ?",
+                "UPDATE axon.event_content SET content = '{}'::jsonb WHERE event_id = ?",
+                "UPDATE axon.event_content SET content = '{}'::jsonb, erased_at = now(),"
+                    + " created_at = now() - interval '1 day' WHERE event_id = ?"))
+        .allSatisfy(
+            statement ->
+                assertThatThrownBy(() -> jdbcTemplate.update(statement, eventId))
+                    .hasStackTraceContaining("Event content is immutable except for erasure"));
+
+    eventContentStore.erase(List.of(eventId));
+    assertThat(
+            List.of(
+                "DELETE FROM axon.event_content WHERE event_id = ?",
+                "UPDATE axon.event_content SET content = '{}'::jsonb, erased_at = now()"
+                    + " WHERE event_id = ?",
+                "UPDATE axon.event_content SET erased_at = NULL WHERE event_id = ?"))
+        .allSatisfy(
+            statement ->
+                assertThatThrownBy(() -> jdbcTemplate.update(statement, eventId))
+                    .hasStackTraceContaining("Event content is immutable except for erasure"));
+    assertThat(contentRow(eventIds.get(1)).get("erased_at")).isNull();
+  }
+
+  @Test
+  void givenMigratedDatabase_whenEventContentInspected_thenItHasNoTags() {
+    assertThat(
+            jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns"
+                    + " WHERE table_schema = 'axon' AND table_name = 'event_content'",
+                String.class))
+        .containsExactlyInAnyOrder("event_id", "content", "created_at", "erased_at");
+    assertThat(
+            jdbcTemplate.queryForList(
+                "SELECT indexname FROM pg_indexes"
+                    + " WHERE schemaname = 'axon' AND tablename = 'event_content'",
+                String.class))
+        .doesNotContain("event_content_tags_idx");
+  }
+
+  @Test
+  void givenContentRowLost_whenAggregateSourced_thenFailsInsteadOfLoadingAsErased() {
+    UUID applicationId = UUID.randomUUID();
+    createDocumentDraft(applicationId);
+    commandGateway.sendAndWait(uploadCommand(applicationId, "client-report.pdf"));
+    String eventId = uploadedEventIds(applicationId).getFirst();
+    Map<String, Object> row =
+        jdbcTemplate.queryForMap(
+            "SELECT content::text AS content FROM axon.event_content WHERE event_id = ?", eventId);
+    // Rows cannot be deleted, so bypass the guard to simulate a lost row.
+    jdbcTemplate.execute(
+        "ALTER TABLE axon.event_content DISABLE TRIGGER event_content_immutable;"
+            + " DELETE FROM axon.event_content WHERE event_id = '%s';".formatted(eventId)
+            + " ALTER TABLE axon.event_content ENABLE TRIGGER event_content_immutable");
+    try {
+      assertThatThrownBy(
+              () -> commandGateway.sendAndWait(uploadCommand(applicationId, "another.pdf")))
+          .hasStackTraceContaining(
+              "Event "
+                  + eventId
+                  + " of type access.ApplicationDocumentUploaded has no content row");
+    } finally {
+      // Restore the row so event processors that read content are not left stuck.
+      jdbcTemplate.update(
+          "INSERT INTO axon.event_content (event_id, content) VALUES (?, ?::jsonb)",
+          eventId,
+          row.get("content"));
+    }
+    assertThat(uploadedEventIds(applicationId)).hasSize(1);
+  }
+
+  private ApplicationDocumentUploadCommand uploadCommand(UUID applicationId, String filename) {
+    return new ApplicationDocumentUploadCommand(
+        applicationId,
+        UUID.randomUUID(),
+        "GATEWAY_EVIDENCE",
+        Instant.now(),
+        12L,
+        "application/pdf",
+        "checksum",
+        "CIVIL_APPLY",
+        filename);
+  }
+
+  private List<String> uploadedEventIds(UUID applicationId) {
+    return jdbcTemplate.queryForList(
+        "SELECT event_identifier FROM axon.domain_event_entry WHERE aggregate_identifier = ?"
+            + " AND payload_type = 'access.ApplicationDocumentUploaded' ORDER BY sequence_number",
+        String.class,
+        applicationId.toString());
+  }
+
+  private Map<String, Object> contentRow(String eventId) {
+    return jdbcTemplate.queryForMap(
+        "SELECT content::text AS content, erased_at FROM axon.event_content WHERE event_id = ?",
+        eventId);
   }
 
   private void createDocumentDraft(UUID applicationId) {
@@ -369,7 +490,7 @@ class PostgresAxonIntegrationTest {
             "APPLICATION_SUBMITTED",
             request.getLaaReference(),
             request.getApplicationContent(),
-            objectMapper.writeValueAsString(request),
+            PayloadFingerprint.compute(objectMapper.writeValueAsString(request)),
             1,
             "BaseCivilApplication.json",
             Instant.now(),
@@ -412,10 +533,10 @@ class PostgresAxonIntegrationTest {
         .containsExactly(
             "application_current_state",
             "application_data",
-            "application_draft",
             "application_group_route",
             "application_list_index",
             "domain_event_entry",
+            "event_content",
             "flyway_schema_history",
             "lifecycle_stream",
             "linked_application_group_current_state",
@@ -458,8 +579,7 @@ class PostgresAxonIntegrationTest {
     assertThatThrownBy(
             () ->
                 jdbcTemplate.update(
-                    "UPDATE axon.application_data SET payload_hash = ? WHERE application_id = ?",
-                    "tampered",
+                    "UPDATE axon.application_data SET payload = '{}'::jsonb WHERE application_id = ?",
                     applicationId))
         .hasStackTraceContaining("application_data is append-only; UPDATE is prohibited");
     assertThatThrownBy(
@@ -571,9 +691,7 @@ class PostgresAxonIntegrationTest {
         .singleElement()
         .satisfies(
             event -> {
-              assertThat(event.get("payload_type"))
-                  .isEqualTo(
-                      "uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent");
+              assertThat(event.get("payload_type")).isEqualTo("access.ApplicationCreated");
               assertThat(event.get("sequence_number")).isEqualTo(0L);
             });
   }
@@ -606,7 +724,7 @@ class PostgresAxonIntegrationTest {
                 applicationId.toString()))
         .satisfies(
             event -> {
-              assertThat(event.get("payload_type").toString()).endsWith("ApplicationUpdatedEvent");
+              assertThat(event.get("payload_type").toString()).endsWith("ApplicationUpdated");
               assertThat(event.get("payload").toString())
                   .contains("applicationDataVersion", "APPLICATION_SUBMITTED")
                   .doesNotContain(
@@ -722,14 +840,25 @@ class PostgresAxonIntegrationTest {
                 String.class,
                 applicationId))
         .isEqualTo("REFUSED");
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT convert_from(payload, 'UTF8') FROM axon.domain_event_entry "
-                    + "WHERE aggregate_identifier = ? AND sequence_number = 3",
-                String.class,
-                applicationId.toString()))
+    Map<String, Object> decisionEvent =
+        jdbcTemplate.queryForMap(
+            "SELECT convert_from(e.payload, 'UTF8') AS payload, c.content::text AS content "
+                + "FROM axon.domain_event_entry e "
+                + "JOIN axon.event_content c ON c.event_id = e.event_identifier "
+                + "WHERE e.aggregate_identifier = ? AND e.sequence_number = 3",
+            applicationId.toString());
+    assertThat(decisionEvent.get("payload").toString())
         .contains("applicationDataVersion", "REFUSED")
         .doesNotContain("Insufficient evidence", "The evidence did not meet the test");
+    assertThat(
+            objectMapper
+                .readTree(decisionEvent.get("payload").toString())
+                .get("proceedingDecisions")
+                .get(proceedingId.toString())
+                .asString())
+        .isEqualTo("REFUSED");
+    assertThat(decisionEvent.get("content").toString())
+        .contains("The evidence did not meet the test");
 
     assertThat(
             awaitHistoryTypes(
@@ -847,7 +976,7 @@ class PostgresAxonIntegrationTest {
         .satisfies(
             event -> {
               assertThat(event.get("payload_type").toString())
-                  .endsWith("ApplicationReadyForManualAssessmentEvent");
+                  .endsWith("ApplicationReadyForManualAssessment");
               assertThat(event.get("payload").toString())
                   .contains("applicationDataVersion")
                   .doesNotContain("applicationContent", "LAA-123");
@@ -1273,7 +1402,7 @@ class PostgresAxonIntegrationTest {
         .singleElement()
         .satisfies(
             event -> {
-              assertThat(event.get("payload_type")).asString().contains("ApplicationCreatedEvent");
+              assertThat(event.get("payload_type")).asString().contains("ApplicationCreated");
               assertThat(event.get("sequence_number")).isEqualTo(0L);
             });
   }
@@ -1684,6 +1813,35 @@ class PostgresAxonIntegrationTest {
                   .isEqualTo("UNASSIGN_APPLICATION_TO_CASEWORKER");
               assertThat(event.getCaseworkerId()).isEqualTo(TestJwtDecoderConfig.CASEWORKER_ID);
             });
+  }
+
+  @Test
+  void givenErasedSubmittedContent_whenCreateNote_thenReturns404WithoutWriting() {
+    UUID applicationId = UUID.randomUUID();
+    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    projectionAwaiter.awaitApplication(applicationId);
+    assertThat(
+            jdbcTemplate.update(
+                "UPDATE axon.event_content SET content = '{}'::jsonb, erased_at = now()"
+                    + " WHERE event_id = (SELECT event_identifier FROM axon.domain_event_entry"
+                    + " WHERE aggregate_identifier = ? AND sequence_number = 0)",
+                applicationId.toString()))
+        .isOne();
+
+    ResponseEntity<Void> response =
+        restTemplate.exchange(
+            "http://localhost:" + port + "/api/v0/applications/" + applicationId + "/notes",
+            HttpMethod.POST,
+            new HttpEntity<>(new CreateNoteRequest("Should fail"), headers()),
+            Void.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM axon.application_data WHERE application_id = ?",
+                Integer.class,
+                applicationId))
+        .isOne();
   }
 
   @Test

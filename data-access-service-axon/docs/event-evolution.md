@@ -1,8 +1,12 @@
 # Event Evolution and Compatibility
 
-Events in Axon's store are long-lived serialized contracts. The module currently uses Axon
-Framework 5.2.0 with Jackson serialization. PostgreSQL stores the payload type, optional revision,
-and serialized bytes in `domain_event_entry`.
+Events in Axon's store are long-lived serialized contracts. The module uses Axon Framework with
+Jackson serialization through `EventJson`, the one mapper for event payloads and content.
+PostgreSQL stores the payload type, optional revision, and serialized bytes in `domain_event_entry`.
+Every event type declares its stored name explicitly, `@Event(namespace = "access", name = ...)`,
+so the payload type is `access.<Name>`, not the Java class name. The stored bytes hold only the
+record components marked `@RetainedField`; content is stored beside them in `event_content` (see
+[ADR 0007](adr/0007-event-content-is-stored-beside-its-event.md)).
 
 Changing a Java event record does not change events already stored in the database.
 
@@ -45,7 +49,10 @@ Required work includes:
 - define the meaning of the absent value;
 - make construction/deserialization tolerate it;
 - keep event-sourcing and projection handlers compatible;
-- add a test using the exact old serialized JSON;
+- rely on the existing [stored event fixtures](#stored-event-fixtures), which already hold the
+  old JSON and accept an added field; a kept field added this way must have a nullable type, not
+  a primitive, because older events lack it. Mark it `@RetainedField(nullable = true)` only if new
+  events may also leave it null; otherwise the separator rejects a new event without it;
 - verify replay against PostgreSQL serialization.
 
 Do not reuse an existing field with a new meaning. That is a semantic breaking change even if JSON
@@ -71,30 +78,45 @@ PostgreSQL tests verify persisted suffixes and absence of full filenames from ev
 
 ### Prior Authority draft-update stream tagging
 
-`PriorAuthorityDraftUpdatedEvent` retains its original three fields and JSON meaning:
+`PriorAuthorityDraftUpdatedEvent` retains its original three kept fields:
 `priorAuthorityId`, `parentApplicationId`, and `occurredAt`. Its owner ID is now annotated
 with `@EventTag(key = "PriorAuthorityAggregate")`, and the aggregate explicitly handles
-the event without changing business state. This associates new draft saves with the
+the event, replacing the draft body from erasable event content. This associates new draft saves with the
 same optimistic-concurrency stream as document mutations. A stale append rolls back
 its draft write, allowing the existing bounded dispatcher retry to reload current state.
 
 No event rename, revision, upcaster, or JSON migration is required. Historical JSON
 still deserializes and can be folded without altering identity, lifecycle, or documents.
 Previously persisted events are not retagged by changing the Java annotation, and
-already lost content cannot be reconstructed from this thin event. Any historical
+missing content cannot be reconstructed from the kept fields. Any historical
 store remediation needs a separate decision; do not rewrite persisted metadata here.
 
-The record is annotated with plain `@Event` (no namespace, name or version), so tooling that
-resolves stored type names through `@Event` classes can resolve it. Axon's default
-`AnnotationMessageTypeResolver` still yields the fully qualified class name and version `0.0.1`,
-exactly as for the previously unannotated class, so stored `payload_type` values are unchanged.
-`LegacyGenesisPayloadCompatibilityTest` and `LegacyGenesisPayloadReplayIntegrationTest` assert
-this, and `GenesisScopeArchitectureTest` requires `@Event` on every `*Event` in `command` packages.
+Like every event, the record declares `@Event(namespace = "access", name = ...)`, so tooling that
+resolves stored type names through `@Event` classes can resolve it. `GenesisScopeArchitectureTest`
+requires `@Event` on every `*Event` in `command` packages. `LegacyGenesisPayloadCompatibilityTest`
+and `LegacyGenesisPayloadReplayIntegrationTest` check that payloads written before a genesis field
+existed still load.
 
 `PriorAuthorityAggregateTest` covers the old JSON and a following document-type event.
 The PostgreSQL draft integration tests force both competing commands to read stale
 state before writing, assert one rolled-back/retried attempt, and check that both
 accepted changes and both owner-stream events survive without sensitive event fields.
+
+### Prior Authority submission and decision content
+
+`PriorAuthoritySubmittedEvent` adds the erasable `content`, and
+`PriorAuthorityDecisionMadeEvent` adds the erasable `expertFee`, `disbursementInformation` and
+`apportionmentInformation`. All are content, so the retained fields and stored payload bytes are
+unchanged. Content fields are nullable, so an event whose row has been erased still deserializes
+and folds; its submitted payload then reads as erased in aggregate state and a decision that needs
+to write a new `prior_authority_data` version returns not found. Kept fields, including
+`dataVersion`, are unchanged.
+
+`PriorAuthoritySubmitted` had no content fields before, so a Submitted event stored before this
+change has no content row and now fails to load with `MissingEventContentException`. No upcaster
+is provided: this layer ships with the stack's single data reset (ADR 0007).
+`PriorAuthorityEventContentTest` splits and rejoins both events through `EventJson`, including
+`BigDecimal` scale.
 
 ### Genesis IDs (ADR 0006)
 
@@ -118,7 +140,7 @@ ApplicationDecisionMadeEvent → new meaning and fields
 
 This is often clearer than making one event schema represent several eras of behaviour.
 
-Do not delete the old class while its fully qualified name remains in `payload_type`.
+Do not delete the old class while its event name remains in `payload_type`.
 
 `ApplicationUpdatedEvent` follows this rule for the Axon update route: it records only identifiers,
 versions, previous/current status, Application type, and occurrence time. Detailed replacement
@@ -148,10 +170,89 @@ The module does not currently register custom upcasters or event revisions. Intr
 one requires explicit serializer configuration, old-payload fixtures, aggregate replay tests,
 projection replay tests, and PostgreSQL integration coverage.
 
+Axon writes the `@Event` version to `domain_event_entry.payload_revision`; no event declares one,
+so every row has the default `0.0.1`. Nothing reads it to choose a decoder today: the separator
+selects the retained fields by type name alone, and the current record decodes every stored
+row. A first upcaster must make the revision mean something on both halves of the event, the
+kept payload and its content row.
+
+## Stored event fixtures
+
+`src/test/resources/stored-events/<event type>/vN.json` holds one stored event for every type in
+`EventTypes`: `kept` is the payload row and `content` is the `event_content` row, or `null` for a
+type with no content fields. The `v1` fixtures were captured from real appends through the HTTP
+API on disposable PostgreSQL, using synthetic data, with UUIDs replaced by sequential ones so that
+each history's fixtures share IDs. `StoredEventCompatibilityTest` checks that:
+
+- every event type has a fixture, and every stored field is still a component of the current
+  record;
+- the type has a content row exactly when it has content fields;
+- each fixture decodes into the current record, and every stored value, at any depth, survives
+  re-serialising in the same row (kept or content) it was stored in; fields added since may
+  appear;
+- with an erased (`{}`) content row each content field loads as `null` (erased), matching
+  `EventContentSeparator.erase`; a content type with no row is rejected, a content-free one is not;
+- the Prior Authority and Application fixtures fold through the real evolve functions to a decided
+  aggregate with its content.
+
+The fixtures exist because decoding alone does not notice a changed stored shape. Without an
+upcaster, an unknown stored field is ignored, and a missing one, even a required kept field, loads
+as `null` or erased without error. A renamed `noteText` loads as erased and silently erases the
+application's folded content. Only a changed field type fails, and so does a missing primitive,
+because the mapper rejects `null` for primitives.
+
+The policy is:
+
+- never edit, regenerate or delete a fixture: it is the stored form of rows that exist. The one
+  exception came before any deployment: the nine `v1` fixtures that held `serialisedRequest` had
+  that key removed from their content row when the field was removed from events;
+- adding a field, at any depth, needs no new fixture: older events lack it, so it loads as `null`,
+  erased or its default, and readers must accept that;
+- renaming, removing, retyping or reclassifying a stored field fails the test; add an upcaster
+  for the old version and a new `vN.json` captured from the new code; every older version must
+  still load to the same current record;
+- a new event type needs its own `v1.json`, which the coverage check enforces;
+- capture fixtures from real appends, not by hand, and use synthetic data only.
+
+### What common changes need
+
+| Change | `@RetainedField` review | Event record | Upcaster | New fixture |
+|---|---|---|---|---|
+| New value in an enum carried as content | — | — | — | — |
+| New value in a kept enum (`ApplicationDecisionMade`, work-item events) | Review the new value | — | — | — |
+| New nested object in a request, returned to clients only | — | — | — | — |
+| New field in a content class the aggregate uses for a new rule | — | Add it | — | — |
+| New kept field, for a rule that must hold after erasure | Mark it (`nullable = true` only if new events may omit it), with review | Add it with a nullable type | — | — |
+| Rename a content or kept field | If kept | Rename | Yes | Yes |
+| Change a field's type | If kept | Change | Yes | Yes |
+| Remove a stored field | If kept | Remove | Yes, to drop it | Yes |
+| Move a field between kept and content | Add or remove the annotation, with review | Change | Yes, plus migration | Yes |
+| Allow or stop allowing a null kept field on append | Change `nullable`, with review | — | — | — |
+| New event type | Mark each kept component | New record with `@Event` name | — | `v1.json` |
+| API-only change (computed field, renamed response field) | — | — | — | — |
+
+Notes:
+
+- Raw requests are not stored. A new request field changes no event unless the aggregate or a
+  read model needs it; then add it as content, or as a kept field with review, and accept that
+  older events lack it.
+- Evolve functions already handle erased content, so an older event without a new content field
+  reads like an erased one. A new kept field is `null` on older events: the evolve function
+  treats that as a defined default, or a migration event sets it.
+- A renamed content field without an upcaster reads as erased, silently; this is the main thing
+  the fixtures exist to catch. `ApplicationAddress` keeps unknown fields, so a renamed address
+  field is preserved rather than lost.
+- Java enum fields are read with Jackson's defaults, so code from before a new value was added cannot
+  read events carrying it. Consider this before relying on a rollback.
+
+The two-release exercise in the event-scoped payload spike depends on this guard: release A's
+rows are kept and read by release B, and these fixtures keep that check running for each later
+event-format or Axon upgrade.
+
 ## Renaming or moving an event
 
-Because the stored payload type normally includes the fully qualified class name, moving a class can
-make historical events unresolvable. Options include:
+The stored payload type is the explicit `@Event` name, so moving or renaming the Java class does not
+change it. Changing the `@Event` name does, and makes historical events unresolvable. Options include:
 
 - leave a compatibility type at the old name;
 - configure a serializer alias/type mapping deliberately;
@@ -194,7 +295,8 @@ Remember that stable IDs can still be personal data.
 
 For a persisted event change, include:
 
-- an old serialized payload fixture;
+- an old serialized payload fixture: the existing `stored-events` fixtures stay unchanged and
+  still pass, and a changed shape adds a new `vN.json` (see [Stored event fixtures](#stored-event-fixtures));
 - deserialization or upcasting into the intended current representation;
 - aggregate replay followed by a command that relies on restored state;
 - projection reset/replay assertions;

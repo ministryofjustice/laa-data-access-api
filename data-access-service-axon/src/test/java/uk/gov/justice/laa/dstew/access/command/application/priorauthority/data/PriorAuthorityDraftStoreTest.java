@@ -17,7 +17,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityContent;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityType;
-import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 
 @ExtendWith(MockitoExtension.class)
 class PriorAuthorityDraftStoreTest {
@@ -27,28 +26,24 @@ class PriorAuthorityDraftStoreTest {
   @InjectMocks private PriorAuthorityDraftStore store;
 
   @Test
-  void givenNoExistingDraft_whenUpsert_thenInsertsRowAndReturnsFingerprint() {
+  void givenNoExistingDraft_whenUpsert_thenInsertsRow() {
     UUID priorAuthorityId = UUID.randomUUID();
     UUID applicationId = UUID.randomUUID();
     PriorAuthorityContent content =
         new PriorAuthorityContent(PriorAuthorityType.EXPERT, null, null, null, null);
     Instant occurredAt = Instant.parse("2026-08-01T10:00:00Z");
     PriorAuthorityDataPayload payload =
-        new PriorAuthorityDataPayload(
-            priorAuthorityId, applicationId, content, "request-json", occurredAt);
+        new PriorAuthorityDataPayload(priorAuthorityId, applicationId, content, occurredAt);
 
     when(repository.findById(priorAuthorityId)).thenReturn(Optional.empty());
 
-    String fingerprint =
-        store.upsert(priorAuthorityId, applicationId, payload, "request-json", occurredAt);
+    store.upsert(priorAuthorityId, applicationId, payload, occurredAt);
 
-    assertThat(fingerprint).isEqualTo(PayloadFingerprint.compute("request-json")).hasSize(64);
     ArgumentCaptor<PriorAuthorityDraft> captor = ArgumentCaptor.forClass(PriorAuthorityDraft.class);
     verify(repository).saveAndFlush(captor.capture());
     assertThat(captor.getValue().getPriorAuthorityId()).isEqualTo(priorAuthorityId);
     assertThat(captor.getValue().getApplicationId()).isEqualTo(applicationId);
     assertThat(captor.getValue().getPayload()).isEqualTo(payload);
-    assertThat(captor.getValue().getPayloadHash()).isEqualTo(fingerprint);
     assertThat(captor.getValue().getCreatedAt()).isEqualTo(occurredAt);
     assertThat(captor.getValue().getUpdatedAt()).isEqualTo(occurredAt);
   }
@@ -67,18 +62,15 @@ class PriorAuthorityDraftStoreTest {
             .updatedAt(originalCreatedAt)
             .build();
     PriorAuthorityDataPayload payload =
-        new PriorAuthorityDataPayload(
-            priorAuthorityId, applicationId, null, "second-request", secondOccurredAt);
+        new PriorAuthorityDataPayload(priorAuthorityId, applicationId, null, secondOccurredAt);
 
     when(repository.findById(priorAuthorityId)).thenReturn(Optional.of(existing));
 
-    String fingerprint =
-        store.upsert(priorAuthorityId, applicationId, payload, "second-request", secondOccurredAt);
+    store.upsert(priorAuthorityId, applicationId, payload, secondOccurredAt);
 
     verify(repository).flush();
     assertThat(existing.getCreatedAt()).isEqualTo(originalCreatedAt);
     assertThat(existing.getPayload()).isEqualTo(payload);
-    assertThat(existing.getPayloadHash()).isEqualTo(fingerprint);
     assertThat(existing.getUpdatedAt()).isEqualTo(secondOccurredAt);
   }
 
@@ -86,8 +78,7 @@ class PriorAuthorityDraftStoreTest {
   void givenStoredDraft_whenGet_thenReturnsPayload() {
     UUID priorAuthorityId = UUID.randomUUID();
     PriorAuthorityDataPayload expectedPayload =
-        new PriorAuthorityDataPayload(
-            priorAuthorityId, UUID.randomUUID(), null, "req", Instant.now());
+        new PriorAuthorityDataPayload(priorAuthorityId, UUID.randomUUID(), null, Instant.now());
     when(repository.findById(priorAuthorityId))
         .thenReturn(Optional.of(PriorAuthorityDraft.builder().payload(expectedPayload).build()));
 

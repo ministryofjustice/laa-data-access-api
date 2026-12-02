@@ -333,7 +333,8 @@ class ApplicationGroupRouteProjectionTest {
         1,
         occurredAt,
         null,
-        null);
+        null,
+        "LAA-123");
   }
 
   private static LinkedApplicationGroupCreatedEvent groupCreatedEvent(

@@ -6,7 +6,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -18,16 +17,13 @@ import java.util.UUID;
 import org.axonframework.messaging.eventhandling.gateway.EventAppender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.CreatePriorAuthorityDraftCommand;
+import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorAuthorityAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorAuthorityDraftStartedEvent;
-import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDataPayload;
-import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDraftStore;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityContent;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityType;
@@ -44,13 +40,11 @@ class CreatePriorAuthorityDraftCommandHandlerTest {
 
   private static final Instant OCCURRED_AT = Instant.parse("2026-09-01T10:00:00Z");
 
-  @Mock private PriorAuthorityDraftStore draftStore;
-  @Mock private PriorAuthorityDataStore dataStore;
+  @Mock private PriorAuthorityAggregate existing;
   @Mock private ApplicationAggregate application;
   @Mock private OfficeCodeWriteAccessPolicy writeAccessPolicy;
+  @Mock private PriorAuthorityDraftStore draftStore;
   @Mock private EventAppender eventAppender;
-
-  @Captor private ArgumentCaptor<PriorAuthorityDataPayload> payloadCaptor;
 
   @Test
   void givenGrantedApplication_whenHandle_thenCreatesDraftAndEmitsStartedEvent() {
@@ -64,7 +58,6 @@ class CreatePriorAuthorityDraftCommandHandlerTest {
             priorAuthorityId,
             applicationId,
             content,
-            "{}",
             1,
             "PriorAuthority.json",
             OCCURRED_AT,
@@ -72,25 +65,10 @@ class CreatePriorAuthorityDraftCommandHandlerTest {
 
     when(application.isGranted()).thenReturn(true);
     when(application.getOfficeCode()).thenReturn("1A001B");
-    when(draftStore.exists(priorAuthorityId)).thenReturn(false);
-    when(dataStore.exists(priorAuthorityId)).thenReturn(false);
 
     new CreatePriorAuthorityDraftCommandHandler()
-        .handle(command, draftStore, dataStore, application, writeAccessPolicy, eventAppender);
+        .handle(command, null, application, writeAccessPolicy, draftStore, eventAppender);
 
-    verify(draftStore)
-        .upsert(
-            eq(priorAuthorityId),
-            eq(applicationId),
-            payloadCaptor.capture(),
-            eq("{}"),
-            eq(OCCURRED_AT));
-    assertThat(payloadCaptor.getValue().priorAuthorityId()).isEqualTo(priorAuthorityId);
-    assertThat(payloadCaptor.getValue().applicationId()).isEqualTo(applicationId);
-    assertThat(payloadCaptor.getValue().content()).isEqualTo(content);
-    assertThat(payloadCaptor.getValue().serialisedRequest()).isEqualTo("{}");
-    assertThat(payloadCaptor.getValue().submittedAt()).isEqualTo(OCCURRED_AT);
-    assertThat(payloadCaptor.getValue().officeCode()).isEqualTo("1A001B");
     verify(writeAccessPolicy).requireOfficeCodeWriteAccess(eq("1A001B"), eq(CALLER));
     verify(eventAppender)
         .append(
@@ -100,7 +78,8 @@ class CreatePriorAuthorityDraftCommandHandlerTest {
                 PriorAuthorityType.EXPERT.name(),
                 1,
                 OCCURRED_AT,
-                "1A001B"));
+                "1A001B",
+                content));
   }
 
   @Test
@@ -115,26 +94,18 @@ class CreatePriorAuthorityDraftCommandHandlerTest {
             priorAuthorityId,
             applicationId,
             content,
-            "{}",
             1,
             "PriorAuthority.json",
             OCCURRED_AT,
             CALLER);
 
     when(application.isGranted()).thenReturn(false);
-    when(draftStore.exists(priorAuthorityId)).thenReturn(false);
-    when(dataStore.exists(priorAuthorityId)).thenReturn(false);
 
     assertThatThrownBy(
             () ->
                 new CreatePriorAuthorityDraftCommandHandler()
                     .handle(
-                        command,
-                        draftStore,
-                        dataStore,
-                        application,
-                        writeAccessPolicy,
-                        eventAppender))
+                        command, null, application, writeAccessPolicy, draftStore, eventAppender))
         .isInstanceOf(ValidationException.class)
         .isInstanceOfSatisfying(
             ValidationException.class,
@@ -159,36 +130,54 @@ class CreatePriorAuthorityDraftCommandHandlerTest {
             priorAuthorityId,
             applicationId,
             content,
-            "{}",
             1,
             "PriorAuthority.json",
             OCCURRED_AT,
             CALLER);
 
     when(application.isGranted()).thenReturn(true);
-    when(draftStore.exists(priorAuthorityId)).thenReturn(false);
-    when(dataStore.exists(priorAuthorityId)).thenReturn(false);
 
     new CreatePriorAuthorityDraftCommandHandler()
-        .handle(command, draftStore, dataStore, application, writeAccessPolicy, eventAppender);
+        .handle(command, null, application, writeAccessPolicy, draftStore, eventAppender);
 
-    verify(draftStore)
-        .upsert(
-            eq(priorAuthorityId),
-            eq(applicationId),
-            payloadCaptor.capture(),
-            eq("{}"),
-            eq(OCCURRED_AT));
-    assertThat(payloadCaptor.getValue().officeCode()).isNull();
     verify(writeAccessPolicy).requireOfficeCodeWriteAccess(isNull(), eq(CALLER));
     verify(eventAppender)
         .append(
             new PriorAuthorityDraftStartedEvent(
-                priorAuthorityId, applicationId, PriorAuthorityType.EXPERT.name(), 1, OCCURRED_AT));
+                priorAuthorityId,
+                applicationId,
+                PriorAuthorityType.EXPERT.name(),
+                1,
+                OCCURRED_AT,
+                null,
+                content));
   }
 
   @Test
-  void givenExistingDraft_whenHandle_thenThrowsPriorAuthorityCreationConflictException() {
+  void givenUnpersistedAggregate_whenHandle_thenCreatesDraft() {
+    UUID priorAuthorityId = UUID.randomUUID();
+    CreatePriorAuthorityDraftCommand command =
+        new CreatePriorAuthorityDraftCommand(
+            priorAuthorityId,
+            UUID.randomUUID(),
+            new PriorAuthorityContent(
+                PriorAuthorityType.EXPERT, "Need urgent review", null, null, null),
+            1,
+            "PriorAuthority.json",
+            OCCURRED_AT,
+            CALLER);
+
+    when(existing.getPriorAuthorityId()).thenReturn(null);
+    when(application.isGranted()).thenReturn(true);
+
+    new CreatePriorAuthorityDraftCommandHandler()
+        .handle(command, existing, application, writeAccessPolicy, draftStore, eventAppender);
+
+    verify(eventAppender).append(any(PriorAuthorityDraftStartedEvent.class));
+  }
+
+  @Test
+  void givenExistingPriorAuthority_whenHandle_thenThrowsPriorAuthorityCreationConflictException() {
     UUID priorAuthorityId = UUID.randomUUID();
     UUID applicationId = UUID.randomUUID();
     CreatePriorAuthorityDraftCommand command =
@@ -197,59 +186,22 @@ class CreatePriorAuthorityDraftCommandHandlerTest {
             applicationId,
             new PriorAuthorityContent(
                 PriorAuthorityType.EXPERT, "Need urgent review", null, null, null),
-            "{}",
             1,
             "PriorAuthority.json",
             OCCURRED_AT,
             CALLER);
 
-    when(draftStore.exists(priorAuthorityId)).thenReturn(true);
+    when(existing.getPriorAuthorityId()).thenReturn(priorAuthorityId);
 
     assertThatThrownBy(
             () ->
                 new CreatePriorAuthorityDraftCommandHandler()
                     .handle(
                         command,
-                        draftStore,
-                        dataStore,
+                        existing,
                         application,
                         writeAccessPolicy,
-                        eventAppender))
-        .isInstanceOf(PriorAuthorityCreationConflictException.class)
-        .hasMessage("Prior authority already exists for submission: " + priorAuthorityId);
-
-    verifyNoInteractions(dataStore, application, eventAppender);
-  }
-
-  @Test
-  void
-      givenExistingSubmittedPriorAuthority_whenHandle_thenThrowsPriorAuthorityCreationConflictException() {
-    UUID priorAuthorityId = UUID.randomUUID();
-    UUID applicationId = UUID.randomUUID();
-    CreatePriorAuthorityDraftCommand command =
-        new CreatePriorAuthorityDraftCommand(
-            priorAuthorityId,
-            applicationId,
-            new PriorAuthorityContent(
-                PriorAuthorityType.EXPERT, "Need urgent review", null, null, null),
-            "{}",
-            1,
-            "PriorAuthority.json",
-            OCCURRED_AT,
-            CALLER);
-
-    when(draftStore.exists(priorAuthorityId)).thenReturn(false);
-    when(dataStore.exists(priorAuthorityId)).thenReturn(true);
-
-    assertThatThrownBy(
-            () ->
-                new CreatePriorAuthorityDraftCommandHandler()
-                    .handle(
-                        command,
                         draftStore,
-                        dataStore,
-                        application,
-                        writeAccessPolicy,
                         eventAppender))
         .isInstanceOf(PriorAuthorityCreationConflictException.class)
         .hasMessage("Prior authority already exists for submission: " + priorAuthorityId);
@@ -267,7 +219,6 @@ class CreatePriorAuthorityDraftCommandHandlerTest {
             applicationId,
             new PriorAuthorityContent(
                 PriorAuthorityType.EXPERT, "Need urgent review", null, null, null),
-            "{}",
             1,
             "PriorAuthority.json",
             OCCURRED_AT,
@@ -275,8 +226,6 @@ class CreatePriorAuthorityDraftCommandHandlerTest {
 
     when(application.isGranted()).thenReturn(true);
     when(application.getOfficeCode()).thenReturn("1A001B");
-    when(draftStore.exists(priorAuthorityId)).thenReturn(false);
-    when(dataStore.exists(priorAuthorityId)).thenReturn(false);
     doThrow(new AccessDeniedException("Caller is not authorised to write this resource"))
         .when(writeAccessPolicy)
         .requireOfficeCodeWriteAccess(eq("1A001B"), eq(CALLER));
@@ -285,17 +234,9 @@ class CreatePriorAuthorityDraftCommandHandlerTest {
             () ->
                 new CreatePriorAuthorityDraftCommandHandler()
                     .handle(
-                        command,
-                        draftStore,
-                        dataStore,
-                        application,
-                        writeAccessPolicy,
-                        eventAppender))
+                        command, null, application, writeAccessPolicy, draftStore, eventAppender))
         .isInstanceOf(AccessDeniedException.class);
 
     verifyNoInteractions(eventAppender);
-    verify(draftStore).exists(priorAuthorityId);
-    verify(draftStore, never()).upsert(any(), any(), any(), any(), any());
-    verify(dataStore).exists(priorAuthorityId);
   }
 }

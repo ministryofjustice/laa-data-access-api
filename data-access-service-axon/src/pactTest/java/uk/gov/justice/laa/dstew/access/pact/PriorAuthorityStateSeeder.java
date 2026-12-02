@@ -118,7 +118,6 @@ class PriorAuthorityStateSeeder {
             priorAuthorityId,
             generated.applicationId(),
             generated.content(),
-            generated.serialisedRequest(),
             generated.schemaVersion(),
             generated.schemaName(),
             generated.occurredAt(),
@@ -164,7 +163,6 @@ class PriorAuthorityStateSeeder {
             priorAuthorityId,
             PactIds.DEV_CASEWORKER,
             item.getAssignmentVersion(),
-            null,
             "Assigned during Pact provider state setup",
             Instant.now()));
     applications.awaitWorkListItem(
@@ -191,7 +189,6 @@ class PriorAuthorityStateSeeder {
             null,
             null,
             now,
-            "{}",
             now));
     return awaitPriorAuthority(priorAuthorityId, pa -> DECIDED_STATUS.equals(pa.status()));
   }

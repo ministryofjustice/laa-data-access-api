@@ -17,9 +17,14 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
+import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -27,10 +32,9 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
+import uk.gov.justice.laa.dstew.access.command.application.priorauthority.FindPriorAuthorityDraftQuery;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorAuthorityDocumentDeleteCommand;
-import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDataPayload;
-import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDraftStore;
-import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityContent;
+import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorAuthorityDraftSummary;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
@@ -44,10 +48,14 @@ class DeleteEvidenceDocumentUseCaseTest {
       new AuthenticatedCaller(Optional.empty(), Set.of(), Set.of("1A001B"), Set.of());
   private static final Clock CLOCK = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
 
-  @Mock private PriorAuthorityDraftStore draftStore;
-  @Mock private RetryingCommandDispatcher dispatcher;
   @Mock private SdsService sdsService;
+  @Mock private QueryGateway queryGateway;
   @Mock private ErrorReporter errorReporter;
+  @Mock private RetryingCommandDispatcher dispatcher;
+
+  private static Stream<Arguments> missingDrafts() {
+    return Stream.of(Arguments.of(PriorAuthorityDraftSummary.NONE), Arguments.of((Object) null));
+  }
 
   @ParameterizedTest
   @NullAndEmptySource
@@ -55,14 +63,11 @@ class DeleteEvidenceDocumentUseCaseTest {
   void givenDraftExists_whenExecute_thenDispatchesBeforeDeletingTheSdsFile(String filename) {
     final DeletePriorAuthorityDocumentUseCase useCase =
         new DeletePriorAuthorityDocumentUseCase(
-            draftStore, dispatcher, sdsService, errorReporter, CLOCK);
+            queryGateway, dispatcher, sdsService, errorReporter, CLOCK);
     UUID priorAuthorityId = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
-    var draft = draft(priorAuthorityId);
-    if (filename != null) {
-      draft = draft.withDocumentFilename(documentId, filename);
-    }
-    when(draftStore.find(priorAuthorityId)).thenReturn(Optional.of(draft));
+    stubDraft(
+        priorAuthorityId, documentId, new PriorAuthorityDraftSummary(UUID.randomUUID(), filename));
     when(dispatcher.dispatch(
             any(PriorAuthorityDocumentDeleteCommand.class), eq(DocumentMetadata.class)))
         .thenReturn(pdfDocument(documentId));
@@ -83,12 +88,13 @@ class DeleteEvidenceDocumentUseCaseTest {
   void givenSdsDeletionFails_whenExecute_thenDoesNotPropagateTheFailure() {
     final DeletePriorAuthorityDocumentUseCase useCase =
         new DeletePriorAuthorityDocumentUseCase(
-            draftStore, dispatcher, sdsService, errorReporter, CLOCK);
+            queryGateway, dispatcher, sdsService, errorReporter, CLOCK);
     UUID priorAuthorityId = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
-    when(draftStore.find(priorAuthorityId))
-        .thenReturn(
-            Optional.of(draft(priorAuthorityId).withDocumentFilename(documentId, "file.PDF")));
+    stubDraft(
+        priorAuthorityId,
+        documentId,
+        new PriorAuthorityDraftSummary(UUID.randomUUID(), "file.PDF"));
     when(dispatcher.dispatch(
             any(PriorAuthorityDocumentDeleteCommand.class), eq(DocumentMetadata.class)))
         .thenReturn(pdfDocument(documentId));
@@ -105,12 +111,13 @@ class DeleteEvidenceDocumentUseCaseTest {
   void givenSdsDeletionFails_whenExecute_thenReportsToSentry() {
     final DeletePriorAuthorityDocumentUseCase useCase =
         new DeletePriorAuthorityDocumentUseCase(
-            draftStore, dispatcher, sdsService, errorReporter, CLOCK);
+            queryGateway, dispatcher, sdsService, errorReporter, CLOCK);
     UUID priorAuthorityId = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
-    when(draftStore.find(priorAuthorityId))
-        .thenReturn(
-            Optional.of(draft(priorAuthorityId).withDocumentFilename(documentId, "file.PDF")));
+    stubDraft(
+        priorAuthorityId,
+        documentId,
+        new PriorAuthorityDraftSummary(UUID.randomUUID(), "file.PDF"));
     when(dispatcher.dispatch(
             any(PriorAuthorityDocumentDeleteCommand.class), eq(DocumentMetadata.class)))
         .thenReturn(pdfDocument(documentId));
@@ -122,27 +129,21 @@ class DeleteEvidenceDocumentUseCaseTest {
     verify(errorReporter).report(org.mockito.ArgumentMatchers.anyString(), same(failure));
   }
 
-  @Test
-  void givenDraftMissing_whenExecute_thenThrowsNotFoundWithoutDeletingFromSds() {
+  @ParameterizedTest
+  @MethodSource("missingDrafts")
+  void givenDraftMissing_whenExecute_thenThrowsNotFoundWithoutDeletingFromSds(
+      PriorAuthorityDraftSummary missingDraft) {
     DeletePriorAuthorityDocumentUseCase useCase =
         new DeletePriorAuthorityDocumentUseCase(
-            draftStore, dispatcher, sdsService, errorReporter, CLOCK);
+            queryGateway, dispatcher, sdsService, errorReporter, CLOCK);
     UUID priorAuthorityId = UUID.randomUUID();
-    when(draftStore.find(priorAuthorityId)).thenReturn(Optional.empty());
+    UUID documentId = UUID.randomUUID();
+    stubDraft(priorAuthorityId, documentId, missingDraft);
 
     assertThatExceptionOfType(ResourceNotFoundException.class)
-        .isThrownBy(() -> useCase.execute(priorAuthorityId, UUID.randomUUID(), CALLER));
+        .isThrownBy(() -> useCase.execute(priorAuthorityId, documentId, CALLER));
 
     verifyNoInteractions(dispatcher, sdsService);
-  }
-
-  private PriorAuthorityDataPayload draft(UUID priorAuthorityId) {
-    return new PriorAuthorityDataPayload(
-        priorAuthorityId,
-        UUID.randomUUID(),
-        new PriorAuthorityContent(null, null, null, null, null),
-        "{}",
-        Instant.EPOCH);
   }
 
   @ParameterizedTest
@@ -150,13 +151,13 @@ class DeleteEvidenceDocumentUseCaseTest {
   void givenSuffixWithoutFilename_whenDeleted_thenUsesAggregateMetadata(String suffix) {
     UUID ownerId = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
-    when(draftStore.find(ownerId)).thenReturn(Optional.of(draft(ownerId)));
+    stubDraft(ownerId, documentId, new PriorAuthorityDraftSummary(UUID.randomUUID(), null));
     when(dispatcher.dispatch(
             any(PriorAuthorityDocumentDeleteCommand.class), eq(DocumentMetadata.class)))
         .thenReturn(pdfDocument(documentId).withFileSuffix(suffix));
 
     new DeletePriorAuthorityDocumentUseCase(
-            draftStore, dispatcher, sdsService, errorReporter, CLOCK)
+            queryGateway, dispatcher, sdsService, errorReporter, CLOCK)
         .execute(ownerId, documentId, CALLER);
 
     verify(sdsService).deleteEvidenceFile(ownerId, documentId, documentId + suffix);
@@ -165,5 +166,12 @@ class DeleteEvidenceDocumentUseCaseTest {
   private DocumentMetadata pdfDocument(UUID documentId) {
     return new DocumentMetadata(
         documentId, null, Instant.EPOCH, 1L, "application/pdf", null, "test", false);
+  }
+
+  private void stubDraft(UUID priorAuthorityId, UUID documentId, PriorAuthorityDraftSummary draft) {
+    when(queryGateway.query(
+            new FindPriorAuthorityDraftQuery(priorAuthorityId, documentId),
+            PriorAuthorityDraftSummary.class))
+        .thenReturn(CompletableFuture.completedFuture(draft));
   }
 }

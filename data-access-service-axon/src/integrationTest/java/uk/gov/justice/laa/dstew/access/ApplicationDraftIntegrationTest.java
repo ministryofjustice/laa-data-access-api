@@ -57,7 +57,7 @@ import tools.jackson.databind.ObjectMapper;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
-import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDraftStore;
+import uk.gov.justice.laa.dstew.access.command.application.handler.ApplicationDocumentUploadCommandHandler;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
@@ -106,7 +106,7 @@ class ApplicationDraftIntegrationTest {
 
   @MockitoBean private SdsService sdsService;
 
-  @MockitoSpyBean private ApplicationDraftStore draftStore;
+  @MockitoSpyBean private ApplicationDocumentUploadCommandHandler uploadHandler;
 
   @MockitoSpyBean private ApplicationDataStore applicationDataStore;
 
@@ -141,12 +141,7 @@ class ApplicationDraftIntegrationTest {
     assertThat(body.getApplicationId()).isEqualTo(applicationId);
     assertThat(body.getSavedAt()).isNotNull();
 
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.application_draft WHERE application_id = ?",
-                Integer.class,
-                applicationId))
-        .isEqualTo(1);
+    assertThat(draftContentCount(applicationId)).isEqualTo(1);
 
     ResponseEntity<String> getResponse =
         restTemplate.exchange(
@@ -200,12 +195,7 @@ class ApplicationDraftIntegrationTest {
         objectMapper.readValue(retry.getBody(), SaveApplicationDraftResponse.class);
     assertThat(body.getApplicationId()).isEqualTo(applicationId);
 
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.application_draft WHERE application_id = ?",
-                Integer.class,
-                applicationId))
-        .isEqualTo(1);
+    assertThat(draftContentCount(applicationId)).isEqualTo(1);
   }
 
   @Test
@@ -239,12 +229,7 @@ class ApplicationDraftIntegrationTest {
             saveDraftUrl(), new HttpEntity<>(request, headers()), String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.application_draft WHERE application_id = ?",
-                Integer.class,
-                applicationId))
-        .isZero();
+    assertThat(draftContentCount(applicationId)).isZero();
   }
 
   @Test
@@ -263,12 +248,7 @@ class ApplicationDraftIntegrationTest {
             saveDraftUrl(), new HttpEntity<>(request, headers()), String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.application_draft WHERE application_id = ?",
-                Integer.class,
-                applicationId))
-        .isZero();
+    assertThat(draftContentCount(applicationId)).isZero();
   }
 
   @Test
@@ -288,12 +268,7 @@ class ApplicationDraftIntegrationTest {
             saveDraftUrl(), new HttpEntity<>(request, headers()), String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.application_draft WHERE application_id = ?",
-                Integer.class,
-                applicationId))
-        .isZero();
+    assertThat(draftContentCount(applicationId)).isZero();
   }
 
   @Test
@@ -316,12 +291,7 @@ class ApplicationDraftIntegrationTest {
             saveDraftUrl(), new HttpEntity<>(request, headers()), String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.application_draft WHERE application_id = ?",
-                Integer.class,
-                applicationId))
-        .isZero();
+    assertThat(draftContentCount(applicationId)).isZero();
   }
 
   @Test
@@ -464,17 +434,12 @@ class ApplicationDraftIntegrationTest {
       executor.shutdown();
     }
 
-    // The draft store must contain exactly one row for this application ID.
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.application_draft WHERE application_id = ?",
-                Integer.class,
-                applicationId))
-        .isEqualTo(1);
+    // Exactly one draft, with its content, must be recorded for this application ID.
+    assertThat(draftContentCount(applicationId)).isEqualTo(1);
   }
 
   @Test
-  void givenValidDraft_whenSubmitApplicationDraft_thenCreatesApplicationAndDeletesDraft() {
+  void givenValidDraft_whenSubmitApplicationDraft_thenCreatesApplication() {
     UUID applicationId = saveValidDraft();
 
     ResponseEntity<String> response =
@@ -487,12 +452,6 @@ class ApplicationDraftIntegrationTest {
     assertThat(body.getApplicationId()).isEqualTo(applicationId);
     assertThat(body.getSubmittedAt()).isNotNull();
 
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.application_draft WHERE application_id = ?",
-                Integer.class,
-                applicationId))
-        .isZero();
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM axon.application_data"
@@ -671,20 +630,13 @@ class ApplicationDraftIntegrationTest {
     doAnswer(
             invocation -> {
               writeAttempts.incrementAndGet();
-              return invocation.callRealMethod();
-            })
-        .when(draftStore)
-        .upsert(any(), any(), any(), any());
-    doAnswer(
-            invocation -> {
-              Object draft = invocation.callRealMethod();
               if (gateDraftReads.get() && staleReadCount.incrementAndGet() <= 2) {
                 staleReads.await(10, TimeUnit.SECONDS);
               }
-              return draft;
+              return invocation.callRealMethod();
             })
-        .when(draftStore)
-        .find(applicationId);
+        .when(uploadHandler)
+        .handle(any(), any(), any());
     int eventsBefore = eventCount(applicationId);
 
     List<ResponseEntity<String>> responses =
@@ -713,20 +665,7 @@ class ApplicationDraftIntegrationTest {
     assertThat(documentIds).doesNotHaveDuplicates();
     assertThat(eventCount(applicationId)).isEqualTo(eventsBefore + 2);
     assertThat(writeAttempts.get()).isEqualTo(3);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT version FROM axon.application_draft WHERE application_id = ?",
-                Long.class,
-                applicationId))
-        .isEqualTo(2L);
     for (int index = 0; index < documentIds.size(); index++) {
-      assertThat(
-              jdbcTemplate.queryForObject(
-                  "SELECT payload -> 'documentFilenames' ->> ? FROM axon.application_draft WHERE application_id = ?",
-                  String.class,
-                  documentIds.get(index).toString(),
-                  applicationId))
-          .isEqualTo(index == 0 ? "first.pdf" : "second.PDF");
       byte[] content = "%PDF-1.4\ncontent".getBytes();
       when(sdsService.getEvidenceFile(
               applicationId,
@@ -779,11 +718,9 @@ class ApplicationDraftIntegrationTest {
           return invocation.callRealMethod();
         };
     if (uploadCommitsFirst) {
-      doAnswer(gate)
-          .when(applicationDataStore)
-          .append(eq(applicationId), anyLong(), any(), any(), any());
+      doAnswer(gate).when(applicationDataStore).append(eq(applicationId), anyLong(), any(), any());
     } else {
-      doAnswer(gate).when(draftStore).upsert(eq(applicationId), any(), any(), any());
+      doAnswer(gate).when(uploadHandler).handle(any(), any(), any());
     }
     int eventsBefore = eventCount(applicationId);
     Supplier<ResponseEntity<String>> upload =
@@ -816,12 +753,6 @@ class ApplicationDraftIntegrationTest {
         assertThat(losingResponse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
       }
       assertThat(eventCount(applicationId)).isEqualTo(eventsBefore + (uploadCommitsFirst ? 2 : 1));
-      assertThat(
-              jdbcTemplate.queryForObject(
-                  "SELECT COUNT(*) FROM axon.application_draft WHERE application_id = ?",
-                  Integer.class,
-                  applicationId))
-          .isZero();
       assertThat(
               jdbcTemplate.queryForObject(
                   "SELECT COUNT(*) FROM axon.application_data WHERE application_id = ?",
@@ -884,12 +815,6 @@ class ApplicationDraftIntegrationTest {
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
       assertThat(response.getBody()).contains("application draft");
       assertThat(eventCount(applicationId)).isEqualTo(eventsAfterSubmission);
-      assertThat(
-              jdbcTemplate.queryForObject(
-                  "SELECT COUNT(*) FROM axon.application_draft WHERE application_id = ?",
-                  Integer.class,
-                  applicationId))
-          .isZero();
       assertThat(applicationDataStore.get(applicationId, 0L).documentFilenames()).isEmpty();
       assertThat(projectionAwaiter.awaitApplication(applicationId).getUploadedDocuments())
           .isNullOrEmpty();
@@ -970,8 +895,8 @@ class ApplicationDraftIntegrationTest {
               registrationAttempts.incrementAndGet();
               return invocation.callRealMethod();
             })
-        .when(draftStore)
-        .upsert(eq(applicationId), any(), any(), any());
+        .when(uploadHandler)
+        .handle(any(), any(), any());
     int eventsBefore = eventCount(applicationId);
     jdbcTemplate.execute(
         """
@@ -979,7 +904,7 @@ class ApplicationDraftIntegrationTest {
                 RETURNS trigger AS $$
                 BEGIN
                         IF NEW.aggregate_identifier = '%s'
-                                AND NEW.payload_type LIKE '%%ApplicationDocumentUploadedEvent' THEN
+                                AND NEW.payload_type LIKE '%%ApplicationDocumentUploaded' THEN
                                 RAISE EXCEPTION 'forced application upload concurrency failure'
                                         USING ERRCODE = '23505';
                         END IF;
@@ -1004,7 +929,6 @@ class ApplicationDraftIntegrationTest {
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
       assertThat(registrationAttempts.get()).isEqualTo(2);
       assertThat(eventCount(applicationId)).isEqualTo(eventsBefore);
-      assertThat(draftStore.find(applicationId).orElseThrow().documentFilenames()).isEmpty();
       assertThat(
               jdbcTemplate.queryForObject(
                   "SELECT COUNT(*) FROM axon.application_data WHERE application_id = ?",
@@ -1036,8 +960,20 @@ class ApplicationDraftIntegrationTest {
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
     final UUID documentId = uploadDocument(applicationId, "original evidence.pdf");
     if (missingFilename) {
+      // Simulate content that lacks only the filename; erase() itself always writes {}.
       jdbcTemplate.update(
-          "UPDATE axon.application_draft SET payload = jsonb_set(payload, '{documentFilenames}', '{}'::jsonb)"
+          "UPDATE axon.event_content c SET content = c.content - 'originalFilename',"
+              + " erased_at = now() FROM axon.domain_event_entry e"
+              + " WHERE c.event_id = e.event_identifier AND e.aggregate_identifier = ?"
+              + " AND e.payload_type = 'access.ApplicationDocumentUploaded'",
+          applicationId.toString());
+      // The projection has already recorded the draft filename; replaying it after erasure would
+      // leave none, so clear it once the upload is projected.
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .until(() -> projectedDocumentCount(applicationId) == 1);
+      jdbcTemplate.update(
+          "UPDATE axon.application_current_state SET draft_document_filenames = NULL"
               + " WHERE application_id = ?",
           applicationId);
     }
@@ -1117,6 +1053,23 @@ class ApplicationDraftIntegrationTest {
     multipartHeaders.setContentType(MediaType.MULTIPART_FORM_DATA);
 
     return new HttpEntity<>(body, multipartHeaders);
+  }
+
+  private int draftContentCount(UUID applicationId) {
+    return jdbcTemplate.queryForObject(
+        "SELECT COUNT(*) FROM axon.domain_event_entry e"
+            + " JOIN axon.event_content c ON c.event_id = e.event_identifier"
+            + " WHERE e.aggregate_identifier = ? AND e.payload_type = 'access.ApplicationDraftStarted'",
+        Integer.class,
+        applicationId.toString());
+  }
+
+  private int projectedDocumentCount(UUID applicationId) {
+    return jdbcTemplate.queryForObject(
+        "SELECT COALESCE(SUM(jsonb_array_length(uploaded_documents)), 0)"
+            + " FROM axon.application_current_state WHERE application_id = ?",
+        Integer.class,
+        applicationId);
   }
 
   private int eventCount(UUID applicationId) {
