@@ -47,6 +47,7 @@ import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssigned;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemType;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
+import uk.gov.justice.laa.dstew.access.document.ApplicationDocumentMapper;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.eventcontent.ReadsEventContent;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadModel;
@@ -132,7 +133,7 @@ public class ApplicationProjection {
                     .findFirst()
                     .map(
                         document ->
-                            evidenceDocument(
+                            ApplicationDocumentMapper.toEvidenceDocument(
                                 document,
                                 documentFilename(application, document.documentId()).orElse(null))))
         .orElse(null);
@@ -563,20 +564,6 @@ public class ApplicationProjection {
     // Only open drafts may fall back to their projected filenames.
     Map<UUID, String> filenames = application.getDraftDocumentFilenames();
     return Optional.ofNullable(filenames == null ? null : filenames.get(documentId));
-  }
-
-  private EvidenceDocument evidenceDocument(DocumentMetadata document, String fileName) {
-    return new EvidenceDocument(
-        document.documentId(),
-        document.documentType(),
-        fileName,
-        null,
-        document.contentType(),
-        document.size(),
-        document.uploadedAt(),
-        document.sourceService(),
-        document.checksum(),
-        document.fileSuffix());
   }
 
   /** Clears the disposable current-state table before replay. */
