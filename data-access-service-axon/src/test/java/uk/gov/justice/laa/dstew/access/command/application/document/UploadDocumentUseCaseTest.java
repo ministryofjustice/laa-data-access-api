@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -15,12 +16,15 @@ import ch.qos.logback.core.read.ListAppender;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
@@ -303,6 +307,54 @@ class UploadDocumentUseCaseTest {
       logger.detachAppender(appender);
       appender.stop();
     }
+  }
+
+  @ParameterizedTest
+  @MethodSource("deletionResponses")
+  void givenDeletionResponse_whenPersistenceFails_thenReportsUnconfirmedCleanup(
+      SdsDeleteResult deletion, boolean reported) {
+    UUID applicationId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
+    var failure = new IllegalStateException("event commit failed");
+    givenDraftExists(applicationId, true);
+    when(sdsService.saveEvidenceFile(
+            ArgumentMatchers.eq(applicationId),
+            ArgumentMatchers.any(UUID.class),
+            ArgumentMatchers.eq(file)))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    doThrow(failure)
+        .when(dispatcher)
+        .dispatch(ArgumentMatchers.any(ApplicationDocumentUploadCommand.class));
+    when(sdsService.deleteEvidenceFile(
+            ArgumentMatchers.eq(applicationId),
+            ArgumentMatchers.any(UUID.class),
+            ArgumentMatchers.eq("evidence.pdf")))
+        .thenReturn(deletion);
+
+    assertThatThrownBy(
+            () ->
+                uploadDocumentUseCase.execute(
+                    applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY"))
+        .isSameAs(failure);
+    verify(errorReporter, reported ? org.mockito.Mockito.times(1) : never())
+        .report(ArgumentMatchers.contains(applicationId.toString()), ArgumentMatchers.any());
+  }
+
+  private static Stream<Arguments> deletionResponses() {
+    var deleted = new SdsDeleteResult.DocumentDeletion("key", 204);
+    return Stream.of(
+        Arguments.of(null, true),
+        Arguments.of(new SdsDeleteResult(null), true),
+        Arguments.of(new SdsDeleteResult(List.of()), true),
+        Arguments.of(new SdsDeleteResult(List.of(deleted, deleted)), true),
+        Arguments.of(
+            new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", null))), true),
+        Arguments.of(
+            new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 199))), true),
+        Arguments.of(
+            new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 300))), true),
+        Arguments.of(new SdsDeleteResult(List.of(deleted)), false));
   }
 
   @Test
