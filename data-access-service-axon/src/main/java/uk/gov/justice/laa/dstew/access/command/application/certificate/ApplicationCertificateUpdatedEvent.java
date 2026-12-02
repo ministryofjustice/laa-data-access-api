@@ -1,8 +1,6 @@
 package uk.gov.justice.laa.dstew.access.command.application.certificate;
 
 import java.time.Instant;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -24,8 +22,7 @@ public record ApplicationCertificateUpdatedEvent(
 
   /** Copies the certificate while preserving JSON null values and property order. */
   public ApplicationCertificateUpdatedEvent {
-    certificate =
-        certificate == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(certificate));
+    certificate = certificate == null ? null : CertificateMapSnapshot.copyOf(certificate);
   }
 
   @Override

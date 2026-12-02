@@ -3,9 +3,7 @@ package uk.gov.justice.laa.dstew.access.command.application.data;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -19,6 +17,7 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.ParsedAppContentDetail
 import uk.gov.justice.laa.dstew.access.applicationcontent.Proceeding;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDetails;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.CertificateMapSnapshot;
 
 /**
  * Sensitive application data stored outside the Axon event stream. Unknown properties are ignored
@@ -323,9 +322,7 @@ public record ApplicationDataPayload(
         overallDecision,
         autoGranted,
         meritsDecisions,
-        newCertificate == null
-            ? null
-            : Collections.unmodifiableMap(new LinkedHashMap<>(newCertificate)),
+        newCertificate == null ? null : CertificateMapSnapshot.copyOf(newCertificate),
         decisionEventDescription,
         assignmentEventDescription,
         notes,
