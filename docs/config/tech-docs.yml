@@ -12,7 +12,7 @@ header_links:
 enable_search: true
 collapsible_nav: true
 max_toc_heading_level: 3
-prevent_indexing: false
+prevent_indexing: true
 show_contribution_banner: true
 github_repo: ministryofjustice/laa-data-access-api
 github_branch: main

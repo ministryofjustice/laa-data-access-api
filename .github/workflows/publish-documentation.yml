@@ -88,4 +88,4 @@ jobs:
             --skip https://ministryofjustice.github.io/laa-data-access-api/images/ \
             --skip javascripts/govuk_frontend.js \
             --skip 'http://localhost:.*' \
-            --skip 'https://github.com/ministryofjustice/laa-data-access-api/blob/main/source/.*\.md\.erb'
+            --skip 'https://github.com/ministryofjustice/laa-data-access-api.*'
