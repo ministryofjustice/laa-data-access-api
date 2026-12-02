@@ -215,7 +215,7 @@ computes a request fingerprint and the command carries it (`CreateApplicationCom
 `CreateApplicationDraftCommand`, `MakeApplicationDecisionCommand`,
 `RecordAutoGrantedOutcomeCommand`); submitting a draft uses the draft's kept fingerprint. The kept
 `requestFingerprint` and `decisionRequestFingerprint` hold the same values as before. The
-`payload_hash` columns, which nothing read, were dropped by `V40__drop_payload_hash_columns.sql`.
+`payload_hash` columns, which nothing read, were dropped by `V39__drop_payload_hash_columns.sql`.
 
 `fileSuffix` can hold part of a filename, so it is content. Once erased, deleting a Prior
 Authority document cannot build the SDS filename; that clean-up is best-effort and logged, and
@@ -294,8 +294,8 @@ thin adapters know about Axon (`eventcontent.axon`) or JDBC (`eventcontent.jdbc`
   conversion, so aggregates load whole. Each event read was committed with its row, so no event
   can be missing from that query. Content was first found by stream tag before the events were
   read; that needed a second lookup for events committed in between, and a copy of the tags on
-  every row. `V39__drop_event_content_tags.sql` drops that `tags` column, its index and the
-  trigger's check on it.
+  every row. Neither was deployed, so `V36__create_event_content.sql` was folded to create the
+  table without the `tags` column, its index or the trigger's check on it.
 - **Content-reading projections.** The event stream used by processors is passed through
   unchanged, so processors receive kept fields with content fields `null`. Only a projection
   class marked `@ReadsEventContent` (`ApplicationProjection` and `PriorAuthorityProjection`) gets
@@ -353,9 +353,9 @@ Snapshots require an erasure design first.
   drafts, Prior Authority data) are emptied together. Migrations delete no rows;
   `V36__create_event_content.sql` only creates the content table and its guard trigger. As V36
   has not been deployed, the erasure column and trigger are part of it rather than a new
-  migration. Later changes add new migrations rather than editing V36 to V38:
-  `V39__drop_event_content_tags.sql` drops the content `tags` column and its index, and
-  `V40__drop_payload_hash_columns.sql` drops the unused `payload_hash` columns from
+  migration, and the content `tags` column that was later dropped was removed from it rather
+  than dropped by a follow-up migration. `V39__drop_payload_hash_columns.sql` drops the unused
+  `payload_hash` columns from
   `application_data`, `prior_authority_data` and `prior_authority_draft`.
 - After go-live, every stored format becomes a contract needing upcasting or migration. Both
   rows of every event type are pinned by a stored-event fixture that is never edited once

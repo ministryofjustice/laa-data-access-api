@@ -90,7 +90,7 @@ Every event whose type has content fields has a row; a missing row is an error, 
 See [ADR 0007](adr/0007-event-content-is-stored-beside-its-event.md).
 
 `application_data`, `prior_authority_data` and `prior_authority_draft` hold no request body and no
-`payload_hash`; `V40__drop_payload_hash_columns.sql` dropped those columns.
+`payload_hash`; `V39__drop_payload_hash_columns.sql` dropped those columns.
 
 ## Event and data version relationship
 
