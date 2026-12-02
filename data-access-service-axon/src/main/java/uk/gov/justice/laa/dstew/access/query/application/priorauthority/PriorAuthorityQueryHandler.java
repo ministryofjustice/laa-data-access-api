@@ -2,6 +2,7 @@ package uk.gov.justice.laa.dstew.access.query.application.priorauthority;
 
 import jakarta.annotation.Nullable;
 import java.util.Optional;
+import java.util.UUID;
 import org.axonframework.messaging.queryhandling.annotation.QueryHandler;
 import org.axonframework.modelling.annotation.InjectEntity;
 import org.springframework.stereotype.Component;
@@ -10,6 +11,7 @@ import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorA
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDataPayload;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityResult;
+import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 
 /**
  * Answers single Prior Authority reads from its aggregate, folded from its events and their
@@ -44,27 +46,40 @@ public class PriorAuthorityQueryHandler {
     return state(aggregate)
         .flatMap(
             state ->
-                state.getUploadedDocuments().stream()
-                    .filter(document -> query.documentId().equals(document.documentId()))
-                    .filter(document -> !document.deleted())
-                    .findFirst()
-                    .map(
-                        document ->
-                            new EvidenceDocument(
-                                document.documentId(),
-                                document.documentType(),
-                                state
-                                    .currentPayload()
-                                    .map(PriorAuthorityDataPayload::documentFilenames)
-                                    .map(filenames -> filenames.get(document.documentId()))
-                                    .orElse(null),
-                                null,
-                                document.contentType(),
-                                document.size(),
-                                document.uploadedAt(),
-                                document.sourceService(),
-                                document.checksum(),
-                                document.fileSuffix())))
+                findActiveDocument(state, query.documentId())
+                    .map(document -> toEvidenceDocument(state, document)))
+        .orElse(null);
+  }
+
+  private static Optional<DocumentMetadata> findActiveDocument(
+      PriorAuthorityState state, UUID documentId) {
+    return state.getUploadedDocuments().stream()
+        .filter(document -> documentId.equals(document.documentId()))
+        .filter(document -> !document.deleted())
+        .findFirst();
+  }
+
+  private static EvidenceDocument toEvidenceDocument(
+      PriorAuthorityState state, DocumentMetadata document) {
+    return new EvidenceDocument(
+        document.documentId(),
+        document.documentType(),
+        filenameOf(state, document.documentId()),
+        null,
+        document.contentType(),
+        document.size(),
+        document.uploadedAt(),
+        document.sourceService(),
+        document.checksum(),
+        document.fileSuffix());
+  }
+
+  @Nullable
+  private static String filenameOf(PriorAuthorityState state, UUID documentId) {
+    return state
+        .currentPayload()
+        .map(PriorAuthorityDataPayload::documentFilenames)
+        .map(filenames -> filenames.get(documentId))
         .orElse(null);
   }
 
