@@ -3,7 +3,9 @@ package uk.gov.justice.laa.dstew.access;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.validApplicationContent;
 
@@ -23,7 +25,10 @@ import org.axonframework.messaging.commandhandling.annotation.Command;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
 import org.axonframework.messaging.eventhandling.gateway.EventAppender;
+import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
@@ -46,15 +51,20 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.ResourceAccessException;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUpdatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.DraftDocumentResult;
+import uk.gov.justice.laa.dstew.access.command.application.draft.FindDraftDocumentQuery;
 import uk.gov.justice.laa.dstew.access.command.application.handler.SubmitApplicationDraftV2CommandHandler;
 import uk.gov.justice.laa.dstew.access.command.application.handler.UpdateApplicationDraftCommandHandler;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
+import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
@@ -76,6 +86,8 @@ class ApplicationDraftV2IntegrationTest {
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private EventContentStore eventContentStore;
   @Autowired private CommandGateway commandGateway;
+  @Autowired private QueryGateway queryGateway;
+  @Autowired private ApplicationDataStore applicationDataStore;
   @MockitoBean private SdsService sdsService;
   @MockitoSpyBean private UpdateApplicationDraftCommandHandler updateHandler;
   @MockitoSpyBean private SubmitApplicationDraftV2CommandHandler submitHandler;
@@ -682,8 +694,10 @@ class ApplicationDraftV2IntegrationTest {
     }
   }
 
-  @Test
-  void updatePreservesUploadedDocumentFilename() {
+  @ParameterizedTest
+  @CsvSource({"evidence.PDF, available", "evidence.pdf, missing", "evidence.PdF, unavailable"})
+  void replacementAndSubmissionPreserveDocumentHandoffWithoutSds(
+      String filename, String storageState) {
     ResponseEntity<String> created =
         create(Map.of("applicationContent", Map.of()), TestJwtDecoderConfig.BEARER_TOKEN);
     String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
@@ -696,7 +710,7 @@ class ApplicationDraftV2IntegrationTest {
         new ByteArrayResource(content) {
           @Override
           public String getFilename() {
-            return "evidence.pdf";
+            return filename;
           }
         });
     body.add("documentType", "GATEWAY_EVIDENCE");
@@ -708,7 +722,8 @@ class ApplicationDraftV2IntegrationTest {
     assertThat(upload.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     UUID documentId =
         UUID.fromString(objectMapper.readTree(upload.getBody()).path("documentId").asText());
-    when(sdsService.getEvidenceFile(UUID.fromString(id), documentId, documentId + ".pdf"))
+    String suffix = filename.substring(filename.lastIndexOf('.'));
+    when(sdsService.getEvidenceFile(UUID.fromString(id), documentId, documentId + suffix))
         .thenReturn(new ByteArrayResource(content));
     assertThat(
             update(
@@ -721,10 +736,14 @@ class ApplicationDraftV2IntegrationTest {
                         "laaReference",
                         "LAA-123",
                         "applicationContent",
-                        validApplicationContent(UUID.randomUUID(), UUID.randomUUID())),
+                        validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
+                        "metadata",
+                        Map.of("errors", "temporary document error")),
                     TestJwtDecoderConfig.BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.OK);
+    assertThat(submit(id, 0, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
     await()
         .atMost(Duration.ofSeconds(10))
         .untilAsserted(
@@ -737,10 +756,72 @@ class ApplicationDraftV2IntegrationTest {
                       byte[].class);
               assertThat(download.getStatusCode()).isEqualTo(HttpStatus.OK);
               assertThat(download.getHeaders().getContentDisposition().getFilename())
-                  .isEqualTo("evidence.pdf");
+                  .isEqualTo(filename);
             });
+    Map<String, Object> uploadEvent =
+        jdbcTemplate.queryForMap(
+            "SELECT e.event_identifier, convert_from(e.payload, 'UTF8') AS payload,"
+                + " c.content::text AS content FROM axon.domain_event_entry e"
+                + " JOIN axon.event_content c ON c.event_id = e.event_identifier"
+                + " WHERE e.aggregate_identifier = ? AND e.payload_type = 'access.ApplicationDocumentUploaded'",
+            id);
+    assertThat(uploadEvent.get("payload").toString())
+        .contains(documentId.toString())
+        .doesNotContain(filename, "originalFilename", "fileSuffix");
+    assertThat(uploadEvent.get("content").toString()).contains(filename, suffix);
+    if ("missing".equals(storageState)) {
+      when(sdsService.getEvidenceFile(UUID.fromString(id), documentId, documentId + suffix))
+          .thenThrow(new ResourceNotFoundException("File not found"));
+    } else if ("unavailable".equals(storageState)) {
+      when(sdsService.getEvidenceFile(UUID.fromString(id), documentId, documentId + suffix))
+          .thenThrow(new ResourceAccessException("SDS unavailable"));
+    }
+    clearInvocations(sdsService);
     assertThat(submit(id, 1, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
         .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    eventContentStore.erase(
+        jdbcTemplate.queryForList(
+            "SELECT event_identifier FROM axon.domain_event_entry WHERE aggregate_identifier = ?"
+                + " AND payload_type IN ('access.ApplicationDraftStarted', 'access.ApplicationDraftReplaced')",
+            String.class,
+            id));
+    assertThat(submit(id, 1, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    verifyNoInteractions(sdsService);
+    assertThat(
+            update(
+                    id,
+                    Map.of("draftVersion", 1, "applicationContent", Map.of("changed", true)),
+                    TestJwtDecoderConfig.BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(applicationDataStore.get(UUID.fromString(id), 0L).documentFilenames())
+        .containsExactly(Map.entry(documentId, filename));
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?"
+                    + " AND payload_type = 'access.ApplicationCreated'",
+                Integer.class,
+                id))
+        .isEqualTo(1);
+    assertThat(get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody())
+        .doesNotContain("metadata", "temporary document error");
+    assertThat(
+            queryGateway
+                .query(
+                    new FindDraftDocumentQuery(UUID.fromString(id), documentId),
+                    DraftDocumentResult.class)
+                .join())
+        .isEqualTo(new DraftDocumentResult(false, null));
+    assertThat(
+            restTemplate
+                .exchange(
+                    documentsUrl + "/" + documentId,
+                    HttpMethod.GET,
+                    new HttpEntity<>(headers(TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN)),
+                    byte[].class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
     await()
         .atMost(Duration.ofSeconds(10))
         .untilAsserted(
@@ -751,10 +832,47 @@ class ApplicationDraftV2IntegrationTest {
                       HttpMethod.GET,
                       new HttpEntity<>(headers(TestJwtDecoderConfig.BEARER_TOKEN)),
                       byte[].class);
-              assertThat(download.getStatusCode()).isEqualTo(HttpStatus.OK);
-              assertThat(download.getHeaders().getContentDisposition().getFilename())
-                  .isEqualTo("evidence.pdf");
+              assertThat(download.getStatusCode())
+                  .isEqualTo(
+                      switch (storageState) {
+                        case "missing" -> HttpStatus.NOT_FOUND;
+                        case "unavailable" -> HttpStatus.INTERNAL_SERVER_ERROR;
+                        default -> HttpStatus.OK;
+                      });
+              if ("available".equals(storageState)) {
+                assertThat(download.getHeaders().getContentDisposition().getFilename())
+                    .isEqualTo(filename);
+                assertThat(download.getBody()).containsExactly(content);
+              }
+              assertThat(
+                      jdbcTemplate.queryForObject(
+                          "SELECT draft_document_filenames::text FROM axon.application_current_state"
+                              + " WHERE application_id = ?",
+                          String.class,
+                          UUID.fromString(id)))
+                  .isNull();
+              assertThat(
+                      jdbcTemplate.queryForObject(
+                          "SELECT uploaded_documents::text FROM axon.application_current_state"
+                              + " WHERE application_id = ?",
+                          String.class,
+                          UUID.fromString(id)))
+                  .doesNotContain(filename, "originalFilename");
             });
+    eventContentStore.erase(List.of((String) uploadEvent.get("event_identifier")));
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT content::text FROM axon.event_content WHERE event_id = ?",
+                String.class,
+                uploadEvent.get("event_identifier")))
+        .isEqualTo("{}");
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT convert_from(payload, 'UTF8') FROM axon.domain_event_entry"
+                    + " WHERE event_identifier = ?",
+                String.class,
+                uploadEvent.get("event_identifier")))
+        .isEqualTo(uploadEvent.get("payload"));
   }
 
   @Test

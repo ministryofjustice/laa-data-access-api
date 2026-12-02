@@ -107,6 +107,26 @@ file, the use case attempts to delete that exact object, then returns the origin
 It logs a cleanup failure with the Application and document IDs. Cleanup does not retry, so an
 object can remain in SDS. Prior Authority upload compensation is separate and unchanged.
 
+## Application submission handoff
+
+Replacing an open Application draft changes its business content and consumer metadata, but keeps
+the filenames recorded by document upload events. Submission writes those filenames into immutable
+submitted Application content. It does not contact SDS, copy an object, or upload the file again.
+A missing SDS object does not prevent submission: a dedicated download returns `404` for a missing
+object or the existing server-error response when SDS is unavailable.
+
+Submission removes consumer draft metadata and draft filenames from normal draft reads. Submitted
+document queries hydrate filenames from submitted content only; they do not recover a draft filename
+when submitted content is absent. Filenames and their exact suffixes remain erasable upload-event
+content, not retained event facts or projected `DocumentMetadata`. Replay after upload-content erasure
+cannot restore them.
+
+Retrying submission with the successfully submitted draft version does not append another submission
+or change the document handoff. Stale replacements and submissions still fail the version check.
+Open draft downloads accept delegated providers and caseworkers across office codes. Submission
+still checks provider office access, and submitted downloads keep the existing submitted-Application
+access policy. Prior Authority authorization is unchanged.
+
 ## Dedicated document GET
 
 Application draft downloads read committed events directly. Submitted Application downloads use

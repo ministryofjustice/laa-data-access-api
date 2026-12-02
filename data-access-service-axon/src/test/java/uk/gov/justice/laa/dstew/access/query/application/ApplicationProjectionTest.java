@@ -221,6 +221,27 @@ class ApplicationProjectionTest {
     assertThat(document.storageFilename()).isEqualTo(documentId + ".PDF");
   }
 
+  @Test
+  void submittedDocumentWithoutContentDoesNotRecoverFilenameFromDraftMetadata() {
+    UUID applicationId = UUID.randomUUID();
+    UUID documentId = UUID.randomUUID();
+    ApplicationReadModel application =
+        documentReadModel(
+            applicationId,
+            uploadedDocument(documentId, Instant.now(), false).withFileSuffix(".PDF"));
+    application.setSubmittedAt(Instant.now());
+    application.setDraftDocumentFilenames(Map.of(documentId, "private draft.PDF"));
+    when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.of(application));
+    when(applicationDataStore.getAll(List.of(dataId(application)))).thenReturn(Map.of());
+
+    EvidenceDocument document =
+        projection.handle(new FindApplicationDocumentQuery(applicationId, documentId));
+
+    assertThat(document).isNotNull();
+    assertThat(document.fileName()).isNull();
+    assertThat(document.storageFilename()).isEqualTo(documentId + ".PDF");
+  }
+
   private ApplicationDraftStartedEvent draftStarted(
       UUID applicationId, Instant occurredAt, String officeCode) {
     return new ApplicationDraftStartedEvent(
