@@ -76,12 +76,19 @@ public class ApplicationProjection {
   private final ApplicationListIndexAccessPolicy listIndexAccessPolicy;
   private final ApplicationReadModelAssembler assembler;
 
-  /** Returns the hydrated Application and its related data, or {@code null} if absent. */
+  /**
+   * Returns the hydrated Application and its related data, or {@code null} until its submission has
+   * been projected. A draft's row and its submitted data can exist before the creation event is
+   * projected, so readiness matches {@link ApplicationSubmissionProjectedQuery}.
+   */
   @QueryHandler
   public @Nullable ApplicationDetailResult handle(FindApplicationDetailQuery query) {
     return applicationReadQueryGateway
         .findApplication(
-            (root, criteriaQuery, cb) -> cb.equal(root.get("applicationId"), query.applicationId()),
+            (root, criteriaQuery, cb) ->
+                cb.and(
+                    cb.equal(root.get("applicationId"), query.applicationId()),
+                    cb.isNotNull(root.get("submittedAt"))),
             currentStateAccessPolicy.restrictionFor(query.accessScope()))
         .flatMap(assembler::hydrate)
         .map(assembler::assembleDetail)
@@ -99,6 +106,13 @@ public class ApplicationProjection {
   public boolean handle(ApplicationSubmissionProjectedQuery query) {
     return applicationReadRepository.existsByApplicationIdAndSubmittedAtIsNotNull(
         query.applicationId());
+  }
+
+  /** Returns whether the projection has processed the given Application version. */
+  @QueryHandler
+  public boolean handle(ApplicationVersionProjectedQuery query) {
+    return applicationReadRepository.existsByApplicationIdAndApplicationVersionGreaterThanEqual(
+        query.applicationId(), query.applicationVersion());
   }
 
   /**

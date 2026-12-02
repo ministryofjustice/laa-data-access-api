@@ -17,8 +17,17 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEve
 import uk.gov.justice.laa.dstew.access.command.application.update.ApplicationUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.config.interceptor.RequestMetadataDispatchInterceptor;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
+import uk.gov.justice.laa.dstew.access.query.ProjectionReadinessGateway;
+import uk.gov.justice.laa.dstew.access.query.application.ApplicationSubmissionProjectedQuery;
+import uk.gov.justice.laa.dstew.access.query.application.ApplicationVersionProjectedQuery;
 
-/** Schedules non-replayable integration-event publication after the command commit. */
+/**
+ * Schedules non-replayable integration-event publication after the command commit.
+ *
+ * <p>Consumers read the Application back as soon as they receive the event, so publication waits
+ * for the Application projection to reflect the submission. If the wait times out the event is
+ * still published, and a consumer may briefly receive {@code 404} until the projection catches up.
+ */
 @Component
 @ConditionalOnBean(ApplicationSubmittedPublisher.class)
 @Namespace("application-submitted-publisher")
@@ -30,6 +39,7 @@ public class ApplicationSubmittedEventRouter {
   private static final String SUBMITTED = "APPLICATION_SUBMITTED";
 
   private final ApplicationSubmittedPublisher publisher;
+  private final ProjectionReadinessGateway projectionGateway;
   private final Clock clock;
   private final MeterRegistry meterRegistry;
   private final ErrorReporter errorReporter;
@@ -44,7 +54,9 @@ public class ApplicationSubmittedEventRouter {
     String correlationId = correlationId(message);
     lifecycle.runOnAfterCommit(
         ignored ->
-            publishSafely(applicationSubmittedEvent(event.applicationId(), 0L, correlationId)));
+            publishWhenProjected(
+                new ApplicationSubmissionProjectedQuery(event.applicationId()),
+                applicationSubmittedEvent(event.applicationId(), 0L, correlationId)));
   }
 
   /** Schedules publication only for updates that cross into submitted state. */
@@ -57,9 +69,30 @@ public class ApplicationSubmittedEventRouter {
     String correlationId = correlationId(message);
     lifecycle.runOnAfterCommit(
         ignored ->
-            publishSafely(
+            publishWhenProjected(
+                new ApplicationVersionProjectedQuery(
+                    event.applicationId(), event.applicationVersion()),
                 applicationSubmittedEvent(
                     event.applicationId(), event.applicationVersion(), correlationId)));
+  }
+
+  private void publishWhenProjected(Object readinessQuery, ApplicationSubmittedEvent event) {
+    try {
+      if (!projectionGateway.awaitProjection(readinessQuery)) {
+        LOG.warn(
+            "Application projection not ready before publishing ApplicationSubmitted event:"
+                + " applicationId={}, applicationVersion={}, correlationId={}",
+            event.data().applicationId(),
+            event.data().applicationVersion(),
+            event.correlationId());
+      }
+    } catch (RuntimeException exception) {
+      LOG.warn(
+          "Projection wait failed before publishing ApplicationSubmitted event: applicationId={}",
+          event.data().applicationId(),
+          exception);
+    }
+    publishSafely(event);
   }
 
   private ApplicationSubmittedEvent applicationSubmittedEvent(

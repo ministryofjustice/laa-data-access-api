@@ -54,6 +54,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.handler.ApplicationDocumentUploadCommandHandler;
@@ -475,6 +476,63 @@ class ApplicationDraftIntegrationTest {
     assertThat(projectedApplication.getApplicationId()).isEqualTo(applicationId);
     assertThat(projectedApplication.getStatus()).isEqualTo(ApplicationStatus.APPLICATION_SUBMITTED);
     assertThat(projectedApplication.getLaaReference()).isEqualTo("LAA-123");
+  }
+
+  @Test
+  void givenSubmissionNotYetProjected_whenGetById_thenReturnsNotFoundUntilProjected()
+      throws Exception {
+    UUID applicationId = saveValidDraft();
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .until(
+            () ->
+                jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM axon.application_current_state WHERE application_id = ?",
+                    Integer.class,
+                    applicationId),
+            count -> count == 1);
+    CountDownLatch projectionStarted = new CountDownLatch(1);
+    CountDownLatch releaseProjection = new CountDownLatch(1);
+    doAnswer(
+            invocation -> {
+              ApplicationCreatedEvent event = invocation.getArgument(0);
+              if (event.applicationId().equals(applicationId)) {
+                projectionStarted.countDown();
+                assertThat(releaseProjection.await(20, TimeUnit.SECONDS)).isTrue();
+              }
+              return invocation.callRealMethod();
+            })
+        .when(applicationProjection)
+        .on(any(ApplicationCreatedEvent.class));
+    try {
+      var submission =
+          CompletableFuture.supplyAsync(
+              () ->
+                  restTemplate.postForEntity(
+                      submitUrl(applicationId), new HttpEntity<>(null, headers()), String.class));
+      assertThat(projectionStarted.await(10, TimeUnit.SECONDS)).isTrue();
+
+      ResponseEntity<String> pending =
+          restTemplate.exchange(
+              applicationUrl(applicationId),
+              HttpMethod.GET,
+              new HttpEntity<>(headers()),
+              String.class);
+      assertThat(pending.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+
+      releaseProjection.countDown();
+      assertThat(submission.get(20, TimeUnit.SECONDS).getStatusCode())
+          .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+      ResponseEntity<String> projected =
+          restTemplate.exchange(
+              applicationUrl(applicationId),
+              HttpMethod.GET,
+              new HttpEntity<>(headers()),
+              String.class);
+      assertThat(projected.getStatusCode()).isEqualTo(HttpStatus.OK);
+    } finally {
+      releaseProjection.countDown();
+    }
   }
 
   @Test
