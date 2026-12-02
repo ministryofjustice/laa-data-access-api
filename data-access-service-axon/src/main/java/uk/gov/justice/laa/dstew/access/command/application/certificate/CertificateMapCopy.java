@@ -5,9 +5,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Creates shallow immutable snapshots of certificate JSON objects. */
-public final class CertificateMapSnapshot {
+public final class CertificateMapCopy {
 
-  private CertificateMapSnapshot() {}
+  private CertificateMapCopy() {}
 
   /** Preserves property order and JSON null values. */
   public static Map<String, Object> copyOf(Map<String, Object> certificate) {

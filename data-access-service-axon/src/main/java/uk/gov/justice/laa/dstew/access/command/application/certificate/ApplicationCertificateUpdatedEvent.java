@@ -22,7 +22,7 @@ public record ApplicationCertificateUpdatedEvent(
 
   /** Copies the certificate while preserving JSON null values and property order. */
   public ApplicationCertificateUpdatedEvent {
-    certificate = certificate == null ? null : CertificateMapSnapshot.copyOf(certificate);
+    certificate = certificate == null ? null : CertificateMapCopy.copyOf(certificate);
   }
 
   @Override

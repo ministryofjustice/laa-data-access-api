@@ -8,6 +8,6 @@ public record ReplaceApplicationCertificateCommand(
     UUID applicationId, Map<String, Object> certificate) {
 
   public ReplaceApplicationCertificateCommand {
-    certificate = CertificateMapSnapshot.copyOf(certificate);
+    certificate = CertificateMapCopy.copyOf(certificate);
   }
 }
