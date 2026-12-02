@@ -96,7 +96,7 @@ the production Spring/Axon wiring while keeping the tests local. Use these tests
 a fixture cannot demonstrate:
 
 - the complete HTTP command and query flow;
-- projection readiness timing and `202 Accepted` fallbacks;
+- reads that come from the aggregate while a projection lags;
 - tracking processor token progress;
 - transient and permanent handler failures;
 - projection reset and replay.

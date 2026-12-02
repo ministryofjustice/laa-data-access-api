@@ -93,7 +93,7 @@ class ApplicationReadModelAssemblerTest {
     ApplicationDataId dataId = new ApplicationDataId(applicationId, 0L);
     when(applicationDataStore.getAll(List.of(dataId))).thenReturn(Map.of(dataId, data));
 
-    ApplicationReadModel hydrated = assembler.hydrate(application).orElseThrow();
+    ApplicationReadModel hydrated = assembler.hydrate(List.of(application)).getFirst();
 
     assertThat(hydrated.getSubmittedAt()).isEqualTo(eventSubmittedAt);
     assertThat(hydrated.getCategoryOfLawCode()).isEqualTo("MAT");
