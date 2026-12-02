@@ -184,14 +184,6 @@ class PactProviderBootCheckTest extends AbstractProviderPactTests {
   }
 
   @Test
-  void laggingReadModelStateRestoresTheProjection() {
-    states.applicationReadModelLagging();
-    states.applicationReadModelCaughtUp();
-    // Projection is back: a fresh state can still be seeded afterwards.
-    states.submittedApplicationExists();
-  }
-
-  @Test
   void everyCatalogueStateHasHandler() throws IllegalAccessException {
     Set<String> catalogue = catalogueStrings();
     Set<String> handled =

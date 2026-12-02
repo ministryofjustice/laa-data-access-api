@@ -11,10 +11,10 @@ distinguish a rejected command from a successfully committed command whose proje
 | Decision uses stale `applicationVersion` | `409 Conflict` | No | No | Reload current state and retry with the current version |
 | Request or schema validation fails | `400 Bad Request` | No | No | Correct the request |
 | Application ID is retried with different creation data | `409 Conflict` | No new event | No new row | Use the original data or a new ID |
-| Identical application creation is retried | `201` or `202` | No duplicate event | No duplicate row | Treat as an idempotent success |
+| Identical application creation is retried | `201` | No duplicate event | No duplicate row | Treat as an idempotent success |
 | `application_data` append fails | Server error | No | No new row | Diagnose database failure; retry only when safe |
 | Event persistence fails after data append begins | Server error | No | Rolled back with command transaction | Diagnose transaction/database failure |
-| Application projection is not readable before timeout | `202 Accepted` with `Location` | Yes | Yes, if command changed data | Poll/read later; investigate only if lag persists |
+| Application projection lags | `201`; detail reads are current, lists lag | Yes | Yes, if command changed data | Read lists later; investigate only if lag persists |
 | Tracking projection handler fails transiently | Write may already have succeeded | Yes | Yes | Repair dependency/restart; processor retries without skipping event |
 | Tracking projection handler fails permanently | Writes continue unless separately restricted; reads may lag | Yes | Yes | Fix handler/data, then resume or reset processor |
 | Referenced sensitive payload was retention-deleted | Depends on endpoint; hydration may be absent or degraded | Existing thin events remain | Referenced row absent | Follow the proposed lifecycle in ADR 0003; current behaviour is not a stable contract |
@@ -33,16 +33,15 @@ public exception.
 
 ## Command failure versus projection delay
 
-A command failure means its transaction did not commit. A projection timeout does not mean the
-command failed: the event is durable, but a tracking processor did not make the read model visible
-within five seconds. Prior Authority create and submit do not wait for a projection: their
+A command failure means its transaction did not commit. Projection lag does not mean the command
+failed: the event is durable, but a tracking processor has not yet updated the list read models.
+Application and Prior Authority create, save and submit do not wait for a projection: their
 single-resource reads come from the sourced aggregate, so they return `201` and `200` once the
 event is committed.
 
 ```text
 4xx/5xx from command handling → do not assume the write happened
-202 with Location            → write happened; read model is still catching up
-201/204/200                   → command completed with the endpoint's normal synchronous result
+201/204/200                   → command completed; detail reads are current, lists may lag
 ```
 
 Clients should not blindly retry non-idempotent commands after an ambiguous network failure. They
