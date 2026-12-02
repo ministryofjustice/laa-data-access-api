@@ -29,6 +29,7 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.DecisionValue;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataId;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
@@ -326,6 +327,18 @@ public class ApplicationProjection {
         event.applicationDataVersion(),
         event.overallDecision(),
         event.occurredAt());
+  }
+
+  /** Advances the referenced immutable data version after a certificate replacement. */
+  @EventHandler
+  public void on(ApplicationCertificateUpdatedEvent event) {
+    applicationReadRepository
+        .findById(event.applicationId())
+        .ifPresent(
+            application -> {
+              application.setApplicationDataVersion(event.applicationDataVersion());
+              applicationReadRepository.save(application);
+            });
   }
 
   /** Advances the current-state row to the immutable data version containing manual readiness. */

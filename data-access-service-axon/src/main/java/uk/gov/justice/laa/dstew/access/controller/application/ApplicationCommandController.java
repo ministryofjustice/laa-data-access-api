@@ -1,13 +1,18 @@
 package uk.gov.justice.laa.dstew.access.controller.application;
 
 import java.net.URI;
+import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import uk.gov.justice.laa.dstew.access.api.ApplicationCommandApi;
 import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationCommand;
 import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationUseCase;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ReplaceApplicationCertificateCommand;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ReplaceApplicationCertificateUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkApplicationUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.MakeApplicationLeadUseCase;
@@ -31,6 +36,7 @@ import uk.gov.justice.laa.dstew.access.security.AuthenticatedUserId;
 public class ApplicationCommandController implements ApplicationCommandApi {
 
   private final CreateApplicationUseCase createApplicationUseCase;
+  private final ReplaceApplicationCertificateUseCase replaceCertificateUseCase;
   private final MakeApplicationDecisionUseCase makeDecisionUseCase;
   private final CreateNoteUseCase createNoteUseCase;
   private final UpdateApplicationUseCase updateApplicationUseCase;
@@ -50,6 +56,7 @@ public class ApplicationCommandController implements ApplicationCommandApi {
   /** Creates the command adapter. */
   public ApplicationCommandController(
       CreateApplicationUseCase createApplicationUseCase,
+      ReplaceApplicationCertificateUseCase replaceCertificateUseCase,
       MakeApplicationDecisionUseCase makeDecisionUseCase,
       CreateNoteUseCase createNoteUseCase,
       UpdateApplicationUseCase updateApplicationUseCase,
@@ -66,6 +73,7 @@ public class ApplicationCommandController implements ApplicationCommandApi {
       AuthenticatedCallerFactory authenticatedCallerFactory,
       AuthenticatedUserId authenticatedUserId) {
     this.createApplicationUseCase = createApplicationUseCase;
+    this.replaceCertificateUseCase = replaceCertificateUseCase;
     this.makeDecisionUseCase = makeDecisionUseCase;
     this.createNoteUseCase = createNoteUseCase;
     this.updateApplicationUseCase = updateApplicationUseCase;
@@ -164,6 +172,20 @@ public class ApplicationCommandController implements ApplicationCommandApi {
   public ResponseEntity<Void> updateApplication(
       ServiceName serviceName, UUID id, ApplicationUpdateRequest request) {
     updateApplicationUseCase.execute(updateApplicationCommandMapper.toCommand(id, request));
+    return ResponseEntity.noContent().build();
+  }
+
+  /** Replaces an Application's certificate without changing its decision. */
+  @Override
+  @LogMethodArguments
+  @LogMethodResponse
+  public ResponseEntity<Void> replaceCertificate(
+      ServiceName serviceName, UUID id, Map<String, Object> requestBody) {
+    if (requestBody == null) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Certificate request body must be a JSON object");
+    }
+    replaceCertificateUseCase.execute(new ReplaceApplicationCertificateCommand(id, requestBody));
     return ResponseEntity.noContent().build();
   }
 }

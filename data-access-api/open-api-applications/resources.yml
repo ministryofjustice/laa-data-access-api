@@ -529,6 +529,38 @@ paths:
         '500': { description: Internal server error }
 
   /api/v0/applications/{id}/certificate:
+    put:
+      tags:
+        - application-command
+      operationId: replaceCertificate
+      summary: Replace the certificate information for an application
+      description: |
+        This temporary endpoint exists only to support end-to-end testing. It will be replaced
+        under [ADR021: Typed, versioned certificates owned by ADS](https://github.com/ministryofjustice/laa-data-access-api/blob/main/docs/adr/ADR021-typed-versioned-certificates-owned-by-ads.md).
+      deprecated: true
+      parameters:
+        - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              description: Certificate information
+      responses:
+        '204': { description: Certificate replaced }
+        '400': { description: Bad request }
+        '401': { description: Unauthorized }
+        '403': { description: Forbidden }
+        '404': { description: Application not found }
+        '500': { description: Internal server error }
     get:
       tags:
         - application-query
