@@ -6,6 +6,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.restassured.builder.RequestSpecBuilder;
+import io.restassured.config.LogConfig;
+import io.restassured.config.RestAssuredConfig;
 import io.restassured.http.ContentType;
 import io.restassured.http.Header;
 import io.restassured.response.Response;
@@ -28,6 +30,9 @@ public final class ApiClient {
     specification =
         new RequestSpecBuilder()
             .setBaseUri(configuration.baseUrl())
+            .setConfig(
+                RestAssuredConfig.config()
+                    .logConfig(LogConfig.logConfig().blacklistHeader("Authorization")))
             .addHeader("Authorization", "Bearer " + token)
             .addHeader("X-Service-Name", configuration.serviceName())
             .addHeader("X-Schema-Version", configuration.schemaVersion())
