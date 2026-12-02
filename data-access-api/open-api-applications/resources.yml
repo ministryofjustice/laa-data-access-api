@@ -530,7 +530,7 @@ paths:
         '404': { description: Application draft not found }
         '500': { description: Internal server error }
 
-  /api/v2/application-drafts:
+  /api/v2/applications:
     post:
       tags:
         - application-drafts-v2
@@ -576,7 +576,7 @@ paths:
         '403': { description: Forbidden }
         '500': { description: Internal server error }
 
-  /api/v2/application-drafts/{applicationId}:
+  /api/v2/applications/{applicationId}:
     put:
       tags:
         - application-drafts-v2
@@ -612,7 +612,7 @@ paths:
         '409': { description: Missing or stale draft version }
         '500': { description: Internal server error }
 
-  /api/v2/application-drafts/{applicationId}/submit:
+  /api/v2/applications/{applicationId}/submit:
     post:
       tags:
         - application-drafts-v2

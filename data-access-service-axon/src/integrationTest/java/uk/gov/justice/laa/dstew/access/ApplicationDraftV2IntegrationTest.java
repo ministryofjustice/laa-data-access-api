@@ -115,7 +115,7 @@ class ApplicationDraftV2IntegrationTest {
             TestJwtDecoderConfig.BEARER_TOKEN);
     assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
-    String url = "http://localhost:" + port + "/api/v2/application-drafts/" + id + "/submit";
+    String url = "http://localhost:" + port + "/api/v2/applications/" + id + "/submit";
     HttpEntity<Map<String, Object>> request =
         new HttpEntity<>(Map.of("draftVersion", 0), headers(TestJwtDecoderConfig.BEARER_TOKEN));
     assertThat(restTemplate.postForEntity(url, request, String.class).getStatusCode())
@@ -841,17 +841,17 @@ class ApplicationDraftV2IntegrationTest {
     String base = "http://localhost:" + port;
     ResponseEntity<String> update =
         restTemplate.exchange(
-            base + "/api/v2/application-drafts/" + id,
+            base + "/api/v2/applications/" + id,
             HttpMethod.PUT,
             new HttpEntity<>(
                 Map.of("applicationContent", Map.of("changed", true)),
                 headers(TestJwtDecoderConfig.BEARER_TOKEN)),
             String.class);
     assertThat(update.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-    for (String version : List.of("v0", "v2")) {
+    for (String path : List.of("/api/v0/application-drafts/", "/api/v2/applications/")) {
       ResponseEntity<String> submit =
           restTemplate.postForEntity(
-              base + "/api/" + version + "/application-drafts/" + id + "/submit",
+              base + path + id + "/submit",
               new HttpEntity<>(headers(TestJwtDecoderConfig.BEARER_TOKEN)),
               String.class);
       assertThat(submit.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
@@ -892,7 +892,7 @@ class ApplicationDraftV2IntegrationTest {
 
   private ResponseEntity<String> create(Map<String, Object> body, String token) {
     return restTemplate.postForEntity(
-        "http://localhost:" + port + "/api/v2/application-drafts",
+        "http://localhost:" + port + "/api/v2/applications",
         new HttpEntity<>(body, headers(token)),
         String.class);
   }
@@ -904,7 +904,7 @@ class ApplicationDraftV2IntegrationTest {
 
   private ResponseEntity<String> update(String id, Map<String, Object> body, String token) {
     return restTemplate.exchange(
-        "http://localhost:" + port + "/api/v2/application-drafts/" + id,
+        "http://localhost:" + port + "/api/v2/applications/" + id,
         HttpMethod.PUT,
         new HttpEntity<>(body, headers(token)),
         String.class);
@@ -912,7 +912,7 @@ class ApplicationDraftV2IntegrationTest {
 
   private ResponseEntity<String> submit(String id, long version, String token) {
     return restTemplate.postForEntity(
-        "http://localhost:" + port + "/api/v2/application-drafts/" + id + "/submit",
+        "http://localhost:" + port + "/api/v2/applications/" + id + "/submit",
         new HttpEntity<>(Map.of("draftVersion", version), headers(token)),
         String.class);
   }
