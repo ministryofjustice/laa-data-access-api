@@ -11,6 +11,7 @@ import uk.gov.justice.laa.dstew.access.command.application.draft.DraftDocumentRe
 import uk.gov.justice.laa.dstew.access.command.application.draft.FindApplicationDraftQuery;
 import uk.gov.justice.laa.dstew.access.command.application.draft.FindDraftDocumentQuery;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
+import uk.gov.justice.laa.dstew.access.document.ApplicationDocumentMapper;
 
 /** Answers draft questions by loading the Application aggregate. */
 @Component
@@ -36,17 +37,8 @@ public class ApplicationDraftQueryHandler {
             .findFirst()
             .map(
                 item ->
-                    new EvidenceDocument(
-                        item.documentId(),
-                        item.documentType(),
-                        state.getDraftDocumentFilenames().get(item.documentId()),
-                        null,
-                        item.contentType(),
-                        item.size(),
-                        item.uploadedAt(),
-                        item.sourceService(),
-                        item.checksum(),
-                        item.fileSuffix()))
+                    ApplicationDocumentMapper.toEvidenceDocument(
+                        item, state.getDraftDocumentFilenames().get(item.documentId())))
             .orElse(null);
     return new DraftDocumentResult(true, document);
   }
