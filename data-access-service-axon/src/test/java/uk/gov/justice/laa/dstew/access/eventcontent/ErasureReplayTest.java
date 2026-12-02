@@ -28,6 +28,7 @@ import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMerit
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionCommand;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeDecisionProceeding;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.CreateNoteCommand;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
@@ -177,6 +178,73 @@ class ErasureReplayTest {
         full,
         erased,
         state -> ApplicationDecider.decideStartDraft(state, draftStarted("fingerprint")));
+  }
+
+  @Test
+  void submittedDraftReplayPreservesFilenamesWithoutRecoveringErasedUploadContent() {
+    var upload =
+        new ApplicationDocumentUploadedEvent(
+            applicationId,
+            documentId,
+            "GATEWAY_EVIDENCE",
+            AT,
+            12L,
+            "application/pdf",
+            "checksum",
+            "CIVIL_APPLY",
+            null,
+            ".PDF",
+            "private evidence.PDF");
+    var replacement =
+        new ApplicationDraftReplacedEvent(
+            applicationId,
+            AT,
+            1L,
+            "1A234B",
+            "APPLICATION_SUBMITTED",
+            "LAA-123",
+            Map.of("applicant", "updated private name"),
+            List.of(),
+            Map.of("errors", "temporary"));
+    List<Object> history = List.of(draftStarted("fingerprint"), upload, replacement, created());
+
+    ApplicationState full = fold(new ApplicationState(), ApplicationEvolve.class, history);
+    ApplicationState erasedUpload =
+        fold(
+            new ApplicationState(),
+            ApplicationEvolve.class,
+            List.of(
+                history.getFirst(),
+                separator.erase(EventTypeNames.of(upload.getClass()), upload),
+                replacement,
+                created()));
+    ApplicationState erased = fold(new ApplicationState(), ApplicationEvolve.class, erase(history));
+
+    assertThat(full.content().orElseThrow().documentFilenames())
+        .containsExactly(Map.entry(documentId, "private evidence.PDF"));
+    assertThat(full.getUploadedDocuments())
+        .singleElement()
+        .satisfies(document -> assertThat(document.fileSuffix()).isEqualTo(".PDF"));
+    assertThat(full.draftApplicationContent()).isEmpty();
+    assertThat(full.getDraftMetadata()).isNull();
+    assertThat(full.getDraftDocumentFilenames()).isEmpty();
+    assertThat(erasedUpload.content().orElseThrow().documentFilenames()).isEmpty();
+    assertThat(erasedUpload.getDraftDocumentFilenames()).isEmpty();
+    assertThat(erasedUpload.getUploadedDocuments())
+        .isEqualTo(full.getUploadedDocuments().stream().map(this::withoutContent).toList());
+    assertThat(erased)
+        .usingRecursiveComparison()
+        .ignoringFields("uploadedDocuments", "content")
+        .isEqualTo(full);
+    assertThat(erased.content()).isEmpty();
+    assertThat(erased.isSubmissionRecorded()).isTrue();
+    assertThat(erased.getDraftVersion()).isEqualTo(1L);
+    assertSameDecision(
+        full,
+        erased,
+        state ->
+            ApplicationDecider.decideReady(
+                state, new MarkApplicationReadyCommand(applicationId, 0L, AT)));
   }
 
   @Test

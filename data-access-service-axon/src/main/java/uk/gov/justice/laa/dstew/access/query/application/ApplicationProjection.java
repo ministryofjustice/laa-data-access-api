@@ -557,7 +557,10 @@ public class ApplicationProjection {
     if (data != null) {
       return Optional.ofNullable(data.documentFilenames().get(documentId));
     }
-    // Drafts have no immutable content until submission.
+    if (application.getSubmittedAt() != null) {
+      return Optional.empty();
+    }
+    // Only open drafts may fall back to their projected filenames.
     Map<UUID, String> filenames = application.getDraftDocumentFilenames();
     return Optional.ofNullable(filenames == null ? null : filenames.get(documentId));
   }
