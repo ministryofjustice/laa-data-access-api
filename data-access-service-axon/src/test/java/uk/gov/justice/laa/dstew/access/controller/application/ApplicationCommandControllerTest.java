@@ -23,6 +23,8 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationCommand;
 import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationUseCase;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ReplaceApplicationCertificateCommand;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ReplaceApplicationCertificateUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionCommand;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.ExpectedLinkedGroup;
@@ -51,6 +53,7 @@ import uk.gov.justice.laa.dstew.access.version.VersionToken;
 class ApplicationCommandControllerTest {
 
   private CreateApplicationUseCase createApplicationUseCase;
+  private ReplaceApplicationCertificateUseCase replaceCertificateUseCase;
   private MakeApplicationDecisionUseCase makeDecisionUseCase;
   private CreateNoteUseCase createNoteUseCase;
   private UpdateApplicationUseCase updateApplicationUseCase;
@@ -73,6 +76,7 @@ class ApplicationCommandControllerTest {
     RequestContextHolder.setRequestAttributes(
         new ServletRequestAttributes(new MockHttpServletRequest()));
     createApplicationUseCase = mock(CreateApplicationUseCase.class);
+    replaceCertificateUseCase = mock(ReplaceApplicationCertificateUseCase.class);
     makeDecisionUseCase = mock(MakeApplicationDecisionUseCase.class);
     createNoteUseCase = mock(CreateNoteUseCase.class);
     updateApplicationUseCase = mock(UpdateApplicationUseCase.class);
@@ -86,6 +90,7 @@ class ApplicationCommandControllerTest {
     controller =
         new ApplicationCommandController(
             createApplicationUseCase,
+            replaceCertificateUseCase,
             makeDecisionUseCase,
             createNoteUseCase,
             updateApplicationUseCase,
@@ -101,6 +106,18 @@ class ApplicationCommandControllerTest {
             unlinkApplicationCommandMapper,
             authenticatedCallerFactory,
             authenticatedUserId);
+  }
+
+  @Test
+  void givenCertificateRequest_whenReplacing_thenDelegatesAndReturnsNoContent() {
+    UUID id = UUID.randomUUID();
+    Map<String, Object> certificate = Map.of("reference", "certificate-1");
+
+    ResponseEntity<Void> response = controller.replaceCertificate(null, id, certificate);
+
+    verify(replaceCertificateUseCase)
+        .execute(new ReplaceApplicationCertificateCommand(id, certificate));
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
   }
 
   @AfterEach

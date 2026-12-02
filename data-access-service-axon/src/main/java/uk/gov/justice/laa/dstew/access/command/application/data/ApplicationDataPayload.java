@@ -3,11 +3,14 @@ package uk.gov.justice.laa.dstew.access.command.application.data;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import uk.gov.justice.laa.dstew.access.ExcludeFromGeneratedCodeCoverage;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationClient;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationProvider;
@@ -300,6 +303,32 @@ public record ApplicationDataPayload(
         decisionEventDescription,
         assignmentEventDescription,
         List.copyOf(updated),
+        documentFilenames);
+  }
+
+  /** Returns a complete new data version with the supplied certificate object. */
+  public ApplicationDataPayload withCertificate(@Nullable Map<String, Object> newCertificate) {
+    return new ApplicationDataPayload(
+        laaReference,
+        client,
+        provider,
+        opponents,
+        submittedAt,
+        usedDelegatedFunctions,
+        categoryOfLaw,
+        matterType,
+        categoryOfLawCode,
+        matterTypeCode,
+        proceedings,
+        overallDecision,
+        autoGranted,
+        meritsDecisions,
+        newCertificate == null
+            ? null
+            : Collections.unmodifiableMap(new LinkedHashMap<>(newCertificate)),
+        decisionEventDescription,
+        assignmentEventDescription,
+        notes,
         documentFilenames);
   }
 

@@ -1,0 +1,209 @@
+package uk.gov.justice.laa.dstew.access;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.validCreateApplicationRequest;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import tools.jackson.databind.ObjectMapper;
+import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
+import uk.gov.justice.laa.dstew.access.model.AutoGrantedOutcomeRequest;
+import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import util.ProjectionAwaiter;
+
+/** Full HTTP/Postgres/Axon integration tests for temporary certificate replacement. */
+class ApplicationCertificateReplacementIntegrationTest extends BaseIntegrationTest {
+
+  @Autowired private ObjectMapper objectMapper;
+
+  @Autowired private QueryGateway queryGateway;
+
+  private ProjectionAwaiter projectionAwaiter;
+
+  @BeforeEach
+  void initialiseProjectionAwaiter() {
+    projectionAwaiter = new ProjectionAwaiter(queryGateway);
+  }
+
+  @Test
+  void givenApplicationWithoutCertificate_whenReplacedRepeatedly_thenLatestObjectIsReturned()
+      throws Exception {
+    UUID applicationId = createApplication();
+    Map<String, Object> initialApplication = applicationResponse(applicationId);
+    String previous = "{\"previous\":\"certificate\"}";
+    String replacement =
+        "{\"nested\":{\"enabled\":true,\"count\":3,\"empty\":null},\"items\":[1,false,\"text\"]}";
+
+    assertThat(putCertificate(applicationId, previous)).isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(putCertificate(applicationId, replacement)).isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(putCertificate(applicationId, replacement)).isEqualTo(HttpStatus.NO_CONTENT);
+
+    await()
+        .atMost(10, TimeUnit.SECONDS)
+        .untilAsserted(
+            () ->
+                assertThat(getCertificate(applicationId).getBody())
+                    .isEqualTo(objectMapper.readValue(replacement, Map.class)));
+
+    var response = getCertificate(applicationId);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getBody()).isEqualTo(objectMapper.readValue(replacement, Map.class));
+    assertThat(certificateUpdateCount(applicationId)).isEqualTo(3);
+    Map<String, Object> storedEvent = storedCertificateUpdate(applicationId);
+    assertThat(storedEvent.get("payload").toString()).doesNotContain("certificate");
+    assertThat(storedEvent.get("content").toString())
+        .contains("\"nested\"", "\"items\"", "\"empty\": null");
+    assertThat(storedEvent.get("metadata").toString())
+        .contains(TestJwtDecoderConfig.CASEWORKER_ID.toString());
+    await()
+        .atMost(10, TimeUnit.SECONDS)
+        .untilAsserted(
+            () -> assertThat(applicationResponse(applicationId)).isEqualTo(initialApplication));
+  }
+
+  @Test
+  void givenUnknownApplication_whenCertificateReplaced_thenReturnsNotFound() {
+    assertThat(putCertificate(UUID.randomUUID(), "{\"certificate\":\"value\"}"))
+        .isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  void givenDecidedApplication_whenCertificateReplaced_thenDecisionStateIsUnchanged()
+      throws Exception {
+    UUID applicationId = createApplication();
+    var decisionResponse =
+        restTemplate.exchange(
+            url("/api/v0/applications/" + applicationId + "/auto-grant-outcome"),
+            HttpMethod.PATCH,
+            new HttpEntity<>(
+                new AutoGrantedOutcomeRequest(
+                    AutoGrantOutcome.AUTOGRANTED, Map.of("certificateNumber", "ORIGINAL")),
+                headers()),
+            Void.class);
+    assertThat(decisionResponse.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    projectionAwaiter.awaitApplicationVersion(applicationId, 1L);
+    Map<String, Object> initialApplication = applicationResponse(applicationId);
+
+    String replacement = "{\"certificateNumber\":\"REPLACEMENT\",\"renewed\":true}";
+    assertThat(putCertificate(applicationId, replacement)).isEqualTo(HttpStatus.NO_CONTENT);
+
+    await()
+        .atMost(10, TimeUnit.SECONDS)
+        .untilAsserted(
+            () ->
+                assertThat(getCertificate(applicationId).getBody())
+                    .isEqualTo(objectMapper.readValue(replacement, Map.class)));
+    assertThat(applicationResponse(applicationId)).isEqualTo(initialApplication);
+  }
+
+  @Test
+  void givenUnauthenticatedCaller_whenCertificateReplaced_thenReturnsUnauthorized() {
+    HttpHeaders headers = new HttpHeaders();
+    headers.set("X-Service-Name", "CIVIL_APPLY");
+    headers.setContentType(MediaType.APPLICATION_JSON);
+
+    var response =
+        restTemplate.exchange(
+            certificateUrl(UUID.randomUUID()),
+            HttpMethod.PUT,
+            new HttpEntity<>("{\"certificate\":\"value\"}", headers),
+            String.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+  }
+
+  @Test
+  void givenMissingBody_whenCertificateReplaced_thenReturnsBadRequest() {
+    var response =
+        restTemplate.exchange(
+            certificateUrl(UUID.randomUUID()),
+            HttpMethod.PUT,
+            new HttpEntity<>(null, headers()),
+            String.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"[]", "\"certificate\"", "3", "true", "null"})
+  void givenNonObjectBody_whenCertificateReplaced_thenReturnsBadRequest(String body) {
+    assertThat(putCertificate(UUID.randomUUID(), body)).isEqualTo(HttpStatus.BAD_REQUEST);
+  }
+
+  private UUID createApplication() {
+    UUID applicationId = UUID.randomUUID();
+    var response =
+        restTemplate.postForEntity(
+            url("/api/v0/applications"),
+            new HttpEntity<>(
+                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
+            Void.class);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    projectionAwaiter.awaitApplication(applicationId);
+    return applicationId;
+  }
+
+  private HttpStatus putCertificate(UUID applicationId, String json) {
+    var response =
+        restTemplate.exchange(
+            certificateUrl(applicationId),
+            HttpMethod.PUT,
+            new HttpEntity<>(json, headers()),
+            String.class);
+    return HttpStatus.valueOf(response.getStatusCode().value());
+  }
+
+  private long certificateUpdateCount(UUID applicationId) {
+    return jdbcTemplate.queryForObject(
+        "SELECT count(*) FROM axon.domain_event_entry"
+            + " WHERE aggregate_identifier = ?"
+            + " AND payload_type = 'access.ApplicationCertificateUpdated'",
+        Long.class,
+        applicationId.toString());
+  }
+
+  private Map<String, Object> storedCertificateUpdate(UUID applicationId) {
+    return jdbcTemplate.queryForMap(
+        "SELECT convert_from(e.payload, 'UTF8') AS payload,"
+            + " convert_from(e.meta_data, 'UTF8') AS metadata,"
+            + " c.content::text AS content"
+            + " FROM axon.domain_event_entry e"
+            + " JOIN axon.event_content c ON c.event_id = e.event_identifier"
+            + " WHERE e.aggregate_identifier = ?"
+            + " AND e.payload_type = 'access.ApplicationCertificateUpdated'"
+            + " ORDER BY e.sequence_number DESC LIMIT 1",
+        applicationId.toString());
+  }
+
+  private Map<String, Object> applicationResponse(UUID applicationId) {
+    return restTemplate
+        .exchange(
+            url("/api/v0/applications/" + applicationId),
+            HttpMethod.GET,
+            new HttpEntity<>(headers()),
+            Map.class)
+        .getBody();
+  }
+
+  private org.springframework.http.ResponseEntity<Map> getCertificate(UUID applicationId) {
+    return restTemplate.exchange(
+        certificateUrl(applicationId), HttpMethod.GET, new HttpEntity<>(headers()), Map.class);
+  }
+
+  private String certificateUrl(UUID applicationId) {
+    return url("/api/v0/applications/" + applicationId + "/certificate");
+  }
+}
