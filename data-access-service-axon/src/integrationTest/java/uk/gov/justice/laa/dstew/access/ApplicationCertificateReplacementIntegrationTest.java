@@ -4,10 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.validCreateApplicationRequest;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,9 +36,41 @@ class ApplicationCertificateReplacementIntegrationTest extends BaseIntegrationTe
 
   private ProjectionAwaiter projectionAwaiter;
 
+  private final List<UUID> createdApplicationIds = new ArrayList<>();
+
   @BeforeEach
   void initialiseProjectionAwaiter() {
     projectionAwaiter = new ProjectionAwaiter(queryGateway);
+  }
+
+  @AfterEach
+  void cleanUpPersistedTestData() {
+    for (UUID applicationId : createdApplicationIds) {
+      // Retain event facts, but erase their erasable content and remove test-owned projections.
+      jdbcTemplate.update(
+          """
+          UPDATE axon.event_content content
+          SET content = '{}'::jsonb, erased_at = now()
+          FROM axon.domain_event_entry event
+          WHERE content.event_id = event.event_identifier
+            AND event.aggregate_identifier = ?
+            AND content.erased_at IS NULL
+          """,
+          applicationId.toString());
+      jdbcTemplate.update("DELETE FROM axon.lifecycle_stream WHERE genesis_id = ?", applicationId);
+      jdbcTemplate.update("DELETE FROM axon.work_list_item WHERE item_id = ?", applicationId);
+      jdbcTemplate.update("DELETE FROM axon.work_item_route WHERE work_item_id = ?", applicationId);
+      jdbcTemplate.update(
+          "DELETE FROM axon.application_group_route WHERE application_id = ?", applicationId);
+      jdbcTemplate.update(
+          "DELETE FROM axon.application_list_index WHERE application_id = ?", applicationId);
+      jdbcTemplate.queryForObject(
+          "SELECT axon.delete_application_data_for_retention(?)", Long.class, applicationId);
+      jdbcTemplate.update(
+          "DELETE FROM axon.application_current_state WHERE application_id = ?", applicationId);
+      assertThat(applicationProjectionRowCount(applicationId)).isZero();
+    }
+    createdApplicationIds.clear();
   }
 
   @Test
@@ -152,6 +187,7 @@ class ApplicationCertificateReplacementIntegrationTest extends BaseIntegrationTe
                 validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
             Void.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    createdApplicationIds.add(applicationId);
     projectionAwaiter.awaitApplication(applicationId);
     return applicationId;
   }
@@ -172,6 +208,36 @@ class ApplicationCertificateReplacementIntegrationTest extends BaseIntegrationTe
             + " WHERE aggregate_identifier = ?"
             + " AND payload_type = 'access.ApplicationCertificateUpdated'",
         Long.class,
+        applicationId.toString());
+  }
+
+  private long applicationProjectionRowCount(UUID applicationId) {
+    return jdbcTemplate.queryForObject(
+        """
+        SELECT
+          (SELECT count(*) FROM axon.application_current_state WHERE application_id = ?)
+          + (SELECT count(*) FROM axon.application_list_index WHERE application_id = ?)
+          + (SELECT count(*) FROM axon.application_group_route WHERE application_id = ?)
+          + (SELECT count(*) FROM axon.application_data WHERE application_id = ?)
+          + (SELECT count(*) FROM axon.lifecycle_stream WHERE genesis_id = ?)
+          + (SELECT count(*) FROM axon.work_list_item WHERE item_id = ?)
+          + (SELECT count(*) FROM axon.work_item_route WHERE work_item_id = ?)
+          + (
+            SELECT count(*)
+            FROM axon.event_content content
+            JOIN axon.domain_event_entry event ON event.event_identifier = content.event_id
+            WHERE event.aggregate_identifier = ?
+              AND content.erased_at IS NULL
+          )
+        """,
+        Long.class,
+        applicationId,
+        applicationId,
+        applicationId,
+        applicationId,
+        applicationId,
+        applicationId,
+        applicationId,
         applicationId.toString());
   }
 
