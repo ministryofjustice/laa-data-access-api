@@ -1005,15 +1005,9 @@ class ApplicationDraftIntegrationTest {
               + " WHERE c.event_id = e.event_identifier AND e.aggregate_identifier = ?"
               + " AND e.payload_type = 'access.ApplicationDocumentUploaded'",
           applicationId.toString());
-      // The projection has already recorded the draft filename; replaying it after erasure would
-      // leave none, so clear it once the upload is projected.
       await()
           .atMost(Duration.ofSeconds(10))
           .until(() -> projectedDocumentCount(applicationId) == 1);
-      jdbcTemplate.update(
-          "UPDATE axon.application_current_state SET draft_document_filenames = NULL"
-              + " WHERE application_id = ?",
-          applicationId);
     }
     if (submitted) {
       ResponseEntity<String> submitResponse =
