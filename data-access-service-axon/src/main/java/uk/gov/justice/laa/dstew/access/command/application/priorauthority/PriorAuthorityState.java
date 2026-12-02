@@ -14,6 +14,7 @@ import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDataPayload;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityContent;
+import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityStatus;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 
 /** State object reconstructed by folding a PriorAuthority aggregate's event stream. */
@@ -44,6 +45,22 @@ public class PriorAuthorityState {
 
   @Getter(AccessLevel.NONE)
   @Nullable PriorAuthorityDataPayload submission;
+
+  /** Returns the processing status derived from the submitted and decided flags. */
+  public PriorAuthorityStatus status() {
+    if (decided) {
+      return PriorAuthorityStatus.DECIDED;
+    }
+    return submitted ? PriorAuthorityStatus.SUBMITTED : PriorAuthorityStatus.DRAFT;
+  }
+
+  /**
+   * Returns the content a read sees: the open draft before submission, otherwise the submitted
+   * content at the current data version. Empty if absent or erased.
+   */
+  public Optional<PriorAuthorityDataPayload> currentPayload() {
+    return submitted ? submittedPayload() : draft();
+  }
 
   /**
    * Returns the open draft folded from the event stream: empty if the draft does not exist, has
@@ -77,8 +94,14 @@ public class PriorAuthorityState {
     return Optional.ofNullable(submission);
   }
 
-  /** Command pre-check: return no draft body, and only the filename requested for SDS cleanup. */
+  /**
+   * Command pre-check: return no draft body, and only the filename requested for SDS cleanup. A
+   * submitted Prior Authority answers {@link PriorAuthorityDraftSummary#SUBMITTED}.
+   */
   public PriorAuthorityDraftSummary draftSummary(UUID documentId) {
+    if (priorAuthorityId != null && submitted) {
+      return PriorAuthorityDraftSummary.SUBMITTED;
+    }
     if (!hasOpenDraft()) {
       return PriorAuthorityDraftSummary.NONE;
     }
