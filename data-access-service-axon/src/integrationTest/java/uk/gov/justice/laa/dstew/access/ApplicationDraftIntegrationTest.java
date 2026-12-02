@@ -48,6 +48,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.testcontainers.junit.jupiter.Container;
@@ -76,6 +77,7 @@ import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.UploadApplicationDocumentResponse;
 import uk.gov.justice.laa.dstew.access.model.WorkListAssignRequest;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationProjection;
+import uk.gov.justice.laa.dstew.access.service.sds.SdsDeleteResult;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
@@ -772,7 +774,11 @@ class ApplicationDraftIntegrationTest {
         assertThat(projectionAwaiter.awaitApplication(applicationId).getUploadedDocuments())
             .isNullOrEmpty();
       }
-      verify(sdsService, never()).deleteEvidenceFile(any(), any(), any());
+      if (uploadCommitsFirst) {
+        verify(sdsService, never()).deleteEvidenceFile(any(), any(), any());
+      } else {
+        verify(sdsService).deleteEvidenceFile(applicationId, documentId.get(), "overlap.PDF");
+      }
     } finally {
       releaseWrite.countDown();
       executor.shutdownNow();
@@ -821,7 +827,7 @@ class ApplicationDraftIntegrationTest {
       assertThat(projectionAwaiter.awaitApplication(applicationId).getUploadedDocuments())
           .isNullOrEmpty();
       assertThat(documentId.get()).isNotNull();
-      verify(sdsService, never()).deleteEvidenceFile(any(), any(), any());
+      verify(sdsService).deleteEvidenceFile(applicationId, documentId.get(), "late.PDF");
     } finally {
       releaseUpload.countDown();
       executor.shutdownNow();
@@ -886,11 +892,25 @@ class ApplicationDraftIntegrationTest {
     }
   }
 
-  @Test
-  void givenUploadConcurrencyRetriesExhausted_whenPosted_thenReturnsConflictAndRollsBack() {
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(strings = {"retry.pdf", "retry"})
+  void givenUploadConcurrencyRetriesExhausted_whenPosted_thenReturnsConflictAndRollsBack(
+      String filename) {
     UUID applicationId = saveValidDraft();
+    AtomicReference<UUID> documentId = new AtomicReference<>();
     when(sdsService.saveEvidenceFile(any(), any(), any()))
-        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+        .thenAnswer(
+            invocation -> {
+              assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+              documentId.set(invocation.getArgument(1));
+              return new SdsUploadResult(null, null, "checksum");
+            });
+    when(sdsService.deleteEvidenceFile(eq(applicationId), any(), eq(filename)))
+        .thenAnswer(
+            invocation -> {
+              assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+              return new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 204)));
+            });
     AtomicInteger registrationAttempts = new AtomicInteger();
     doAnswer(
             invocation -> {
@@ -924,9 +944,7 @@ class ApplicationDraftIntegrationTest {
     try {
       ResponseEntity<String> response =
           restTemplate.postForEntity(
-              applicationUrl(applicationId) + "/documents",
-              uploadRequest("retry.pdf"),
-              String.class);
+              applicationUrl(applicationId) + "/documents", uploadRequest(filename), String.class);
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
       assertThat(registrationAttempts.get()).isEqualTo(2);
@@ -938,7 +956,15 @@ class ApplicationDraftIntegrationTest {
                   applicationId))
           .isZero();
       verify(sdsService).saveEvidenceFile(eq(applicationId), any(), any());
-      verify(sdsService, never()).deleteEvidenceFile(any(), any(), any());
+      verify(sdsService).deleteEvidenceFile(applicationId, documentId.get(), filename);
+      ResponseEntity<byte[]> document =
+          restTemplate.exchange(
+              documentUrl(applicationId, documentId.get()),
+              HttpMethod.GET,
+              new HttpEntity<>(headers()),
+              byte[].class);
+      assertThat(document.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+      verify(sdsService, never()).getEvidenceFile(any(), any(), any());
     } finally {
       jdbcTemplate.execute(
           "DROP TRIGGER IF EXISTS reject_test_application_document ON axon.domain_event_entry");

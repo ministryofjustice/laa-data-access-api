@@ -78,6 +78,7 @@ sequenceDiagram
     participant Projection
     Client->>HTTP: POST document with file
     HTTP->>UseCase: Owner ID, file, source service
+    Note over UseCase: Application requires a delegated provider or caseworker scope
     UseCase->>Draft: Require draft
     Note over UseCase: PA also validates PDF content and parent Application grant
     UseCase->>UseCase: Generate document ID and timestamp
@@ -100,8 +101,10 @@ optional `fileSuffix` is now also persisted in both upload events. There is no s
 step or database migration. See [Event evolution](event-evolution.md#document-upload-suffix) for
 the compatibility defaults and replay limitations.
 
-SDS upload occurs before command dispatch. If SDS accepts an upload but command validation or
-persistence subsequently fails, the object can remain in SDS without a committed document record.
+SDS upload occurs before command dispatch. If an Application command fails after SDS accepts the
+file, the use case attempts to delete that exact object, then returns the original command failure.
+It logs a cleanup failure with the Application and document IDs. Cleanup does not retry, so an
+object can remain in SDS. Prior Authority upload compensation is separate and unchanged.
 
 ## Dedicated document GET
 
@@ -238,6 +241,8 @@ not guarantees of this implementation.
   submitted downloads, ownership rejection, and logical deletion despite SDS cleanup failure.
 - Forced PostgreSQL event-insert failures prove upload, type-update, and deletion draft writes
   roll back with their events; failed deletion does not call SDS cleanup.
+- Forced Application upload event-insert failures return an error, leave the document unavailable,
+  and trigger exact-object cleanup outside the database transaction.
 - Gated stale-read tests prove a concurrent draft save and document mutation retry safely, with
   both accepted changes and two owner-stream events retained. Separate races cover parallel
   uploads, duplicate deletion, type update versus deletion, and late upload after submission.
