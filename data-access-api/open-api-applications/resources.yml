@@ -535,8 +535,8 @@ paths:
       operationId: replaceCertificate
       summary: Replace the certificate information for an application
       description: |
-        This temporary endpoint exists only to support end-to-end testing. It will be replaced
-        under [ADR021: Typed, versioned certificates owned by ADS](https://github.com/ministryofjustice/laa-data-access-api/blob/main/docs/adr/ADR021-typed-versioned-certificates-owned-by-ads.md).
+        This temporary endpoint exists only to support end-to-end testing. It will be replaced by
+        a permanent certificate API.
       deprecated: true
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
