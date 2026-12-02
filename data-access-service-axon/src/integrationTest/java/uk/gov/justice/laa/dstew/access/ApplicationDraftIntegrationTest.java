@@ -835,9 +835,13 @@ class ApplicationDraftIntegrationTest {
     }
   }
 
-  @Test
-  void givenUploadProjectionPaused_whenDownloaded_thenNotFoundUntilMetadataIsProjected()
-      throws Exception {
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({
+    "projected.PDF,.PDF,application/pdf",
+    "README,'',application/octet-stream"
+  })
+  void givenUploadProjectionPaused_whenDownloaded_thenCommittedMetadataIsImmediatelyReadable(
+      String filename, String suffix, String contentType) throws Exception {
     UUID applicationId = saveValidDraft();
     when(sdsService.saveEvidenceFile(any(), any(), any()))
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
@@ -855,10 +859,23 @@ class ApplicationDraftIntegrationTest {
         .when(applicationProjection)
         .on(any(ApplicationDocumentUploadedEvent.class));
     try {
-      UUID documentId = uploadDocument(applicationId, "projected.PDF");
+      UUID documentId = uploadDocument(applicationId, filename);
+      Map<String, Object> stored =
+          jdbcTemplate.queryForMap(
+              "SELECT convert_from(e.payload, 'UTF8') AS payload, c.content::text AS content"
+                  + " FROM axon.domain_event_entry e JOIN axon.event_content c"
+                  + " ON c.event_id = e.event_identifier"
+                  + " WHERE e.aggregate_identifier = ?"
+                  + " AND e.payload_type = 'access.ApplicationDocumentUploaded'",
+              applicationId.toString());
+      assertThat(stored.get("payload").toString())
+          .contains(documentId.toString())
+          .doesNotContain(filename, "fileSuffix", "contentType", "sourceService");
+      assertThat(stored.get("content").toString())
+          .contains(filename, "fileSuffix", "contentType", "sourceService");
       assertThat(projectionStarted.await(10, TimeUnit.SECONDS)).isTrue();
       byte[] content = "%PDF-1.4\ncontent".getBytes();
-      when(sdsService.getEvidenceFile(applicationId, documentId, documentId + ".PDF"))
+      when(sdsService.getEvidenceFile(applicationId, documentId, documentId + suffix))
           .thenReturn(new ByteArrayResource(content));
 
       ResponseEntity<byte[]> pending =
@@ -867,26 +884,19 @@ class ApplicationDraftIntegrationTest {
               HttpMethod.GET,
               new HttpEntity<>(headers()),
               byte[].class);
-      assertThat(pending.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-      verify(sdsService, never()).getEvidenceFile(any(), any(), any());
-
-      releaseProjection.countDown();
-      await()
-          .atMost(Duration.ofSeconds(10))
-          .untilAsserted(
-              () -> {
-                ResponseEntity<byte[]> projected =
-                    restTemplate.exchange(
-                        documentUrl(applicationId, documentId),
-                        HttpMethod.GET,
-                        new HttpEntity<>(headers()),
-                        byte[].class);
-                assertThat(projected.getStatusCode()).isEqualTo(HttpStatus.OK);
-                assertThat(projected.getHeaders().getContentDisposition().getFilename())
-                    .isEqualTo("projected.PDF");
-                assertThat(projected.getBody()).containsExactly(content);
-              });
-      verify(sdsService).getEvidenceFile(applicationId, documentId, documentId + ".PDF");
+      assertThat(pending.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(pending.getHeaders().getContentDisposition().getFilename()).isEqualTo(filename);
+      assertThat(pending.getHeaders().getFirst("X-Document-File-Suffix")).isEqualTo(suffix);
+      assertThat(pending.getHeaders().getFirst("X-Document-Source-Service"))
+          .isEqualTo("CIVIL_APPLY");
+      assertThat(pending.getHeaders().getFirst("X-Document-Checksum")).isEqualTo("checksum");
+      assertThat(pending.getHeaders().getFirst("X-Document-Uploaded-At")).isNotBlank();
+      assertThat(pending.getHeaders().getFirst("X-Document-Type")).isEqualTo("GATEWAY_EVIDENCE");
+      assertThat(pending.getHeaders().getContentLength()).isEqualTo(content.length);
+      assertThat(pending.getHeaders().getContentType())
+          .isEqualTo(MediaType.parseMediaType(contentType));
+      assertThat(pending.getBody()).containsExactly(content);
+      verify(sdsService).getEvidenceFile(applicationId, documentId, documentId + suffix);
     } finally {
       releaseProjection.countDown();
     }
@@ -1037,6 +1047,19 @@ class ApplicationDraftIntegrationTest {
     assertThat(response.getHeaders().getFirst("X-Document-Type")).isEqualTo("GATEWAY_EVIDENCE");
     assertThat(response.getBody()).containsExactly(content);
     verify(sdsService).getEvidenceFile(applicationId, documentId, documentId + ".pdf");
+    if (submitted && !missingFilename && !decided) {
+      HttpHeaders provider = headers();
+      provider.setBearerAuth(TestJwtDecoderConfig.PROVIDER_WITHOUT_ROLE_BEARER_TOKEN);
+      assertThat(
+              restTemplate
+                  .exchange(
+                      documentUrl(applicationId, documentId),
+                      HttpMethod.GET,
+                      new HttpEntity<>(provider),
+                      byte[].class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.OK);
+    }
   }
 
   @Test
