@@ -1,11 +1,20 @@
 package uk.gov.justice.laa.dstew.access.config;
 
 import org.axonframework.extension.spring.config.EventProcessorDefinition;
+import org.axonframework.messaging.core.annotation.Namespace;
+import org.axonframework.messaging.eventhandling.conversion.EventConverter;
 import org.axonframework.messaging.eventhandling.processing.errorhandling.PropagatingErrorHandler;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import uk.gov.justice.laa.dstew.access.ExcludeFromGeneratedCodeCoverage;
+import uk.gov.justice.laa.dstew.access.eventcontent.EventContentSeparator;
+import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
+import uk.gov.justice.laa.dstew.access.eventcontent.ReadsEventContent;
+import uk.gov.justice.laa.dstew.access.eventcontent.axon.ContentReadingEventSource;
 import uk.gov.justice.laa.dstew.access.observability.ReportingErrorHandler;
+import uk.gov.justice.laa.dstew.access.query.application.ApplicationProjection;
+import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityProjection;
 import uk.gov.justice.laa.dstew.access.query.lifecycle.LifecycleStreamProjection;
 
 /** Defines isolated processors for projections and synchronous command-side route updates. */
@@ -25,8 +34,11 @@ public class AxonEventProcessingConfig {
   }
 
   @Bean
-  EventProcessorDefinition applicationProjectionProcessor() {
-    return pooledStreamingProcessor("application-projection");
+  EventProcessorDefinition applicationProjectionProcessor(
+      ObjectProvider<EventContentSeparator> separator,
+      ObjectProvider<EventContentStore> store,
+      ObjectProvider<EventConverter> converter) {
+    return projectionProcessor(ApplicationProjection.class, separator, store, converter);
   }
 
   /** Writes lifecycle stream pointers; it needs no content, only IDs and timestamps. */
@@ -46,8 +58,11 @@ public class AxonEventProcessingConfig {
   }
 
   @Bean
-  EventProcessorDefinition priorAuthorityProjectionProcessor() {
-    return pooledStreamingProcessor("prior-authority-projection");
+  EventProcessorDefinition priorAuthorityProjectionProcessor(
+      ObjectProvider<EventContentSeparator> separator,
+      ObjectProvider<EventContentStore> store,
+      ObjectProvider<EventConverter> converter) {
+    return projectionProcessor(PriorAuthorityProjection.class, separator, store, converter);
   }
 
   /** Keeps the disposable work-list projection replayable and isolated from command routing. */
@@ -80,6 +95,39 @@ public class AxonEventProcessingConfig {
     return EventProcessorDefinition.subscribingMatching("application-submitted-publisher")
         .customized(
             configuration -> configuration.errorHandler(PropagatingErrorHandler.instance()));
+  }
+
+  /**
+   * A streaming processor for a projection, named by the projection's {@link Namespace}. It
+   * receives event content only if the projection is annotated {@link ReadsEventContent}.
+   *
+   * @throws IllegalStateException if the projection has no {@link Namespace}
+   */
+  EventProcessorDefinition projectionProcessor(
+      Class<?> projection,
+      ObjectProvider<EventContentSeparator> separator,
+      ObjectProvider<EventContentStore> store,
+      ObjectProvider<EventConverter> converter) {
+    var namespace = projection.getAnnotation(Namespace.class);
+    if (namespace == null || namespace.value().isBlank()) {
+      throw new IllegalStateException(
+          projection.getName() + " has no @Namespace naming its processor");
+    }
+    if (!projection.isAnnotationPresent(ReadsEventContent.class)) {
+      return pooledStreamingProcessor(namespace.value());
+    }
+    return EventProcessorDefinition.pooledStreamingMatching(namespace.value())
+        .customized(
+            configuration ->
+                configuration
+                    .eventSource(
+                        ContentReadingEventSource.forHandler(
+                            projection,
+                            configuration.eventSource(),
+                            separator::getObject,
+                            store::getObject,
+                            converter::getObject))
+                    .errorHandler(reportingErrorHandler));
   }
 
   /**

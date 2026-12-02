@@ -28,6 +28,7 @@ import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMerit
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionCommand;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeDecisionProceeding;
+import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 
 @ExtendWith(MockitoExtension.class)
 class MakeApplicationDecisionCommandHandlerTest {
@@ -56,19 +57,19 @@ class MakeApplicationDecisionCommandHandlerTest {
             "GRANTED",
             List.of(new MakeDecisionProceeding(proceedingId, "GRANTED", "reason", "just")),
             certificate,
-            "{}",
+            PayloadFingerprint.compute("{}"),
             "decision made",
             OCCURRED_AT);
 
     when(application.getApplicationId()).thenReturn(applicationId);
     when(application.getState()).thenReturn(state);
-    when(applicationDataStore.get(applicationId, 7L)).thenReturn(current);
+    withContent(state, current);
 
     new MakeApplicationDecisionCommandHandler()
         .handle(command, application, applicationDataStore, eventAppender);
 
     verify(applicationDataStore)
-        .append(eq(applicationId), eq(8L), payloadCaptor.capture(), eq("{}"), eq(OCCURRED_AT));
+        .append(eq(applicationId), eq(8L), payloadCaptor.capture(), eq(OCCURRED_AT));
     assertThat(payloadCaptor.getValue().overallDecision()).isEqualTo("GRANTED");
     assertThat(payloadCaptor.getValue().autoGranted()).isEqualTo(AutoGrantedState.MANUAL);
     assertThat(payloadCaptor.getValue().certificate()).containsEntry("reference", "CERT-1");
@@ -76,7 +77,16 @@ class MakeApplicationDecisionCommandHandlerTest {
     verify(eventAppender)
         .append(
             new ApplicationDecisionMadeEvent(
-                applicationId, 5L, 8L, "GRANTED", AutoGrantedState.MANUAL, OCCURRED_AT));
+                applicationId,
+                5L,
+                8L,
+                "GRANTED",
+                AutoGrantedState.MANUAL,
+                OCCURRED_AT,
+                PayloadFingerprint.compute("{}"),
+                Map.of(proceedingId, new ApplicationMeritsDecision("GRANTED", "reason", "just")),
+                certificate,
+                "decision made"));
   }
 
   @Test
@@ -102,9 +112,10 @@ class MakeApplicationDecisionCommandHandlerTest {
             List.of(
                 new MakeDecisionProceeding(newProceedingId, "REFUSED", "new reason", "new just")),
             Map.of("reference", "CERT-2"),
-            "{}",
+            PayloadFingerprint.compute("{}"),
             "decision made",
             OCCURRED_AT);
+    withContent(state, current);
 
     MakeApplicationDecisionCommandHandler.recordDecision(
         command,
@@ -115,7 +126,7 @@ class MakeApplicationDecisionCommandHandlerTest {
         eventAppender);
 
     verify(applicationDataStore)
-        .append(eq(applicationId), eq(3L), payloadCaptor.capture(), eq("{}"), eq(OCCURRED_AT));
+        .append(eq(applicationId), eq(3L), payloadCaptor.capture(), eq(OCCURRED_AT));
     assertThat(payloadCaptor.getValue().certificate()).isNull();
     assertThat(payloadCaptor.getValue().meritsDecisions())
         .containsKey(existingProceedingId)
@@ -125,7 +136,18 @@ class MakeApplicationDecisionCommandHandlerTest {
     verify(eventAppender)
         .append(
             new ApplicationDecisionMadeEvent(
-                applicationId, 2L, 3L, "REFUSED", AutoGrantedState.MANUAL, OCCURRED_AT));
+                applicationId,
+                2L,
+                3L,
+                "REFUSED",
+                AutoGrantedState.MANUAL,
+                OCCURRED_AT,
+                PayloadFingerprint.compute("{}"),
+                Map.of(
+                    newProceedingId,
+                    new ApplicationMeritsDecision("REFUSED", "new reason", "new just")),
+                null,
+                "decision made"));
   }
 
   private static ApplicationAggregate applicationWithState(
@@ -144,6 +166,19 @@ class MakeApplicationDecisionCommandHandlerTest {
     setField(state, "applicationVersion", applicationVersion);
     setField(state, "applicationDataVersion", dataVersion);
     return state;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static void withContent(ApplicationState state, ApplicationDataPayload content) {
+    setField(state, "content", content);
+    try {
+      Field field = ApplicationState.class.getDeclaredField("proceedingIds");
+      field.setAccessible(true);
+      ((List<UUID>) field.get(state))
+          .addAll(content.proceedings().stream().map(Proceeding::getId).toList());
+    } catch (ReflectiveOperationException e) {
+      throw new AssertionError("Unable to set proceeding IDs", e);
+    }
   }
 
   private static ApplicationDataPayload payloadWithProceeding(
@@ -168,12 +203,10 @@ class MakeApplicationDecisionCommandHandlerTest {
                 .description("Care order")
                 .code("SE003")
                 .build()),
-        base.serialisedRequest(),
         base.overallDecision(),
         base.autoGranted(),
         meritsDecisions,
         base.certificate(),
-        base.decisionSerialisedRequest(),
         base.decisionEventDescription(),
         base.assignmentEventDescription(),
         base.notes(),

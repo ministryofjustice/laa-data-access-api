@@ -28,17 +28,18 @@ public class SubmitPriorAuthorityDraftCommandHandler {
   @RequireWriteAccess(resolver = OfficeCodeResourceWriteAccessResolver.class)
   public void handle(
       @AuthenticatedCallerResource SubmitPriorAuthorityDraftCommand command,
-      PriorAuthorityDraftStore draftStore,
       PriorAuthorityDataStore dataStore,
       ApplicationDataStore applicationDataStore,
       JsonSchemaValidator jsonSchemaValidator,
       @InjectEntity(idProperty = "priorAuthorityId") @WriteAccessResolverResource
           PriorAuthorityAggregate priorAuthority,
+      PriorAuthorityDraftStore draftStore,
       EventAppender eventAppender) {
 
     PriorAuthorityDataPayload payload =
-        draftStore
-            .find(command.priorAuthorityId())
+        priorAuthority
+            .getState()
+            .draft()
             .orElseThrow(
                 () ->
                     new ResourceNotFoundException(
@@ -53,7 +54,6 @@ public class SubmitPriorAuthorityDraftCommandHandler {
         0L,
         priorAuthority.getApplicationId(),
         payload.withSubmittedAt(command.occurredAt()),
-        payload.serialisedRequest(),
         command.occurredAt());
 
     long applicationDataVersion =
@@ -64,14 +64,13 @@ public class SubmitPriorAuthorityDraftCommandHandler {
             command,
             priorAuthority.getState(),
             applicationDataVersion,
-            billingTypeOf(payload.content())));
-
+            billingTypeOf(payload.content()),
+            payload));
     draftStore.delete(command.priorAuthorityId());
   }
 
   private static String billingTypeOf(PriorAuthorityContent content) {
-    if (content == null
-        || content.expertDetails() == null
+    if (content.expertDetails() == null
         || content.expertDetails().expertCosts() == null
         || content.expertDetails().expertCosts().billingType() == null) {
       return null;

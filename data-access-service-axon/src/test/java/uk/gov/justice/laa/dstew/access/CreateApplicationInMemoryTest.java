@@ -57,6 +57,7 @@ import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHist
 import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHistoryResult;
 import uk.gov.justice.laa.dstew.access.query.application.history.FindApplicationHistoryQuery;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
+import uk.gov.justice.laa.dstew.access.testsupport.InMemoryEventContentStoreConfig;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 
 @SpringBootTest(
@@ -72,7 +73,7 @@ import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
       "feature.enable-dev-token=false"
     })
 @AutoConfigureTestRestTemplate
-@Import(TestJwtDecoderConfig.class)
+@Import({TestJwtDecoderConfig.class, InMemoryEventContentStoreConfig.class})
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CreateApplicationInMemoryTest {
 
@@ -467,10 +468,7 @@ class CreateApplicationInMemoryTest {
     assertThat(applicationDataRepository.findById(new ApplicationDataId(createdApplicationId, 0L)))
         .isPresent()
         .hasValueSatisfying(
-            data -> {
-              assertThat(data.getPayload().laaReference()).isEqualTo("LAA-123");
-              assertThat(data.getPayloadHash()).hasSize(64);
-            });
+            data -> assertThat(data.getPayload().laaReference()).isEqualTo("LAA-123"));
 
     var processors = axonConfiguration.getComponents(StreamingEventProcessor.class);
     assertThat(processors.get("application-projection")).isNotNull();

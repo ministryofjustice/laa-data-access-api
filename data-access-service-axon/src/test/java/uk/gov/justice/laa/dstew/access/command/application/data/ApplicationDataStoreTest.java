@@ -53,7 +53,6 @@ class ApplicationDataStoreTest {
                         .categoryOfLawCode("MAT")
                         .matterTypeCode("KPBLW")
                         .build()),
-                "{}",
                 false);
     ApplicationDataPayload payload = original.withDocumentFilename(documentId, "client-report.pdf");
 
@@ -68,7 +67,6 @@ class ApplicationDataStoreTest {
                 uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState.MANUAL,
                 Map.of(),
                 null,
-                "{}",
                 "decision"),
             payload.withApplicationUpdate(
                 payload.client(),
@@ -81,7 +79,6 @@ class ApplicationDataStoreTest {
                 payload.categoryOfLawCode(),
                 payload.matterTypeCode(),
                 payload.proceedings(),
-                "{}",
                 true));
     assertThat(updates)
         .allSatisfy(
@@ -150,38 +147,32 @@ class ApplicationDataStoreTest {
   }
 
   @Test
-  void givenCreationDetails_whenAppended_thenStoresVersionedPayloadAndStableHash() {
+  void givenCreationDetails_whenAppended_thenStoresVersionedPayload() {
     UUID applicationId = UUID.randomUUID();
     var details = applicationCreationDetails(applicationId);
 
-    String hash = store.append(applicationId, 0L, details);
+    store.append(applicationId, 0L, details);
 
     ArgumentCaptor<ApplicationData> captor = ArgumentCaptor.forClass(ApplicationData.class);
     verify(repository).saveAndFlush(captor.capture());
-    assertThat(hash)
-        .isEqualTo(ApplicationDataStore.fingerprint(details.serialisedRequest()))
-        .hasSize(64);
     assertThat(captor.getValue().getId()).isEqualTo(new ApplicationDataId(applicationId, 0L));
     assertThat(captor.getValue().getPayload()).isEqualTo(ApplicationDataPayload.from(details));
-    assertThat(captor.getValue().getPayloadHash()).isEqualTo(hash);
     assertThat(captor.getValue().getCreatedAt()).isEqualTo(details.occurredAt());
   }
 
   @Test
-  void givenReconstructedPayload_whenAppended_thenStoresRequestedVersionAndRequestHash() {
+  void givenReconstructedPayload_whenAppended_thenStoresRequestedVersion() {
     UUID applicationId = UUID.randomUUID();
     ApplicationDataPayload payload =
         ApplicationDataPayload.from(applicationCreationDetails(applicationId));
     Instant occurredAt = Instant.parse("2026-07-20T10:00:00Z");
 
-    store.append(applicationId, 3L, payload, "decision-request", occurredAt);
+    store.append(applicationId, 3L, payload, occurredAt);
 
     ArgumentCaptor<ApplicationData> captor = ArgumentCaptor.forClass(ApplicationData.class);
     verify(repository).saveAndFlush(captor.capture());
     assertThat(captor.getValue().getId()).isEqualTo(new ApplicationDataId(applicationId, 3L));
     assertThat(captor.getValue().getPayload()).isSameAs(payload);
-    assertThat(captor.getValue().getPayloadHash())
-        .isEqualTo(ApplicationDataStore.fingerprint("decision-request"));
     assertThat(captor.getValue().getCreatedAt()).isEqualTo(occurredAt);
   }
 
@@ -306,11 +297,5 @@ class ApplicationDataStoreTest {
     store.getAll(List.of(dataId));
 
     verifyNoInteractions(errorReporter);
-  }
-
-  @Test
-  void givenKnownInput_whenFingerprinted_thenReturnsExpectedSha256Digest() {
-    assertThat(ApplicationDataStore.fingerprint("abc"))
-        .isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   }
 }

@@ -31,7 +31,7 @@ event.applicationDataVersion = application_data.version
 
 For example, a decision command:
 
-1. loads the payload referenced by the aggregate's current `applicationDataVersion`;
+1. takes the current payload from aggregate state, which folds it from event content;
 2. creates a complete updated payload rather than a partial patch;
 3. appends it as the next version in `application_data`;
 4. emits `ApplicationDecisionMadeEvent` containing the new version number and non-sensitive
@@ -48,12 +48,42 @@ Application document uploads are allowed only in the separate draft lifecycle, b
 status is `APPLICATION_IN_PROGRESS`. The draft payload's intended submission status is not the
 lifecycle guard: the aggregate tracks the draft lifecycle with `state.status == null`.
 
-The only document-specific sensitive value in draft content is `documentFilenames`, a map from
-document ID to original filename. Uploads update that map in `application_draft` and emit filename-free
-metadata events without a data-version pointer. Neither aggregate state nor the persisted document
-metadata projection contains the filename. Submission copies the map into version 0 of immutable
-`application_data` before emitting `ApplicationCreatedEvent` and deleting the draft row. Subsequent
-immutable content updates preserve the filename map.
+Application draft content is held only in events. `ApplicationDraftStartedEvent` carries the
+draft's application content and potential duplicates, and each `ApplicationDocumentUploadedEvent`
+carries the document's original filename. All of these are stored as erasable content in
+`axon.event_content`, apart from the kept event fields (see [ADR
+0007](adr/0007-event-content-is-stored-beside-its-event.md)). Aggregate state folds them as
+nullable values exposed as `Optional`. Submission reads the draft and its filenames from the
+aggregate, and copies them into version 0 of immutable `application_data` before emitting
+`ApplicationCreatedEvent`. A draft whose content has been erased counts as absent. Subsequent
+immutable content updates preserve the filename map. Projected `DocumentMetadata` does not contain
+the filename; until submission, the Application projection keeps draft filenames in
+`application_current_state.draft_document_filenames` so document downloads still read from the
+projection. Submission clears that column.
+
+Submitted Application content is also carried in events, as a delta: each event holds only the
+content it introduces. `ApplicationCreatedEvent` and `ApplicationUpdatedEvent` carry the parsed
+application content, `NoteCreatedEvent` the note text, and `ApplicationDecisionMadeEvent` the
+merits decisions, certificate and description. Proceeding IDs are kept fields on Created and
+Updated, and the decision request fingerprint is a kept field on DecisionMade, so decision
+validation and auto-grant retry matching still work after content is erased. DecisionMade also
+keeps the decision value for each proceeding (`proceedingDecisions`): it is not personal data and
+informs retention schedules. Merits reasons and justifications remain content. Aggregate state
+folds the current payload as a nullable field with an `Optional` accessor. Command handlers that
+build the next payload read it from there instead of from `application_data`, but still write each
+new version to `application_data`. API reads, projections and history descriptions are unchanged:
+they still hydrate from `application_data`.
+
+Prior Authority content follows the same pattern. Draft and document events carry the draft body
+and document metadata. `PriorAuthoritySubmittedEvent` carries a copy of the submitted content, and
+`PriorAuthorityDecisionMadeEvent` carries the decision justification, amounts, dates, expert,
+disbursement and apportionment details.
+The kept fields include `dataVersion`, `billingType`, `priorAuthorityType` and `overallDecision`,
+so decision validation and conflicts still work after content is erased. Aggregate state folds
+the submitted payload as a nullable field with an `Optional` accessor; the decision handler builds
+the next `prior_authority_data` version from it and returns not found when it has been erased.
+`prior_authority_data` and `prior_authority_draft` are still written, and API reads, projections
+and history descriptions still read from them.
 
 The exact file suffix, such as `.PDF`, is non-sensitive storage metadata. Application and Prior
 Authority upload events persist it as optional `fileSuffix`; aggregate state and projected
@@ -62,15 +92,14 @@ record an empty string. Historical events without this field retain null (unknow
 fallback when available. No MIME-based inference is used. This allows SDS retrieval and deletion
 without retaining or hydrating the sensitive filename. See [Document lifecycle](document-lifecycle.md).
 
-Both upload entry points look up the draft directly in `ApplicationDraftStore` before SDS is called.
-An absent draft returns a not-found error without calling SDS or dispatching an upload command.
-This is an existence check against authoritative draft storage, not a projection lookup or a guarantee
-that the draft remains open throughout the external call. The upload command checks the aggregate
-lifecycle before recording metadata, so submitting during an external upload
-cannot attach a new document to the created Application. Any upload command whose document ID is
-already recorded is rejected, including an identical retry, without writing draft content or emitting
-an event. Draft content is written before the event in the shared database transaction. SDS remains
-outside that transaction;
+Both upload entry points check that the draft exists, with `ApplicationDraftExistsQuery`, before SDS
+is called. The query handler loads the aggregate from its events. An absent draft, or a draft whose
+content has been erased, returns a not-found error without calling SDS or dispatching an upload
+command. This check does not guarantee that the draft remains open throughout the external call. The
+upload command checks the aggregate lifecycle before recording metadata, so submitting during an
+external upload cannot attach a new document to the created Application. Any upload command whose
+document ID is already recorded is rejected, including an identical retry, without emitting an event.
+The filename is written with its event in the same transaction. SDS remains outside that transaction;
 a race or command failure after SDS acceptance can still leave an external file needing cleanup.
 
 Historical upload events with a data-version pointer still advance that version during replay.
@@ -80,12 +109,35 @@ in application details without an original filename; the event stream cannot rec
 were never persisted. Removing a document from the current response does not erase filenames from
 historical sensitive-data versions. Application-level retention removes those versions together.
 
+## Event content
+
+The content events do carry is stored beside them rather than in them. Each stored event is a
+record whose kept components are annotated `@RetainedField`; on append, every other field is
+written to `event_content`, keyed by event identifier, in the same transaction. A retained field
+must be non-null on append unless it is marked `@RetainedField(nullable = true)`; otherwise the
+separator rejects the event with `KeptFieldViolationException`. Content fields are
+plain `@Nullable` types on the event. Evolve functions copy them into nullable state fields
+(null means erased), which state exposes through `Optional` accessors. Erasure keeps the row,
+replacing its content with `{}` and stamping `erased_at`, and the event still loads with those
+fields `null`. A
+missing row for an event type with content fields is an error, not erased content. Aggregates load
+with content rejoined by event identifier; only projections marked `@ReadsEventContent`
+(`ApplicationProjection` and `PriorAuthorityProjection`) receive it. Every other processor, and
+application history, sees kept fields only. See
+[ADR 0007](adr/0007-event-content-is-stored-beside-its-event.md) for the classification rule and
+the content fields of each event.
+
+Request bodies are not stored, in events or in the data stores. Commands that must recognise a
+retry carry a fingerprint of the request, computed in the controller mapper, and the events keep
+it (`requestFingerprint`, `decisionRequestFingerprint`).
+
 ## What is stored where
 
 | Store | Typical contents | Purpose |
 |---|---|---|
 | Axon event store | IDs, timestamps, status/type, version pointers, decision outcome, group membership | Durable business timeline and aggregate control state |
-| `application_data` | Application content, individuals, proceedings, certificates, notes, request JSON, free-text descriptions | Immutable versioned sensitive payloads |
+| `event_content` | Draft and submitted Application and Prior Authority content, notes, decision details, potential duplicates, document metadata | Erasable content of individual events |
+| `application_data` | Application content, individuals, proceedings, certificates, notes, free-text descriptions | Immutable versioned sensitive payloads |
 | `application_current_state` | IDs, status, timestamps, versions, caseworker ID and other thin query state | Disposable current-state projection |
 | `lifecycle_stream` | Genesis application ID, event identifier and name, timestamp | Disposable pointers from which history is read; descriptions are hydrated when queried |
 
@@ -124,9 +176,10 @@ product decisions are recorded in
 
 ## Replay and failure behaviour
 
-Aggregates rebuild identifiers, versions, assignment state, and other control fields from thin
-events. They do not query `application_data` during event replay. A command handler queries it only
-when the new decision needs the complete current payload.
+Aggregates rebuild identifiers, versions, assignment state, and other control fields from kept
+event fields, and the current payload from event content. They do not query `application_data`
+during event replay. Command handlers take the current payload from aggregate state; only the
+assignment handlers still read `application_data`, for the LAA reference and linked-group routing.
 
 Projections and history are different: replaying `ApplicationProjection`, or reading application
 history, may need the referenced `application_data` versions to return fully hydrated results. See
@@ -142,7 +195,10 @@ When a new operation contains sensitive or free-text data:
 
 1. add the complete new state to `ApplicationDataPayload`;
 2. append a new `application_data` version in the command handler;
-3. put only routing, concurrency, and non-sensitive control fields in the event;
+3. put only routing, concurrency, and non-sensitive control fields in the event, mark exactly
+   those components `@RetainedField` (with `nullable = true` only where the value may be absent
+   on append), and make any other component a `@Nullable` content field;
+   never store the raw request, and carry a request fingerprint if a retry must be recognised;
 4. include `applicationId` and `applicationDataVersion` when consumers need hydration;
 5. update aggregate event-sourcing state;
 6. update the current-state projection as needed, cover lifecycle-stream pointers on replay,

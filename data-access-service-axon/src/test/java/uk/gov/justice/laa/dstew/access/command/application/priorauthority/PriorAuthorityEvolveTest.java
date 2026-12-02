@@ -2,13 +2,18 @@ package uk.gov.justice.laa.dstew.access.command.application.priorauthority;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.decision.PriorAuthorityDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssigned;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemType;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
+import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityContent;
+import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityType;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 
 /** Unit tests for {@link PriorAuthorityEvolve}. */
@@ -152,6 +157,245 @@ class PriorAuthorityEvolveTest {
                 "sum",
                 "CIVIL_APPLY",
                 false));
+  }
+
+  @Test
+  void givenDraftStartedAndUpdated_whenApplied_thenDraftCarriesLatestContentAndFilenames() {
+    PriorAuthorityState state = new PriorAuthorityState();
+    UUID priorAuthorityId = UUID.randomUUID();
+    UUID applicationId = UUID.randomUUID();
+    UUID keptId = UUID.randomUUID();
+    UUID deletedId = UUID.randomUUID();
+    Instant startedAt = Instant.parse("2026-08-01T10:00:00Z");
+    Instant updatedAt = startedAt.plusSeconds(60);
+    PriorAuthorityContent updated =
+        new PriorAuthorityContent(PriorAuthorityType.EXPERT, "Updated", null, null, null);
+
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthorityDraftStartedEvent(
+            priorAuthorityId,
+            applicationId,
+            "EXPERT",
+            1,
+            startedAt,
+            "1A001B",
+            new PriorAuthorityContent(PriorAuthorityType.EXPERT, "First", null, null, null)));
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthorityDraftUpdatedEvent(priorAuthorityId, applicationId, updatedAt, updated));
+    PriorAuthorityEvolve.apply(state, uploaded(priorAuthorityId, keptId, startedAt, "kept.pdf"));
+    PriorAuthorityEvolve.apply(
+        state, uploaded(priorAuthorityId, deletedId, startedAt, "deleted.pdf"));
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthorityDocumentDeletedEvent(
+            priorAuthorityId, deletedId, updatedAt, UUID.randomUUID()));
+
+    assertThat(state.draft())
+        .contains(
+            new PriorAuthorityDataPayload(
+                priorAuthorityId,
+                applicationId,
+                updated,
+                updatedAt,
+                null,
+                "1A001B",
+                Map.of(keptId, "kept.pdf")));
+  }
+
+  @Test
+  void givenErasedDraftContent_whenDraftRead_thenEmpty() {
+    PriorAuthorityState state = new PriorAuthorityState();
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthorityDraftStartedEvent(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            "EXPERT",
+            1,
+            Instant.parse("2026-08-01T10:00:00Z"),
+            "1A001B"));
+
+    assertThat(state.draft()).isEmpty();
+  }
+
+  @Test
+  void givenSubmittedDraft_whenDraftRead_thenEmpty() {
+    PriorAuthorityState state = new PriorAuthorityState();
+    UUID priorAuthorityId = UUID.randomUUID();
+    UUID applicationId = UUID.randomUUID();
+    Instant occurredAt = Instant.parse("2026-08-01T10:00:00Z");
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthorityDraftStartedEvent(
+            priorAuthorityId,
+            applicationId,
+            "EXPERT",
+            1,
+            occurredAt,
+            "1A001B",
+            new PriorAuthorityContent(PriorAuthorityType.EXPERT, "Text", null, null, null)));
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthoritySubmittedEvent(
+            priorAuthorityId, applicationId, "EXPERT", 1, 0L, 0L, occurredAt, null));
+
+    assertThat(state.draft()).isEmpty();
+  }
+
+  @Test
+  void givenSubmittedAndDecided_whenApplied_thenSubmittedPayloadMatchesEachDataVersion() {
+    PriorAuthorityState state = new PriorAuthorityState();
+    UUID priorAuthorityId = UUID.randomUUID();
+    UUID applicationId = UUID.randomUUID();
+    UUID documentId = UUID.randomUUID();
+    Instant startedAt = Instant.parse("2026-08-01T10:00:00Z");
+    Instant submittedAt = startedAt.plusSeconds(60);
+    Instant decidedAt = submittedAt.plusSeconds(60);
+    PriorAuthorityContent submitted =
+        new PriorAuthorityContent(PriorAuthorityType.EXPERT, "Submitted", null, null, null);
+    ExpertFeeInformation expertFee = ExpertFeeInformation.builder().build();
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthorityDraftStartedEvent(
+            priorAuthorityId,
+            applicationId,
+            "EXPERT",
+            1,
+            startedAt,
+            "1A001B",
+            new PriorAuthorityContent(PriorAuthorityType.EXPERT, "Draft", null, null, null)));
+    PriorAuthorityEvolve.apply(state, uploaded(priorAuthorityId, documentId, startedAt, "a.pdf"));
+
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthoritySubmittedEvent(
+            priorAuthorityId,
+            applicationId,
+            "EXPERT",
+            1,
+            0L,
+            0L,
+            submittedAt,
+            "HOURLY",
+            submitted));
+
+    PriorAuthorityDataPayload versionZero =
+        new PriorAuthorityDataPayload(
+            priorAuthorityId,
+            applicationId,
+            submitted,
+            submittedAt,
+            null,
+            "1A001B",
+            Map.of(documentId, "a.pdf"));
+    assertThat(state.submittedPayload()).contains(versionZero);
+
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthorityDecisionMadeEvent(
+            priorAuthorityId,
+            applicationId,
+            "EXPERT",
+            1L,
+            "GRANTED",
+            "Reason",
+            BigDecimal.TEN,
+            decidedAt,
+            decidedAt,
+            expertFee,
+            null,
+            null));
+
+    assertThat(state.submittedPayload())
+        .contains(
+            versionZero.withDecision(
+                new PriorAuthorityDataPayload.DecisionDetails(
+                    "GRANTED", "Reason", BigDecimal.TEN, decidedAt, expertFee, null, null)));
+  }
+
+  @Test
+  void givenErasedSubmittedContent_whenApplied_thenSubmittedPayloadEmpty() {
+    UUID priorAuthorityId = UUID.randomUUID();
+    UUID applicationId = UUID.randomUUID();
+    Instant occurredAt = Instant.parse("2026-08-01T10:00:00Z");
+    PriorAuthorityState state = new PriorAuthorityState();
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthoritySubmittedEvent(
+            priorAuthorityId, applicationId, "EXPERT", 1, 0L, 0L, occurredAt, null));
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthorityDecisionMadeEvent(
+            priorAuthorityId,
+            applicationId,
+            "EXPERT",
+            1L,
+            "REFUSED",
+            "Reason",
+            null,
+            null,
+            occurredAt));
+
+    assertThat(state.submittedPayload()).isEmpty();
+    assertThat(state.isDecided()).isTrue();
+  }
+
+  @Test
+  void givenDecisionWithoutContent_whenApplied_thenRecordsOutcomeOnSubmittedContent() {
+    UUID priorAuthorityId = UUID.randomUUID();
+    UUID applicationId = UUID.randomUUID();
+    Instant occurredAt = Instant.parse("2026-08-01T10:00:00Z");
+    PriorAuthorityState state = new PriorAuthorityState();
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthoritySubmittedEvent(
+            priorAuthorityId,
+            applicationId,
+            "EXPERT",
+            1,
+            0L,
+            0L,
+            occurredAt,
+            null,
+            new PriorAuthorityContent(PriorAuthorityType.EXPERT, "x", null, null, null)));
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthorityDecisionMadeEvent(
+            priorAuthorityId,
+            applicationId,
+            "EXPERT",
+            1L,
+            "REFUSED",
+            null,
+            null,
+            null,
+            occurredAt));
+
+    assertThat(state.submittedPayload())
+        .hasValueSatisfying(
+            payload -> {
+              assertThat(payload.content().justification()).isEqualTo("x");
+              assertThat(payload.decision()).isEqualTo("REFUSED");
+              assertThat(payload.decisionJustification()).isNull();
+            });
+    assertThat(state.isDecided()).isTrue();
+  }
+
+  private PriorAuthorityDocumentUploadedEvent uploaded(
+      UUID priorAuthorityId, UUID documentId, Instant uploadedAt, String originalFilename) {
+    return new PriorAuthorityDocumentUploadedEvent(
+        priorAuthorityId,
+        documentId,
+        uploadedAt,
+        10L,
+        "application/pdf",
+        "sum",
+        UUID.randomUUID(),
+        "CIVIL_APPLY",
+        "pdf",
+        originalFilename);
   }
 
   private PriorAuthorityDocumentUploadedEvent uploaded(

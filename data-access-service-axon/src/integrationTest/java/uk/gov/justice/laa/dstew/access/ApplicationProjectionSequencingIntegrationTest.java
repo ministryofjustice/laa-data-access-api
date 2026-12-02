@@ -8,6 +8,7 @@ import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreatedEventF
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -51,6 +52,7 @@ import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuer
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexProjection;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 
 @Testcontainers
 @SpringBootTest(
@@ -88,16 +90,26 @@ class ApplicationProjectionSequencingIntegrationTest {
         new ApplicationCreatedEvent(
             applicationId,
             0L,
-            ApplicationDataStore.fingerprint(details.serialisedRequest()),
+            PayloadFingerprint.compute("{}"),
             details.status(),
             details.schemaVersion(),
             createdAt,
             List.of(),
-            details.provider().getOfficeCode());
+            details.provider().getOfficeCode(),
+            "LAA-123");
 
     applicationProjection.reset();
     applicationProjection.on(
-        new ApplicationDraftStartedEvent(applicationId, 1, "fingerprint", draftStartedAt, null));
+        new ApplicationDraftStartedEvent(
+            applicationId,
+            1,
+            "fingerprint",
+            draftStartedAt,
+            null,
+            "APPLICATION_SUBMITTED",
+            "LAA-123",
+            Map.of(),
+            List.of()));
     applicationProjection.on(event);
 
     await()
@@ -119,22 +131,22 @@ class ApplicationProjectionSequencingIntegrationTest {
     legacyPayload.remove(List.of("categoryOfLawCode", "matterTypeCode"));
     jdbcTemplate.update(
         "INSERT INTO axon.application_data "
-            + "(application_id, version, payload, payload_hash, created_at) "
-            + "VALUES (?, 0, ?::jsonb, ?, ?)",
+            + "(application_id, version, payload, created_at) "
+            + "VALUES (?, 0, ?::jsonb, ?)",
         applicationId,
         legacyPayload.toString(),
-        ApplicationDataStore.fingerprint(details.serialisedRequest()),
         Timestamp.from(details.occurredAt()));
     ApplicationCreatedEvent event =
         new ApplicationCreatedEvent(
             applicationId,
             0L,
-            ApplicationDataStore.fingerprint(details.serialisedRequest()),
+            PayloadFingerprint.compute("{}"),
             details.status(),
             details.schemaVersion(),
             createdAt,
             List.of(),
-            details.provider().getOfficeCode());
+            details.provider().getOfficeCode(),
+            "LAA-123");
 
     applicationProjection.reset();
     applicationProjection.on(event);
@@ -195,9 +207,7 @@ class ApplicationProjectionSequencingIntegrationTest {
     gate.arm(
         NoteCreatedEvent.class, applicationId, LinkedApplicationGroupCreatedEvent.class, groupId);
     try {
-      commands.sendAndWait(
-          new CreateNoteCommand(
-              applicationId, "test note", "{\"note\":\"test note\"}", Instant.now()));
+      commands.sendAndWait(new CreateNoteCommand(applicationId, "test note", Instant.now()));
       gate.awaitBlocked();
       commands.sendAndWait(
           new EstablishLinkedApplicationGroupCommand(

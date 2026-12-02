@@ -1,11 +1,16 @@
 package uk.gov.justice.laa.dstew.access.command.application.handler;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import org.axonframework.modelling.repository.EntityNotFoundException;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
-import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDraftPayload;
-import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDraftStore;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
+import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftContent;
+import uk.gov.justice.laa.dstew.access.eventcontent.ContentErasedException;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 
@@ -21,6 +26,18 @@ final class ApplicationCommandHandlerSupport {
     }
   }
 
+  /**
+   * Treats a submitted Application whose content has been erased as missing: commands on it fail
+   * with the same not-found error Axon raises for an Application that does not exist. A draft has
+   * no submitted content yet and is left to the command's own rules.
+   */
+  static void requireContentNotErased(ApplicationAggregate application) {
+    ApplicationState state = application.getState();
+    if (state.isSubmissionRecorded() && state.content().isEmpty()) {
+      throw new EntityNotFoundException(application.getApplicationId());
+    }
+  }
+
   static void requireApplicationDraft(ApplicationAggregate application) {
     if (application.getState().getStatus() != null) {
       throw new ValidationException(
@@ -28,14 +45,64 @@ final class ApplicationCommandHandlerSupport {
     }
   }
 
-  static ApplicationDraftPayload requireDraft(
-      UUID requestedApplicationId, ApplicationDraftStore draftStore) {
-    return draftStore
-        .find(requestedApplicationId)
+  /**
+   * Returns the open draft's content, or throws not-found if there is no open draft. A draft whose
+   * content has been erased is treated as missing.
+   */
+  static ApplicationDraftContent requireDraft(
+      ApplicationAggregate application, UUID requestedApplicationId) {
+    return findDraft(application)
         .orElseThrow(
             () ->
                 new ResourceNotFoundException(
                     "No application draft found with Application ID: " + requestedApplicationId));
+  }
+
+  /**
+   * Returns the open draft's content: empty once the Application is submitted, if it does not
+   * exist, or if its draft content has been erased. This is the one place outside evolve functions
+   * and registered projections where Application content is read.
+   */
+  static Optional<ApplicationDraftContent> findDraft(ApplicationAggregate application) {
+    if (application == null || application.getApplicationId() == null) {
+      return Optional.empty();
+    }
+    ApplicationState state = application.getState();
+    if (state.getStatus() != null) {
+      return Optional.empty();
+    }
+    return state
+        .draftApplicationContent()
+        .map(
+            applicationContent ->
+                new ApplicationDraftContent(
+                    state.getDraftStatus(),
+                    state.getLaaReference(),
+                    applicationContent,
+                    state.draftPotentialDuplicates().orElse(null),
+                    retainedFilenames(state.getDraftDocumentFilenames())));
+  }
+
+  private static Map<UUID, String> retainedFilenames(Map<UUID, String> filenames) {
+    Map<UUID, String> retained = new LinkedHashMap<>();
+    filenames.forEach(
+        (documentId, filename) -> {
+          if (filename != null) {
+            retained.put(documentId, filename);
+          }
+        });
+    return retained;
+  }
+
+  /**
+   * Returns the Application's current submitted content, folded from its events. Used only to keep
+   * writing {@code application_data} until the readers move to events.
+   *
+   * @throws ContentErasedException if there is no content; handlers call {@link
+   *     #requireContentNotErased} first, so this means a draft reached a submitted-only command
+   */
+  static ApplicationDataPayload currentContent(ApplicationAggregate application) {
+    return application.getState().content().orElseThrow(ContentErasedException::new);
   }
 
   @SuppressWarnings("unchecked")

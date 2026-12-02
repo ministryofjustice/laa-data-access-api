@@ -57,8 +57,7 @@ class PriorAuthorityAggregateTest {
     assertThat(event.priorAuthorityId()).isEqualTo(PA_ID);
     assertThat(event.parentApplicationId()).isEqualTo(APP_ID);
     assertThat(event.occurredAt()).isEqualTo(Instant.parse("2026-10-01T10:00:00Z"));
-    assertThat(objectMapper.readTree(objectMapper.writeValueAsString(event)))
-        .isEqualTo(objectMapper.readTree(historicalJson));
+    assertThat(event.content()).isNull();
 
     PriorAuthorityAggregate aggregate = new PriorAuthorityAggregate();
     aggregate.on(

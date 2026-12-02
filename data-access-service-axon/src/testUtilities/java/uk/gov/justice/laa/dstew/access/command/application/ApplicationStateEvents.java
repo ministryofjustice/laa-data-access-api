@@ -3,12 +3,14 @@ package uk.gov.justice.laa.dstew.access.command.application;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import uk.gov.justice.laa.dstew.access.applicationcontent.ParsedAppContentDetails;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ready.ApplicationReadyForManualAssessmentEvent;
 import uk.gov.justice.laa.dstew.access.command.application.update.ApplicationUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssigned;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemType;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
+import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
 
 /** Builds common application event histories for linked-group tests. */
 public final class ApplicationStateEvents {
@@ -59,7 +61,14 @@ public final class ApplicationStateEvents {
         ready(applicationId),
         assigned(applicationId, caseworkerId, 1L, 1L),
         new ApplicationUpdatedEvent(
-            applicationId, 2L, 2L, "APPLICATION_GRANTED", "APPLICATION_SUBMITTED", OCCURRED_AT));
+            applicationId,
+            2L,
+            2L,
+            "APPLICATION_GRANTED",
+            "APPLICATION_SUBMITTED",
+            OCCURRED_AT,
+            List.of(),
+            ParsedAppContentDetails.builder().proceedings(List.of()).build()));
   }
 
   /** Folds an application event history into its current state. */
@@ -81,7 +90,17 @@ public final class ApplicationStateEvents {
 
   private static ApplicationCreatedEvent created(UUID applicationId) {
     return new ApplicationCreatedEvent(
-        applicationId, 0L, "hash", "APPLICATION_SUBMITTED", 1, OCCURRED_AT, null, null);
+        applicationId,
+        0L,
+        "hash",
+        "APPLICATION_SUBMITTED",
+        1,
+        OCCURRED_AT,
+        (List<PotentialDuplicate>) null,
+        null,
+        null,
+        List.of(),
+        ParsedAppContentDetails.builder().proceedings(List.of()).build());
   }
 
   private static ApplicationReadyForManualAssessmentEvent ready(UUID applicationId) {
