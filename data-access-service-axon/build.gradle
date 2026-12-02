@@ -22,7 +22,6 @@ def versions = [
         micrometerSpringBoot: '2.3.1',
         logbackEcsEncoder   : '1.8.0',
         cucumber            : '8.1.0',
-        playwright          : '1.65.0',
         serenity            : '5.4.2'
 ]
 
@@ -133,7 +132,6 @@ dependencies {
     bddTestImplementation "io.cucumber:cucumber-junit-platform-engine:$versions.cucumber"
     bddTestImplementation "io.cucumber:cucumber-picocontainer:$versions.cucumber"
     bddTestImplementation "org.junit.platform:junit-platform-suite"
-    bddTestImplementation "com.microsoft.playwright:playwright:$versions.playwright"
     bddTestImplementation 'com.fasterxml.jackson.core:jackson-databind'
     bddTestImplementation 'com.fasterxml.jackson.datatype:jackson-datatype-jdk8'
     bddTestImplementation "net.serenity-bdd:serenity-cucumber:$versions.serenity"

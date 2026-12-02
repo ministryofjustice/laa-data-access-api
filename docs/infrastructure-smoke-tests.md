@@ -33,7 +33,7 @@ database volume on exit. It does not touch the separate stack started by
 | Build | Runs `./gradlew :data-access-service-axon:bootJar` for `Dockerfile.axon`. |
 | Start | Starts `docker-compose.smoke-test.yml` under Compose project `laa-data-access-smoke-test`, with a bounded healthcheck wait. |
 | Readiness | Checks the app's `/actuator/health` through the published host port with bounded retries. |
-| Test | Runs `./gradlew :data-access-service-axon:bddTest -Dcucumber.filter.tags='@smoke' --rerun-tasks --console=plain`. Browser downloads are disabled because the suite uses Playwright's HTTP client. |
+| Test | Runs `./gradlew :data-access-service-axon:bddTest -Dcucumber.filter.tags='@smoke' --rerun-tasks --console=plain`. |
 | Diagnostics | Collects Compose status and container logs before teardown, including on failure. |
 | Cleanup | Removes the stack, network and database volume via an exit trap, including after startup or test failure. |
 

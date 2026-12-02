@@ -1,7 +1,5 @@
 package uk.gov.justice.laa.dstew.access.bdd.client;
 
-import com.microsoft.playwright.options.FilePayload;
-import com.microsoft.playwright.options.FormData;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -27,10 +25,11 @@ public final class PriorAuthorityApi {
   }
 
   public ApiResponse uploadDocument(UUID priorAuthorityId, String fileName, byte[] contents) {
-    FormData multipart =
-        FormData.create().append("file", new FilePayload(fileName, "application/pdf", contents));
     return apiClient.postMultipart(
-        "/api/v0/prior-authorities/" + priorAuthorityId + "/documents", multipart);
+        "/api/v0/prior-authorities/" + priorAuthorityId + "/documents",
+        fileName,
+        contents,
+        Map.of());
   }
 
   public ApiResponse get(UUID priorAuthorityId) {

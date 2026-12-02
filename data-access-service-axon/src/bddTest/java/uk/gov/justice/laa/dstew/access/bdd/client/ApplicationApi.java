@@ -1,7 +1,5 @@
 package uk.gov.justice.laa.dstew.access.bdd.client;
 
-import com.microsoft.playwright.options.FilePayload;
-import com.microsoft.playwright.options.FormData;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -28,12 +26,11 @@ public final class ApplicationApi {
   }
 
   public ApiResponse uploadDocument(UUID applicationId, String fileName, byte[] contents) {
-    FormData multipart =
-        FormData.create()
-            .append("file", new FilePayload(fileName, "application/pdf", contents))
-            .append("documentType", "GATEWAY_EVIDENCE");
     return apiClient.postMultipart(
-        "/api/v0/applications/" + applicationId + "/documents", multipart);
+        "/api/v0/applications/" + applicationId + "/documents",
+        fileName,
+        contents,
+        Map.of("documentType", "GATEWAY_EVIDENCE"));
   }
 
   public ApiResponse get(UUID applicationId) {

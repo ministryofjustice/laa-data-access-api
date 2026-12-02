@@ -89,11 +89,10 @@ for i in $(seq 1 30); do
 done
 
 # ---------------------------------------------------------------------------
-# 3. Run Cucumber @smoke scenarios. Playwright only needs its HTTP client.
+# 3. Run Cucumber @smoke scenarios.
 # ---------------------------------------------------------------------------
 log "Running infrastructure smoke tests..."
 TEST_EXIT_CODE=0
-PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
 ./gradlew :data-access-service-axon:bddTest \
   -Dcucumber.filter.tags='@smoke' \
   --rerun-tasks \

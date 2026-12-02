@@ -26,7 +26,7 @@ details. The environment has:
 * the published candidate Axon image that subsequent application deployments use
 
 The framework uses Cucumber 7, JUnit 5, PicoContainer for scenario-scoped dependency injection,
-and Playwright's HTTP client. It exercises the API, PostgreSQL, OAuth2 resource-server security,
+and REST Assured. It exercises the API, PostgreSQL, OAuth2 resource-server security,
 and the SDS document boundary together.
 
 ## Running the BDD Tests
@@ -148,7 +148,7 @@ across step definitions.
 
 ### `support`
 
-Shared technical helpers live here. `ApiClient` is the authenticated Playwright HTTP client,
+Shared technical helpers live here. `ApiClient` is the authenticated REST Assured HTTP client,
 `AuthTokenProvider` obtains mock Entra tokens, `HttpPolling` waits for asynchronous projections,
 `ApiResponse` normalises HTTP responses, and `ScenarioContext` holds identifiers, versions, the
 current office code, and the latest response for one scenario.
@@ -162,7 +162,7 @@ stack.
 ### `hooks`
 
 `ScenarioHooks` runs around every scenario. It validates the scenario's configuration when the
-client is constructed and closes the Playwright request context afterwards.
+client is constructed.
 
 ### Root package
 

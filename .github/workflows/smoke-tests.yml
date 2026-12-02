@@ -96,7 +96,6 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
           LAA_BDD_BASE_URL: http://localhost:8080
           LAA_BDD_TOKEN_URL: http://localhost:9998/entra/token
           # Must match the issuer the API validates against (ENTRA_ISSUER_URI in-cluster)
