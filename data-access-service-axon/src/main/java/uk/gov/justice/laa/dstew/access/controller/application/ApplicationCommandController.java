@@ -3,10 +3,8 @@ package uk.gov.justice.laa.dstew.access.controller.application;
 import java.net.URI;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import uk.gov.justice.laa.dstew.access.api.ApplicationCommandApi;
 import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationCommand;
@@ -181,10 +179,6 @@ public class ApplicationCommandController implements ApplicationCommandApi {
   @LogMethodResponse
   public ResponseEntity<Void> replaceCertificate(
       ServiceName serviceName, UUID id, Map<String, Object> requestBody) {
-    if (requestBody == null) {
-      throw new ResponseStatusException(
-          HttpStatus.BAD_REQUEST, "Certificate request body must be a JSON object");
-    }
     replaceCertificateUseCase.execute(new ReplaceApplicationCertificateCommand(id, requestBody));
     return ResponseEntity.noContent().build();
   }
