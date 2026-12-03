@@ -8,7 +8,7 @@ rebuilt without changing aggregate event streams or immutable application-data v
 | Processing group | Mode | Builds |
 |---|---|---|
 | `application-projection` | Pooled streaming | `application_current_state` |
-| `lifecycle-stream` | Pooled streaming | `lifecycle_stream`, read by application history |
+| `lifecycle-stream` | Subscribing | `lifecycle_stream`, synchronously in the command transaction; read by application history and the Application detail view |
 | `linked-application-group-projection` | Pooled streaming | `linked_application_group_current_state` |
 | `application-list-index-projection` | Pooled streaming | `application_list_index` |
 | `work-list-projection` | Pooled streaming | `work_list_item` |
@@ -95,7 +95,7 @@ order.
 
 This policy orders handlers only within `application-projection`. `ApplicationListIndexProjection`
 also has its own sequencing policy, but its pooled processor remains independent of the
-application, group, and lifecycle-stream processors. Their query models may lag one another; neither policy
+application and group processors. Their query models may lag one another; neither policy
 establishes a global event order.
 
 A query-owned membership model can store a nullable group ID, removal tombstone, and event ordering,
@@ -105,8 +105,8 @@ separate from `application_group_route`, the write-side routing table for link c
 `ApplicationListIndexProjection` has its own bare class-level `@SequencingPolicy` on its pooled
 processor. This serializes its application-row handlers across aggregate IDs; real-Axon/PostgreSQL
 race tests verify that creation/group-event and G1-to-G2 membership races are ordered within the
-index projection. This policy does not synchronize the index with the application, group, or
-lifecycle-stream processors, whose query models may lag independently. `stream_version` is not a
+index projection. This policy does not synchronize the index with the application or group
+processors, whose query models may lag independently. `stream_version` is not a
 conditional write guard; `projectionPosition` is a hash of the event identifier, not an ordered
 event position. The list query uses the index for filtering and paging, while linked-application
 summaries derive from the separate application and group projections. Do not infer consistency
@@ -170,10 +170,30 @@ Authority can only be assigned once submitted, so an assignment with no submissi
 fails the query with `ApplicationHistoryIntegrityException`.
 
 If the lifecycle stream names an event the store does not hold, the query fails with
-`ApplicationHistoryIntegrityException` rather than returning partial history. History is only as
-current as the asynchronous `lifecycle-stream` processor. Events stored before the lifecycle
-stream recorded them are included once the processor replays them; legacy events that name no
+`ApplicationHistoryIntegrityException` rather than returning partial history. The
+`lifecycle-stream` processor is subscribing, so pointers are written in the transaction that
+appends the event and history is current as soon as a command commits. Legacy events that name no
 genesis (see the ADR) never appear.
+
+## Lifecycle stream: rebuild and backfill
+
+A subscribing processor has no token, so `lifecycle-stream` cannot be reset and replayed.
+`LifecycleStreamBackfill` rebuilds it instead: it reads `domain_event_entry` in global order,
+decodes each row as `LifecycleStreamReader` does, and writes any missing pointers through
+`LifecycleStreamProjection.record`. Writing is idempotent, so the backfill can run while commands
+are handled; a batch that collides with a live command's pointer is retried. Set
+`access.lifecycle-stream.backfill-on-startup=true` to run it once the application is ready, for
+example on the release that switches the processor from pooled streaming to subscribing, or after
+clearing `lifecycle_stream`.
+
+## Application detail relations
+
+The Application detail view reads the Application from its aggregate. Prior authorities and group
+membership are recorded by other aggregates, so `ApplicationQueryHandler` folds them from the
+Application's lifecycle stream (`ApplicationLifecycleRelations`, kept fields only) and loads the
+current group from `LinkedApplicationGroupAggregate`. Both are current as soon as the command
+commits. Linked members' LAA reference, status and client names still come from
+`application_list_index` and may lag. List and search reads still use the projections.
 
 **Rollback boundary:** V35 removes `application_history`, `prior_authority_history` and their
 processor tokens. No data reset is needed. After V35, do not roll back to a release that uses

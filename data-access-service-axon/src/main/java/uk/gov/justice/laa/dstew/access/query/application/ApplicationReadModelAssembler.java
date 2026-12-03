@@ -17,6 +17,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataId;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupState;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadModel;
@@ -142,19 +143,34 @@ public class ApplicationReadModelAssembler {
     return application;
   }
 
-  /** Builds the detail result for an already hydrated Application. */
-  public ApplicationDetailResult assembleDetail(ApplicationReadModel application) {
+  /**
+   * Builds the detail result for an already hydrated Application from relations recorded by other
+   * aggregates: prior authorities and group membership from its lifecycle stream, and the group's
+   * current state from the group aggregate. Linked members' summary details stay on the list index.
+   */
+  public ApplicationDetailResult assembleDetail(
+      ApplicationReadModel application,
+      ApplicationLifecycleRelations relations,
+      @Nullable LinkedApplicationGroupState group) {
     LinkedApplicationGroupReadModel linkedGroup =
-        application.getLinkedGroupId() == null
+        group == null || group.isDissolved() || group.getGroupId() == null
             ? null
-            : groupReadRepository.findById(application.getLinkedGroupId()).orElse(null);
-    List<PriorAuthorityReadModel> priorAuthorities =
-        priorAuthorityReadRepository.findAllByApplicationIdIn(
-            List.of(application.getApplicationId()));
+            : LinkedApplicationGroupReadModel.builder()
+                .groupId(group.getGroupId())
+                .leadApplicationId(group.getLeadApplicationId())
+                .memberIds(List.copyOf(group.memberIdsOrEmpty()))
+                .version(group.getGroupVersion())
+                .build();
+    application.setLinkedGroupId(linkedGroup == null ? null : linkedGroup.getGroupId());
+    application.setLeadApplicationId(
+        linkedGroup == null
+                || application.getApplicationId().equals(linkedGroup.getLeadApplicationId())
+            ? null
+            : linkedGroup.getLeadApplicationId());
     return new ApplicationDetailResult(
         application,
         linkedGroup,
-        priorAuthorities,
+        relations.priorAuthorities(),
         linkedGroup == null ? Map.of() : fetchLinkedMemberDetails(List.of(linkedGroup)));
   }
 

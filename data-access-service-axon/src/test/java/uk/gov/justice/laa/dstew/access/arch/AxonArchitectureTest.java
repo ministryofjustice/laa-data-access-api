@@ -273,6 +273,8 @@ class AxonArchitectureTest {
         .doNotHaveSimpleName("LinkedGroupWorkItemAssignmentCommandHandler")
         .and()
         .doNotHaveSimpleName("MarkApplicationReadyCommandHandler")
+        .and()
+        .doNotHaveSimpleName("ApplicationQueryHandler")
         .should()
         .dependOnClassesThat()
         .haveFullyQualifiedName("org.axonframework.modelling.StateManager")

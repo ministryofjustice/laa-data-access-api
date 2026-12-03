@@ -47,6 +47,7 @@ import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest;
 import uk.gov.justice.laa.dstew.access.model.ManualOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadRepository;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
+import uk.gov.justice.laa.dstew.access.query.lifecycle.LifecycleStreamBackfill;
 import uk.gov.justice.laa.dstew.access.query.lifecycle.LifecycleStreamRepository;
 import uk.gov.justice.laa.dstew.access.testsupport.InMemoryEventContentStoreConfig;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
@@ -77,6 +78,7 @@ class EventProcessorRecoveryInMemoryTest {
   @Autowired private CommandGateway commandGateway;
   @Autowired private ApplicationReadRepository applicationReadRepository;
   @Autowired private LifecycleStreamRepository lifecycleStreamRepository;
+  @Autowired private LifecycleStreamBackfill lifecycleStreamBackfill;
   @Autowired private LinkedApplicationGroupReadRepository groupReadRepository;
   @Autowired private FailOnceProjection failOnceProjection;
   @Autowired private PermanentlyFailingProjection permanentlyFailingProjection;
@@ -170,22 +172,14 @@ class EventProcessorRecoveryInMemoryTest {
                           assertThat(document.getFileName()).isEqualTo("client-report.pdf");
                         }));
 
-    // Draft created, document uploaded, submitted and marked manual: the stream must hold all
-    // four before the baseline is taken, as it is projected independently of the application.
+    // Draft created, document uploaded, submitted and marked manual: the stream is written in the
+    // appending transaction, so it already holds all four.
     final int pointers = 4;
-    await()
-        .atMost(Duration.ofSeconds(5))
-        .until(
-            () ->
-                lifecycleStreamRepository
-                        .findAllByGenesisIdOrderByOccurredAtAscIdAsc(applicationId)
-                        .size()
-                    == pointers);
+    assertThat(lifecycleStreamRepository.findAllByGenesisIdOrderByOccurredAtAscIdAsc(applicationId))
+        .hasSize(pointers);
     var processors =
         List.of(
-            processor("application-projection"),
-            processor("lifecycle-stream"),
-            processor("linked-application-group-projection"));
+            processor("application-projection"), processor("linked-application-group-projection"));
     processors.forEach(processor -> processor.shutdown().join());
     applicationReadRepository.deleteAllInBatch();
     lifecycleStreamRepository.deleteAllInBatch();
@@ -196,6 +190,8 @@ class EventProcessorRecoveryInMemoryTest {
 
     processors.forEach(processor -> processor.resetTokens().join());
     processors.forEach(processor -> processor.start().join());
+    // The lifecycle stream's subscribing processor cannot replay; the backfill rebuilds it.
+    lifecycleStreamBackfill.backfill();
 
     await()
         .atMost(Duration.ofSeconds(5))

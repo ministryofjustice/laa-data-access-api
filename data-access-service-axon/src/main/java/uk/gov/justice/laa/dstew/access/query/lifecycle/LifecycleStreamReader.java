@@ -77,7 +77,8 @@ public class LifecycleStreamReader {
         .toList();
   }
 
-  private EventMessage decode(AggregateEventEntry entry) {
+  /** Decodes a stored row the way Axon's JPA storage engine does; content reads as erased. */
+  EventMessage decode(AggregateEventEntry entry) {
     Class<?> type = eventTypes.get(entry.type());
     if (type == null) {
       throw new IllegalStateException("No @Event class is named " + entry.type());

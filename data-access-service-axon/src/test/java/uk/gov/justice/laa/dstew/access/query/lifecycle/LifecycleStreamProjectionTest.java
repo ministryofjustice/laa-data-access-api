@@ -1,8 +1,6 @@
 package uk.gov.justice.laa.dstew.access.query.lifecycle;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -75,14 +73,6 @@ class LifecycleStreamProjectionTest {
     var captor = ArgumentCaptor.forClass(LifecycleStreamEntry.class);
     verify(repository).save(captor.capture());
     assertThat(captor.getValue().getGenesisId()).isEqualTo(newLead);
-  }
-
-  @Test
-  void whenReset_thenClearsAllPointers() {
-    projection.reset();
-
-    verify(repository).deleteAllInBatch();
-    verify(repository, never()).save(any());
   }
 
   @ParameterizedTest(name = "{0}")

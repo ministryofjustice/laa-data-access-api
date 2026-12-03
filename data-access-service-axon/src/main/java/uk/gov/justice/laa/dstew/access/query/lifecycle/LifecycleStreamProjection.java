@@ -3,7 +3,6 @@ package uk.gov.justice.laa.dstew.access.query.lifecycle;
 import org.axonframework.messaging.core.annotation.Namespace;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
-import org.axonframework.messaging.eventhandling.replay.annotation.ResetHandler;
 import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.GenesisScoped;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
@@ -32,6 +31,10 @@ import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
  * Writes a pointer to every event for each genesis application it names, so history can read an
  * application's events across aggregates without holding state. Every event type has a handler
  * here; {@code GenesisScopeArchitectureTest} enforces that.
+ *
+ * <p>Runs in a subscribing processor, so pointers are written in the transaction that appends the
+ * event and an Application's detail view can fold them straight after a command commits. A
+ * subscribing processor cannot replay; {@link LifecycleStreamBackfill} rebuilds missing pointers.
  */
 @Component
 @Namespace(LifecycleStreamProjection.PROCESSING_GROUP)
@@ -151,11 +154,6 @@ public class LifecycleStreamProjection {
   @EventHandler
   void on(WorkItemUnassigned event, EventMessage message) {
     record(event, message);
-  }
-
-  @ResetHandler
-  public void reset() {
-    repository.deleteAllInBatch();
   }
 
   /** Writes one pointer per genesis ID, skipping any already written by an earlier delivery. */

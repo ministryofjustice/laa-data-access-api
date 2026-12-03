@@ -8,9 +8,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreatedEventFixture.applicationCreationDetails;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,14 +21,23 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.Proceeding;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataId;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupCreatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupEvolve;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupState;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.MemberAddedToGroupEvent;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.MemberRemovedFromGroupEvent;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
+import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityReadRepository;
 
 @ExtendWith(MockitoExtension.class)
 class ApplicationReadModelAssemblerTest {
+
+  private static final ApplicationLifecycleRelations NO_RELATIONS =
+      new ApplicationLifecycleRelations(List.of(), null);
 
   @Mock private ApplicationDataStore applicationDataStore;
   @Mock private LinkedApplicationGroupReadRepository groupReadRepository;
@@ -105,17 +114,19 @@ class ApplicationReadModelAssemblerTest {
     UUID applicationId = UUID.randomUUID();
     UUID linkedApplicationId = UUID.randomUUID();
     UUID groupId = UUID.randomUUID();
-    var application =
-        ApplicationReadModel.builder().applicationId(applicationId).linkedGroupId(groupId).build();
-    var group =
-        LinkedApplicationGroupReadModel.builder()
-            .groupId(groupId)
-            .leadApplicationId(applicationId)
-            .memberIds(List.of(applicationId, linkedApplicationId))
-            .build();
-    when(groupReadRepository.findById(groupId)).thenReturn(Optional.of(group));
-    when(priorAuthorityReadRepository.findAllByApplicationIdIn(List.of(applicationId)))
-        .thenReturn(List.of());
+    var application = ApplicationReadModel.builder().applicationId(applicationId).build();
+    var group = new LinkedApplicationGroupState();
+    LinkedApplicationGroupEvolve.apply(
+        group,
+        new LinkedApplicationGroupCreatedEvent(
+            groupId, applicationId, List.of(applicationId, linkedApplicationId), Instant.now()));
+    LinkedApplicationGroupEvolve.apply(
+        group,
+        new MemberAddedToGroupEvent(groupId, applicationId, UUID.randomUUID(), Instant.now()));
+    LinkedApplicationGroupEvolve.apply(
+        group,
+        new MemberRemovedFromGroupEvent(
+            groupId, applicationId, group.getMemberApplicationIds().getLast(), 2L, Instant.now()));
     when(listIndexRepository.findAllById(List.of(applicationId, linkedApplicationId)))
         .thenReturn(
             List.of(
@@ -134,10 +145,16 @@ class ApplicationReadModelAssemblerTest {
                     .clientLastName("Hopper")
                     .build()));
 
-    var result = assembler.assembleDetail(application);
+    var result = assembler.assembleDetail(application, NO_RELATIONS, group);
 
     assertThat(result.application()).isSameAs(application);
-    assertThat(result.linkedGroup()).isSameAs(group);
+    assertThat(application.getLinkedGroupId()).isEqualTo(groupId);
+    assertThat(application.getLeadApplicationId()).isNull();
+    assertThat(result.linkedGroup().getGroupId()).isEqualTo(groupId);
+    assertThat(result.linkedGroup().getLeadApplicationId()).isEqualTo(applicationId);
+    assertThat(result.linkedGroup().getMemberIds())
+        .containsExactly(applicationId, linkedApplicationId);
+    assertThat(result.linkedGroup().getVersion()).isEqualTo(2L);
     assertThat(result.linkedMemberDetails())
         .containsOnly(
             entry(
@@ -241,14 +258,17 @@ class ApplicationReadModelAssemblerTest {
   void givenStandaloneApplication_whenAssemblingDetail_thenSkipsGroupLookups() {
     UUID applicationId = UUID.randomUUID();
     var application = ApplicationReadModel.builder().applicationId(applicationId).build();
-    when(priorAuthorityReadRepository.findAllByApplicationIdIn(List.of(applicationId)))
-        .thenReturn(List.of());
+    var priorAuthority =
+        PriorAuthorityReadModel.builder().priorAuthorityId(UUID.randomUUID()).build();
 
-    var result = assembler.assembleDetail(application);
+    var result =
+        assembler.assembleDetail(
+            application, new ApplicationLifecycleRelations(List.of(priorAuthority), null), null);
 
     assertThat(result.linkedGroup()).isNull();
     assertThat(result.linkedMemberDetails()).isEmpty();
-    verifyNoInteractions(groupReadRepository, listIndexRepository);
+    assertThat(result.priorAuthorities()).containsExactly(priorAuthority);
+    verifyNoInteractions(groupReadRepository, listIndexRepository, priorAuthorityReadRepository);
   }
 
   @Test

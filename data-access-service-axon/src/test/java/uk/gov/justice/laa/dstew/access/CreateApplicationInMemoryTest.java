@@ -472,7 +472,7 @@ class CreateApplicationInMemoryTest {
 
     var processors = axonConfiguration.getComponents(StreamingEventProcessor.class);
     assertThat(processors.get("application-projection")).isNotNull();
-    assertThat(processors.get("lifecycle-stream")).isNotNull();
+    assertThat(processors.get("lifecycle-stream")).isNull();
   }
 
   @Test
