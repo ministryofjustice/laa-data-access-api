@@ -4,15 +4,19 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.queryhandling.annotation.QueryHandler;
+import org.axonframework.modelling.StateManager;
 import org.axonframework.modelling.annotation.InjectEntity;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupAggregate;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
+import uk.gov.justice.laa.dstew.access.query.lifecycle.LifecycleStreamReader;
 
 /**
  * Answers single-Application reads from its aggregate, folded from its events and their content, so
@@ -24,6 +28,7 @@ import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 public class ApplicationQueryHandler {
 
   private final ApplicationReadModelAssembler assembler;
+  private final LifecycleStreamReader lifecycleStreamReader;
 
   /**
    * Returns the submitted Application and its related data, or {@code null} if it does not exist,
@@ -32,10 +37,29 @@ public class ApplicationQueryHandler {
   @QueryHandler
   public @Nullable ApplicationDetailResult handle(
       FindApplicationDetailQuery query,
-      @InjectEntity(idProperty = "applicationId") @Nullable ApplicationAggregate aggregate) {
+      @InjectEntity(idProperty = "applicationId") @Nullable ApplicationAggregate aggregate,
+      StateManager stateManager,
+      ProcessingContext context) {
     return assembler
         .fromAggregate(aggregate, query.accessScope())
-        .map(assembler::assembleDetail)
+        .map(
+            application -> {
+              var relations =
+                  ApplicationLifecycleRelations.fold(
+                      application.getApplicationId(),
+                      lifecycleStreamReader.read(application.getApplicationId()));
+              var group =
+                  relations.linkedGroupId() == null
+                      ? null
+                      : stateManager
+                          .loadEntity(
+                              LinkedApplicationGroupAggregate.class,
+                              relations.linkedGroupId(),
+                              context)
+                          .join()
+                          .getState();
+              return assembler.assembleDetail(application, relations, group);
+            })
         .orElse(null);
   }
 

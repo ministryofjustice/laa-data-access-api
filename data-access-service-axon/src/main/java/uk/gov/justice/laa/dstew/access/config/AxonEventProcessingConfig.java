@@ -41,10 +41,16 @@ public class AxonEventProcessingConfig {
     return projectionProcessor(ApplicationProjection.class, separator, store, converter);
   }
 
-  /** Writes lifecycle stream pointers; it needs no content, only IDs and timestamps. */
+  /**
+   * Writes lifecycle stream pointers in the appending transaction, so an Application's detail view
+   * sees relations recorded by other aggregates as soon as the command commits. It needs no
+   * content, only IDs and timestamps. It cannot replay; {@code LifecycleStreamBackfill} rebuilds.
+   */
   @Bean
   EventProcessorDefinition lifecycleStreamProcessor() {
-    return pooledStreamingProcessor(LifecycleStreamProjection.PROCESSING_GROUP);
+    return EventProcessorDefinition.subscribingMatching(LifecycleStreamProjection.PROCESSING_GROUP)
+        .customized(
+            configuration -> configuration.errorHandler(PropagatingErrorHandler.instance()));
   }
 
   @Bean

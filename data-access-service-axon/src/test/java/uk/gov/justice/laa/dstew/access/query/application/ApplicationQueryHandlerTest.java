@@ -2,6 +2,7 @@ package uk.gov.justice.laa.dstew.access.query.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreatedEventFixture.applicationCreatedEvent;
 
@@ -11,6 +12,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import org.axonframework.messaging.core.MessageType;
+import org.axonframework.messaging.eventhandling.EventMessage;
+import org.axonframework.messaging.eventhandling.GenericEventMessage;
+import org.axonframework.modelling.StateManager;
 import org.junit.jupiter.api.Test;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
@@ -19,11 +25,18 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationEvolve;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupAggregate;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupCreatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupEvolve;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupState;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorAuthorityDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
+import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityReadRepository;
+import uk.gov.justice.laa.dstew.access.query.lifecycle.LifecycleStreamReader;
 import uk.gov.justice.laa.dstew.access.query.utils.security.OfficeCodeReadAccessScope;
 import uk.gov.justice.laa.dstew.access.query.utils.security.ReadAccessScope;
 import uk.gov.justice.laa.dstew.access.query.utils.security.UnrestrictedReadAccessScope;
@@ -40,14 +53,19 @@ class ApplicationQueryHandlerTest {
       mock(LinkedApplicationGroupReadRepository.class);
   private final PriorAuthorityReadRepository priorAuthorityReadRepository =
       mock(PriorAuthorityReadRepository.class);
+  private final ApplicationListIndexReadRepository listIndexRepository =
+      mock(ApplicationListIndexReadRepository.class);
+  private final LifecycleStreamReader lifecycleStreamReader = mock(LifecycleStreamReader.class);
+  private final StateManager stateManager = mock(StateManager.class);
   private final ApplicationQueryHandler handler =
       new ApplicationQueryHandler(
           new ApplicationReadModelAssembler(
               mock(ApplicationDataStore.class),
               applicationReadRepository,
               groupReadRepository,
-              mock(ApplicationListIndexReadRepository.class),
-              priorAuthorityReadRepository));
+              listIndexRepository,
+              priorAuthorityReadRepository),
+          lifecycleStreamReader);
 
   private final ApplicationCreatedEvent created = applicationCreatedEvent(APPLICATION_ID);
   private final Instant startedAt = created.occurredAt().minusSeconds(3600);
@@ -60,7 +78,9 @@ class ApplicationQueryHandlerTest {
     ApplicationDetailResult detail =
         handler.handle(
             new FindApplicationDetailQuery(APPLICATION_ID, ALL),
-            aggregateOf(draftStarted(), created, note(notedAt)));
+            aggregateOf(draftStarted(), created, note(notedAt)),
+            stateManager,
+            null);
 
     ApplicationReadModel application = detail.application();
     assertThat(application.getApplicationId()).isEqualTo(APPLICATION_ID);
@@ -73,6 +93,66 @@ class ApplicationQueryHandlerTest {
     assertThat(application.getModifiedAt()).isEqualTo(notedAt);
     assertThat(application.getLinkedGroupId()).isNull();
     assertThat(detail.linkedGroup()).isNull();
+  }
+
+  @Test
+  void
+      givenRelationsInLifecycleStream_whenDetailQueried_thenTakesThemFromStreamAndGroupAggregate() {
+    UUID priorAuthorityId = UUID.randomUUID();
+    UUID groupId = UUID.randomUUID();
+    UUID leadId = UUID.randomUUID();
+    var groupCreated =
+        new LinkedApplicationGroupCreatedEvent(
+            groupId, leadId, List.of(leadId, APPLICATION_ID), created.occurredAt());
+    when(applicationReadRepository.findById(APPLICATION_ID)).thenReturn(Optional.empty());
+    when(lifecycleStreamReader.read(APPLICATION_ID))
+        .thenReturn(
+            List.of(
+                message(
+                    new PriorAuthorityDraftStartedEvent(
+                        priorAuthorityId, APPLICATION_ID, "EXPERT", 1, created.occurredAt())),
+                message(groupCreated)));
+    var group = mock(LinkedApplicationGroupAggregate.class);
+    var groupState = new LinkedApplicationGroupState();
+    LinkedApplicationGroupEvolve.apply(groupState, groupCreated);
+    when(group.getState()).thenReturn(groupState);
+    when(stateManager.loadEntity(LinkedApplicationGroupAggregate.class, groupId, null))
+        .thenReturn(CompletableFuture.completedFuture(group));
+    when(listIndexRepository.findAllById(List.of(leadId, APPLICATION_ID)))
+        .thenReturn(List.of(member(leadId), member(APPLICATION_ID)));
+
+    ApplicationDetailResult detail =
+        handler.handle(
+            new FindApplicationDetailQuery(APPLICATION_ID, ALL),
+            aggregateOf(created),
+            stateManager,
+            null);
+
+    assertThat(detail.priorAuthorities())
+        .singleElement()
+        .satisfies(
+            priorAuthority -> {
+              assertThat(priorAuthority.getPriorAuthorityId()).isEqualTo(priorAuthorityId);
+              assertThat(priorAuthority.getStatus()).isEqualTo("DRAFT");
+            });
+    assertThat(detail.linkedGroup().getGroupId()).isEqualTo(groupId);
+    assertThat(detail.application().getLinkedGroupId()).isEqualTo(groupId);
+    assertThat(detail.application().getLeadApplicationId()).isEqualTo(leadId);
+    verifyNoInteractions(priorAuthorityReadRepository, groupReadRepository);
+  }
+
+  private static EventMessage message(Object payload) {
+    return new GenericEventMessage(new MessageType(payload.getClass()), payload);
+  }
+
+  private static ApplicationListIndexReadModel member(UUID applicationId) {
+    return ApplicationListIndexReadModel.builder()
+        .applicationId(applicationId)
+        .laaReference("LAA-" + applicationId)
+        .status("APPLICATION_SUBMITTED")
+        .clientFirstName("Ada")
+        .clientLastName("Lovelace")
+        .build();
   }
 
   @Test
@@ -102,19 +182,30 @@ class ApplicationQueryHandlerTest {
   void givenUnreadableApplication_whenDetailQueried_thenReturnsNull() {
     ReadAccessScope otherOffice = new OfficeCodeReadAccessScope(Set.of("9Z999Z"));
 
-    assertThat(handler.handle(new FindApplicationDetailQuery(APPLICATION_ID, ALL), null)).isNull();
     assertThat(
             handler.handle(
-                new FindApplicationDetailQuery(APPLICATION_ID, ALL), aggregateOf(draftStarted())))
+                new FindApplicationDetailQuery(APPLICATION_ID, ALL), null, stateManager, null))
         .isNull();
     assertThat(
             handler.handle(
                 new FindApplicationDetailQuery(APPLICATION_ID, ALL),
-                aggregateOf(withoutContent(created))))
+                aggregateOf(draftStarted()),
+                stateManager,
+                null))
         .isNull();
     assertThat(
             handler.handle(
-                new FindApplicationDetailQuery(APPLICATION_ID, otherOffice), aggregateOf(created)))
+                new FindApplicationDetailQuery(APPLICATION_ID, ALL),
+                aggregateOf(withoutContent(created)),
+                stateManager,
+                null))
+        .isNull();
+    assertThat(
+            handler.handle(
+                new FindApplicationDetailQuery(APPLICATION_ID, otherOffice),
+                aggregateOf(created),
+                stateManager,
+                null))
         .isNull();
     assertThat(
             handler.handle(

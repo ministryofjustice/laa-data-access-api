@@ -72,8 +72,8 @@ Controller → mapper / use case
 | Consumer | Annotation / config | Timing | May do I/O? | Replayed? | Examples |
 |---|---|---|---|---|---|
 | Aggregate fold | `@EventSourcingHandler` → `*Evolve` | Every aggregate load | **No** | On every load | `ApplicationAggregate.on(...)` |
-| Read projection | `@EventHandler` on a `@Namespace` bound to a **pooled streaming** processor (`AxonEventProcessingConfig`) | Async, after commit; may lag | Yes (DB) | Yes — reset + replay | `ApplicationProjection`, `LifecycleStreamProjection`, `ApplicationListIndexProjection`, `LinkedApplicationGroupProjection`, `WorkListProjection`, `PriorAuthorityProjection` |
-| Synchronous reaction | `@EventHandler` on a **subscribing** processor with `PropagatingErrorHandler` | Inside the command's unit of work; failure rolls the command back | Deliberately | No | `ApplicationGroupRouteProjection` (`application-group-route`), `WorkItemRouteProjection` (`work-item-route`), `ApplicationSubmittedEventRouter` (`application-submitted-publisher`, SNS on `AFTER_COMMIT`) |
+| Read projection | `@EventHandler` on a `@Namespace` bound to a **pooled streaming** processor (`AxonEventProcessingConfig`) | Async, after commit; may lag | Yes (DB) | Yes — reset + replay | `ApplicationProjection`, `ApplicationListIndexProjection`, `LinkedApplicationGroupProjection`, `WorkListProjection`, `PriorAuthorityProjection` |
+| Synchronous reaction | `@EventHandler` on a **subscribing** processor with `PropagatingErrorHandler` | Inside the command's unit of work; failure rolls the command back | Deliberately | No | `ApplicationGroupRouteProjection` (`application-group-route`), `WorkItemRouteProjection` (`work-item-route`), `LifecycleStreamProjection` (`lifecycle-stream`), `ApplicationSubmittedEventRouter` (`application-submitted-publisher`, SNS on `AFTER_COMMIT`) |
 
 Processor wiring is in `config/AxonEventProcessingConfig`. A new `@Namespace` that is not declared
 there gets Axon's default processor settings, so declare it explicitly if you need
@@ -187,7 +187,9 @@ bean in `AxonEventProcessingConfig`. No change to aggregate or existing projecti
 * **Multiple projections consume the same events independently** (`application-projection`,
   `application-list-index-projection`, `lifecycle-stream`, `work-list-projection`,
   group, prior authority). A new/changed event usually needs to be considered for all of them;
-  they can lag one another.
+  the streaming ones can lag one another. `lifecycle-stream` is subscribing: it writes in the
+  command transaction, a failure fails the command, and it is rebuilt by
+  `LifecycleStreamBackfill`, not replay.
 * **`@SequencingPolicy`** on `ApplicationProjection` and `ApplicationListIndexProjection` serialises
   handlers for ordering (creation vs. membership events). New handlers there inherit that ordering.
 * **Draft lifecycle**: an Application in draft has `state.status == null`; documents upload before
