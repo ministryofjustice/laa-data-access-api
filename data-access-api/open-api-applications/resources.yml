@@ -537,7 +537,6 @@ paths:
       description: |
         This temporary endpoint exists only to support end-to-end testing. It will be replaced by
         a permanent certificate API.
-      deprecated: true
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
         - name: id
