@@ -103,6 +103,25 @@ class ApplicationCertificateReplacementIntegrationTest extends BaseIntegrationTe
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isEqualTo(objectMapper.readValue(replacement, Map.class));
     assertThat(certificateUpdateCount(applicationId)).isEqualTo(3);
+    await()
+        .atMost(10, TimeUnit.SECONDS)
+        .untilAsserted(
+            () ->
+                assertThat(
+                        jdbcTemplate.queryForObject(
+                            """
+                            SELECT count(*)
+                            FROM axon.lifecycle_stream lifecycle
+                            JOIN axon.domain_event_entry event
+                              ON event.event_identifier = lifecycle.event_identifier
+                            WHERE lifecycle.genesis_id = ?
+                              AND event.aggregate_identifier = ?
+                              AND event.payload_type = 'access.ApplicationCertificateUpdated'
+                            """,
+                            Long.class,
+                            applicationId,
+                            applicationId.toString()))
+                    .isEqualTo(3L));
     Map<String, Object> storedEvent = storedCertificateUpdate(applicationId);
     assertThat(storedEvent.get("payload").toString()).doesNotContain("certificate");
     assertThat(storedEvent.get("content").toString())

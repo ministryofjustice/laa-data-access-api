@@ -15,6 +15,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupCreatedEvent;
@@ -71,6 +72,10 @@ public class GenesisIdsTest {
             new ApplicationDecisionMadeEvent(
                 APP, 1L, 1L, "GRANTED", AutoGrantedState.MANUAL, OCCURRED_AT),
             APP),
+        scoped(
+            new ApplicationCertificateUpdatedEvent(APP, 2L, OCCURRED_AT, Map.of("number", "123")),
+            APP),
+        scoped(new ApplicationCertificateUpdatedEvent(APP, 2L, OCCURRED_AT, null), APP),
         scoped(
             new ApplicationDocumentUploadedEvent(APP, ID, "T", OCCURRED_AT, 1L, "ct", "cs", "svc"),
             APP),
