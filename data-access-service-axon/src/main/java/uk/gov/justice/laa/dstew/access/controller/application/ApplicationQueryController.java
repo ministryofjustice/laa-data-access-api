@@ -1,6 +1,7 @@
 package uk.gov.justice.laa.dstew.access.controller.application;
 
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 import uk.gov.justice.laa.dstew.access.api.ApplicationQueryApi;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
+import uk.gov.justice.laa.dstew.access.model.ApplicationDocumentResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationHistoryResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationNotesResponse;
@@ -18,6 +20,7 @@ import uk.gov.justice.laa.dstew.access.model.ApplicationSortBy;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.model.ApplicationSummaryResponse;
 import uk.gov.justice.laa.dstew.access.model.AutoGranted;
+import uk.gov.justice.laa.dstew.access.model.DocumentType;
 import uk.gov.justice.laa.dstew.access.model.DomainEventType;
 import uk.gov.justice.laa.dstew.access.model.GetApplicationById200Response;
 import uk.gov.justice.laa.dstew.access.model.ServiceName;
@@ -118,6 +121,23 @@ public class ApplicationQueryController implements ApplicationQueryApi {
           new ApplicationDraftResponse(
               draft.applicationId(), draft.applicationContent(), draft.draftVersion());
       response.setMetadata(draft.metadata());
+      response.setUploadedDocuments(
+          draft.uploadedDocuments().stream()
+              .map(
+                  document ->
+                      new ApplicationDocumentResponse()
+                          .documentId(document.documentId())
+                          .documentType(
+                              document.documentType() == null
+                                  ? null
+                                  : DocumentType.fromValue(document.documentType()))
+                          .fileName(document.fileName())
+                          .uploadedAt(document.uploadedAt().atOffset(ZoneOffset.UTC))
+                          .size(document.size())
+                          .contentType(document.mediaType())
+                          .checksum(document.checksum())
+                          .sourceService(document.sourceService()))
+              .toList());
       return ResponseEntity.ok(response);
     }
     ApplicationDetailResult detail = applicationQueryUseCase.getApplicationDetail(id);

@@ -116,7 +116,7 @@ class ApplicationDraftV1CommandMapperTest {
             metadata,
             2L,
             null);
-    var result = new ApplicationDraftResult(id, content, metadata, 2L);
+    var result = new ApplicationDraftResult(id, content, metadata, 2L, List.of());
 
     assertThat(create.toString()).contains(id.toString()).doesNotContain("private", "reference");
     assertThat(update.toString()).contains(id.toString()).doesNotContain("private", "reference");

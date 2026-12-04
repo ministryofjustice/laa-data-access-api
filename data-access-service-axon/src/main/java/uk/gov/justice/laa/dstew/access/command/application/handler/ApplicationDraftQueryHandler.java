@@ -7,6 +7,8 @@ import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftResult;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccessQuery;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccessResult;
 import uk.gov.justice.laa.dstew.access.command.application.draft.DraftDocumentResult;
 import uk.gov.justice.laa.dstew.access.command.application.draft.FindApplicationDraftQuery;
 import uk.gov.justice.laa.dstew.access.command.application.draft.FindDraftDocumentQuery;
@@ -16,6 +18,16 @@ import uk.gov.justice.laa.dstew.access.document.ApplicationDocumentMapper;
 /** Answers draft questions by loading the Application aggregate. */
 @Component
 public class ApplicationDraftQueryHandler {
+
+  /** Loads draft existence and retained ownership from the aggregate, not a projection. */
+  @QueryHandler
+  public ApplicationDraftUploadAccessResult handle(
+      ApplicationDraftUploadAccessQuery query,
+      @InjectEntity(idProperty = "applicationId") @Nullable ApplicationAggregate application) {
+    boolean exists = ApplicationCommandHandlerSupport.findDraft(application).isPresent();
+    return new ApplicationDraftUploadAccessResult(
+        exists, exists ? application.getState().getOfficeCode() : null);
+  }
 
   /** Reads draft document metadata from committed events, independently of projections. */
   @QueryHandler
@@ -55,7 +67,18 @@ public class ApplicationDraftQueryHandler {
                     query.applicationId(),
                     draft.applicationContent(),
                     application.getState().getDraftMetadata(),
-                    application.getState().getDraftVersion()))
+                    application.getState().getDraftVersion(),
+                    application.getState().getUploadedDocuments().stream()
+                        .filter(document -> !document.deleted())
+                        .map(
+                            document ->
+                                ApplicationDocumentMapper.toEvidenceDocument(
+                                    document,
+                                    application
+                                        .getState()
+                                        .getDraftDocumentFilenames()
+                                        .get(document.documentId())))
+                        .toList()))
         .orElse(ApplicationDraftResult.NONE);
   }
 

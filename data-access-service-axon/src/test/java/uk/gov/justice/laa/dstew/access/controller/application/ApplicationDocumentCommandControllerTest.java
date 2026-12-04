@@ -14,7 +14,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
 import uk.gov.justice.laa.dstew.access.command.application.document.UploadDocumentUseCase;
 import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
-import uk.gov.justice.laa.dstew.access.model.DocumentType;
 import uk.gov.justice.laa.dstew.access.model.UploadApplicationDocumentResponse;
 
 /** Verifies that each controller endpoint delegates to the appropriate use case. */
@@ -27,6 +26,31 @@ public class ApplicationDocumentCommandControllerTest {
   void setUp() {
     uploadDocumentUseCase = mock(UploadDocumentUseCase.class);
     controller = new ApplicationDocumentCommandController(uploadDocumentUseCase);
+  }
+
+  @Test
+  void givenUnassignedType_whenUpload_thenRecordsAnUntypedDocument() {
+    UUID id = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "test.pdf", "application/pdf", "content".getBytes());
+    when(uploadDocumentUseCase.execute(id, file, null, "CIVIL_APPLY"))
+        .thenReturn(
+            new DocumentUploadResult(
+                UUID.randomUUID(),
+                "test.pdf",
+                "PDF",
+                "application/pdf",
+                7L,
+                Instant.parse("2026-09-28T15:10:27Z"),
+                "CIVIL_APPLY",
+                "checksum"));
+
+    assertThat(
+            controller
+                .uploadApplicationDocument(
+                    uk.gov.justice.laa.dstew.access.model.ServiceName.CIVIL_APPLY, id, file, null)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
   }
 
   @Test
@@ -54,7 +78,7 @@ public class ApplicationDocumentCommandControllerTest {
             uk.gov.justice.laa.dstew.access.model.ServiceName.CIVIL_APPLY,
             id,
             file,
-            DocumentType.GATEWAY_EVIDENCE);
+            "GATEWAY_EVIDENCE");
 
     verify(uploadDocumentUseCase).execute(id, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY");
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);

@@ -80,6 +80,12 @@ class ApplicationAggregateDraftTest {
                     registry ->
                         registry
                             .registerComponent(
+                                uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy
+                                    .class,
+                                configuration ->
+                                    new uk.gov.justice.laa.dstew.access.security
+                                        .OfficeCodeWriteAccessPolicy())
+                            .registerComponent(
                                 ApplicationDataStore.class, configuration -> applicationDataStore)
                             .registerComponent(
                                 ApplicationCreationDetailsFactory.class,
@@ -503,6 +509,11 @@ class ApplicationAggregateDraftTest {
         "application/pdf",
         "checksum",
         "CIVIL_APPLY",
-        "client-report.pdf");
+        "client-report.pdf",
+        new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+            java.util.Optional.empty(),
+            java.util.Set.of("access_as_user"),
+            java.util.Set.of(),
+            java.util.Set.of()));
   }
 }
