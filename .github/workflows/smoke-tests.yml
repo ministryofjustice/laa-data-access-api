@@ -96,7 +96,6 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
           LAA_BDD_BASE_URL: http://localhost:8080
           LAA_BDD_TOKEN_URL: http://localhost:9998/entra/token
           # Must match the issuer the API validates against (ENTRA_ISSUER_URI in-cluster)
@@ -113,6 +112,7 @@ jobs:
           done
           ./gradlew :data-access-service-axon:bddTest \
             -Dcucumber.filter.tags='@smoke' \
+            -Dreport.customfields.environment=uat \
             --rerun-tasks \
             --console=plain
 
@@ -142,6 +142,15 @@ jobs:
             data-access-service-axon/build/reports/tests/bddTest/
             data-access-service-axon/build/test-results/bddTest/
             data-access-service-axon/build/reports/smoke-stack/
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload Serenity report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: serenity-report
+          path: data-access-service-axon/target/site/serenity/
           retention-days: 14
           if-no-files-found: warn
 

@@ -63,11 +63,6 @@ public final class WorkListSteps {
     context.assignmentVersion(item.path("assignmentVersion").asLong());
   }
 
-  @Then("the prior authority is eventually absent from the work list")
-  public void priorAuthorityIsAbsent() {
-    workList.awaitItemAbsent(context.priorAuthorityId());
-  }
-
   private void selectItem(String type, UUID itemId) {
     JsonNode item = workList.awaitUnassignedItem(type, itemId);
     context.workItemId(UUID.fromString(item.path("itemId").asText()));

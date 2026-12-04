@@ -26,7 +26,7 @@ details. The environment has:
 * the published candidate Axon image that subsequent application deployments use
 
 The framework uses Cucumber 7, JUnit 5, PicoContainer for scenario-scoped dependency injection,
-and Playwright's HTTP client. It exercises the API, PostgreSQL, OAuth2 resource-server security,
+and REST Assured. It exercises the API, PostgreSQL, OAuth2 resource-server security,
 and the SDS document boundary together.
 
 ## Running the BDD Tests
@@ -88,9 +88,23 @@ matching method.
 Tags, such as `@smoke`, `@application`, and `@prior-authority`, classify scenarios
 and can be used to select runs.
 
-For example, `application-prior-authority-lifecycle.feature` describes the lifecycle in business
-language. Its `Given I am logged in as "smoke-test"` step obtains a token, while its `When` and
-`Then` steps invoke and verify the live API. 
+For example, `draftApplicationJourney.feature` describes creating, documenting and submitting a
+draft application in business language. Its `Given I am logged in as "smoke-test"` step obtains a
+token, while its `When` and `Then` steps invoke and verify the live API. 
+
+## Journeys
+
+Each feature file covers one journey.
+
+| Feature file | Covers |
+| --- | --- |
+| `draftApplicationJourney.feature` | Create a draft application, upload a document and submit it |
+| `applicationDecisionJourney.feature` | Assign a manually granted application to yourself, decide it as `GRANTED` or `REFUSED`, or unassign it |
+| `applicationUpdateAndNoteJourney.feature` | Add a note to a submitted application |
+| `applicationLinkAndMakeLeadJourney.feature` | Link applications into a group, unlink one (including from a group of three), and change the group's lead |
+| `applicationGroupAssignmentJourney.feature` | Assign or unassign one application in a linked group and see the whole group follow, including an application that joins or becomes ready in an assigned group |
+| `priorAuthorityApplication.feature` | Update a prior authority draft, upload, retype and delete its documents, and submit it |
+| `PrioAuthorityApplicationDecisionJourney.feature` | Assign a submitted prior authority to yourself, decide it as `GRANTED` or `REFUSED`, or unassign it |
 
 ## Structure
 
@@ -98,8 +112,7 @@ The `bddTest` Gradle source set keeps black-box tests separate from unit and int
 `RunCucumberTest` is the JUnit Platform suite: it selects the Cucumber engine and every feature
 below the `features` classpath resource.
 
-* Feature files: `src/bddTest/resources/features/`. Arrange related scenarios in subdirectories;
-  the current smoke scenario is in `features/smoke/`.
+* Feature files: `src/bddTest/resources/features/`. Arrange related scenarios in subdirectories.
 * Java implementation: `src/bddTest/java/uk/gov/justice/laa/dstew/access/bdd/`.
 * Reports: `build/reports/cucumber/` after a run.
 
@@ -111,6 +124,13 @@ application creation, upload, submission and decisions, `PriorAuthoritySteps` dr
 prior-authority actions, and `WorkListSteps` finds, assigns, and unassigns work-list items. Step
 methods use Cucumber annotations such as `@Given`, `@When`, and `@Then`; parameters in annotation
 expressions, for example `{string}`, receive quoted values from Gherkin.
+
+The journey-specific step classes (`TestDraftApplicationJourneySteps`,
+`TestApplicationDecisionJourneySteps`, `TestApplicationUpdateAndNoteJourneySteps`,
+`TestApplicationLinkAndMakeLeadJourneySteps`, `TestApplicationGroupAssignmentJourneySteps`,
+`TestPriorAuthorityApplicationSteps` and
+`PriorAuthorityApplicationDecisionJourney`) hold the steps written for one feature file. They reuse
+the shared step classes above through constructor injection rather than repeating API calls.
 
 ### `fixtures`
 
@@ -127,7 +147,7 @@ across step definitions.
 
 ### `support`
 
-Shared technical helpers live here. `ApiClient` is the authenticated Playwright HTTP client,
+Shared technical helpers live here. `ApiClient` is the authenticated REST Assured HTTP client,
 `AuthTokenProvider` obtains mock Entra tokens, `HttpPolling` waits for asynchronous projections,
 `ApiResponse` normalises HTTP responses, and `ScenarioContext` holds identifiers, versions, the
 current office code, and the latest response for one scenario.
@@ -141,7 +161,7 @@ stack.
 ### `hooks`
 
 `ScenarioHooks` runs around every scenario. It validates the scenario's configuration when the
-client is constructed and closes the Playwright request context afterwards.
+client is constructed.
 
 ### Root package
 
