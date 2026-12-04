@@ -604,13 +604,11 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
 
   private UUID grantedApplication() {
     var applicationId = UUID.randomUUID();
-    var createResponse =
-        restTemplate.postForEntity(
-            url("/api/v0/applications"),
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class);
-    assertThat(createResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate,
+        url(""),
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
     projectionAwaiter.awaitApplication(applicationId);
 
     var grantResponse =

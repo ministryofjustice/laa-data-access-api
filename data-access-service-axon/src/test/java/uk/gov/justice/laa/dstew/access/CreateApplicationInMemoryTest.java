@@ -96,12 +96,11 @@ class CreateApplicationInMemoryTest {
   void givenAutoGrantOrOboCaller_whenReadingAndRecordingOutcome_thenSucceeds(
       String token, String outcome) {
     UUID applicationId = UUID.randomUUID();
-    applicationId(
-        restTemplate.postForEntity(
-            "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class));
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate,
+        "",
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
     awaitProjection(applicationId);
     HttpHeaders serviceHeaders = headers(token);
 
@@ -152,7 +151,7 @@ class CreateApplicationInMemoryTest {
           .as("GET %s", path)
           .isEqualTo(HttpStatus.FORBIDDEN);
     }
-    for (String path : List.of(applicationPath, applicationPath + "/decision")) {
+    for (String path : List.of(applicationPath + "/decision")) {
       assertThat(
               restTemplate
                   .exchange(
@@ -167,10 +166,16 @@ class CreateApplicationInMemoryTest {
     assertThat(
             restTemplate
                 .postForEntity(
-                    "/api/v0/applications",
-                    new HttpEntity<>(
-                        validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID()),
-                        serviceHeaders),
+                    "/api/v0/application-drafts",
+                    new HttpEntity<>(Map.of(), serviceHeaders),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    "/api/v0/application-drafts/" + UUID.randomUUID() + "/submit",
+                    new HttpEntity<>(serviceHeaders),
                     String.class)
                 .getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
@@ -348,12 +353,11 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenCreatedApplication_whenGetApplicationHistory_thenReturnsApiVisibleEvents() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(
-        restTemplate.postForEntity(
-            "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class));
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate,
+        "",
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
     awaitHistoryTypes(applicationId, "APPLICATION_CREATED");
 
     ResponseEntity<ApplicationHistoryResponse> response =
@@ -379,12 +383,11 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenNonMatchingEventType_whenGetApplicationHistory_thenReturnsEmptyEvents() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(
-        restTemplate.postForEntity(
-            "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class));
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate,
+        "",
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
     awaitHistoryTypes(applicationId, "APPLICATION_CREATED");
 
     ResponseEntity<ApplicationHistoryResponse> response =
@@ -478,12 +481,11 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenSubmittedApplication_whenMarkedReady_thenOnlyFalseOutcomeEntersManualList() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(
-        restTemplate.postForEntity(
-            "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class));
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate,
+        "",
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
     awaitProjection(applicationId);
 
     ResponseEntity<ApplicationResponse> directBeforeReady =
@@ -575,12 +577,11 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenSubmittedApplication_whenAutomaticallyGranted_thenCompleteDecisionIsRecorded() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(
-        restTemplate.postForEntity(
-            "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class));
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate,
+        "",
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
     ApplicationResponse created =
         restTemplate
             .exchange(
@@ -639,12 +640,11 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenVersionlessManualOutcome_whenMarkedReady_thenUsesCurrentApplication() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(
-        restTemplate.postForEntity(
-            "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class));
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate,
+        "",
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
 
     ResponseEntity<String> response =
         restTemplate.exchange(
@@ -681,12 +681,11 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenAutomaticallyGrantedApplication_whenMarkedReady_thenReturnsConflict() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(
-        restTemplate.postForEntity(
-            "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class));
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate,
+        "",
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
     ResponseEntity<Void> autoGrantResponse =
         restTemplate.exchange(
             "/api/v0/applications/" + applicationId + "/auto-grant-outcome",
@@ -790,10 +789,9 @@ class CreateApplicationInMemoryTest {
     ApplicationCreateRequest request =
         validCreateApplicationRequest(applicationId, applyProceedingId);
 
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "/api/v0/applications", new HttpEntity<>(request, headers()), Void.class);
-    UUID createdApplicationId = applicationId(response);
+    UUID createdApplicationId =
+        uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+            restTemplate, "", headers(), request);
     ApplicationReadModel projected = awaitProjection(createdApplicationId);
 
     assertThat(projected.getLeadApplicationId()).isNull();
@@ -834,13 +832,12 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenCreatedApplication_whenGetApplications_thenReturnsSummary() {
     UUID applicationId = UUID.randomUUID();
-    ResponseEntity<Void> postResponse =
-        restTemplate.postForEntity(
-            "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class);
-    UUID createdApplicationId = applicationId(postResponse);
+    UUID createdApplicationId =
+        uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+            restTemplate,
+            "",
+            headers(),
+            validCreateApplicationRequest(applicationId, UUID.randomUUID()));
     awaitProjection(createdApplicationId);
 
     ResponseEntity<ApplicationSummaryResponse> response =
@@ -890,11 +887,8 @@ class CreateApplicationInMemoryTest {
             .potentialDuplicates(potentialDuplicates)
             .build();
 
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "/api/v0/applications", new HttpEntity<>(request, headers()), Void.class);
-
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate, "", headers(), request);
     ApplicationReadModel projected = awaitProjection(applicationId);
 
     assertThat(projected.getApplicationId()).isEqualTo(applicationId);

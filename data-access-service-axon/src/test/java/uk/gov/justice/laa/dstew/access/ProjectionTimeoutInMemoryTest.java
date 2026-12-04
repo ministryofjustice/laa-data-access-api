@@ -136,12 +136,8 @@ class ProjectionTimeoutInMemoryTest {
     ApplicationCreateRequest createRequest =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
     HttpHeaders headers = headers();
-    assertThat(
-            restTemplate
-                .postForEntity(
-                    "/api/v0/applications", new HttpEntity<>(createRequest, headers), Void.class)
-                .getStatusCode())
-        .isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate, "", headers, createRequest);
     awaitApplicationProjection(applicationId, headers);
 
     StreamingEventProcessor processor =
@@ -181,7 +177,7 @@ class ProjectionTimeoutInMemoryTest {
                 "SELECT COUNT(*) FROM domain_event_entry WHERE aggregate_identifier = ?",
                 Integer.class,
                 applicationId.toString()))
-        .isEqualTo(2);
+        .isEqualTo(3);
 
     processor.start().join();
     await()
@@ -207,12 +203,8 @@ class ProjectionTimeoutInMemoryTest {
     ApplicationCreateRequest createRequest =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
     HttpHeaders headers = headers();
-    assertThat(
-            restTemplate
-                .postForEntity(
-                    "/api/v0/applications", new HttpEntity<>(createRequest, headers), Void.class)
-                .getStatusCode())
-        .isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate, "", headers, createRequest);
     awaitApplicationProjection(applicationId, headers);
     ApplicationResponse created =
         restTemplate
@@ -317,7 +309,7 @@ class ProjectionTimeoutInMemoryTest {
                 "SELECT COUNT(*) FROM domain_event_entry WHERE aggregate_identifier = ?",
                 Integer.class,
                 applicationId.toString()))
-        .isEqualTo(4);
+        .isEqualTo(5);
 
     processor.start().join();
     await()

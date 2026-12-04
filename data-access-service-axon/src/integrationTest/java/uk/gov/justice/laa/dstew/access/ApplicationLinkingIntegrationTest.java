@@ -453,7 +453,18 @@ public class ApplicationLinkingIntegrationTest {
     applicationContent.put("provider", provider);
     request.setApplicationContent(applicationContent);
 
-    var response = post(request, headers());
+    var draft =
+        uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest.builder()
+            .id(request.getId())
+            .status(request.getStatus())
+            .laaReference(request.getLaaReference())
+            .applicationContent(request.getApplicationContent())
+            .build();
+    var response =
+        restTemplate.postForEntity(
+            "http://localhost:" + port + "/api/v0/application-drafts",
+            new HttpEntity<>(draft, headers()),
+            Void.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     assertThat(countRoutes(applicationId)).isZero();
@@ -1090,10 +1101,8 @@ public class ApplicationLinkingIntegrationTest {
     applicationContent.put("provider", provider);
     request.setApplicationContent(applicationContent);
 
-    var response = post(request, headers());
-
-    assertThat(response.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
-    assertThat(response.getHeaders().getLocation()).isNotNull();
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate, "http://localhost:" + port, headers(), request);
 
     projectionAwaiter.awaitApplication(applicationId);
     awaitRoute(applicationId, ApplicationGroupRouteKind.STANDALONE);
@@ -1294,13 +1303,6 @@ public class ApplicationLinkingIntegrationTest {
     applicationContent.put("client", client);
     request.setApplicationContent(applicationContent);
     return request;
-  }
-
-  private ResponseEntity<Void> post(ApplicationCreateRequest request, HttpHeaders headers) {
-    return restTemplate.postForEntity(
-        "http://localhost:" + port + "/api/v0/applications",
-        new HttpEntity<>(request, headers),
-        Void.class);
   }
 
   private HttpHeaders headers() {

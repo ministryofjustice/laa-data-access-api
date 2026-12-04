@@ -110,10 +110,8 @@ class ErrorReportingHttpBoundaryIntegrationTest {
   private void createApplication(UUID applicationId) {
     ApplicationCreateRequest request =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "/api/v0/applications", new HttpEntity<>(request, headers()), Void.class);
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate, "", headers(), request);
   }
 
   private ResponseEntity<String> linkApplicationWithRawJson(UUID sourceId, String requestBody) {

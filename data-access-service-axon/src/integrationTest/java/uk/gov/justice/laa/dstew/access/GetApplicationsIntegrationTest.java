@@ -149,14 +149,8 @@ class GetApplicationsIntegrationTest {
         List.of(Map.of("opponentType", "INDIVIDUAL", "firstName", "Rae", "lastName", "Opponent")));
     request.setApplicationContent(content);
     request.setLaaReference("DETAIL-" + applicationId);
-    assertThat(
-            restTemplate
-                .postForEntity(
-                    "http://localhost:" + port + "/api/v0/applications",
-                    new HttpEntity<>(request, headers()),
-                    Void.class)
-                .getStatusCode())
-        .isEqualTo(HttpStatus.CREATED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate, "http://localhost:" + port, headers(), request);
     awaitApplicationProjection(applicationId);
 
     ResponseEntity<ApplicationResponse> response = getApplication(applicationId);
@@ -673,22 +667,16 @@ class GetApplicationsIntegrationTest {
   }
 
   private void createApplication(UUID applicationId) {
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class);
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate,
+        "http://localhost:" + port,
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
   }
 
   private void create(ApplicationCreateRequest request) {
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(request, headers()),
-            Void.class);
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate, "http://localhost:" + port, headers(), request);
   }
 
   private ApplicationCreateRequest applicationWithClient(
@@ -706,15 +694,11 @@ class GetApplicationsIntegrationTest {
 
   private UUID createApplication(String officeCode, String laaReference) {
     UUID applicationId = UUID.randomUUID();
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(
-                    applicationId, UUID.randomUUID(), officeCode, laaReference),
-                headers()),
-            Void.class);
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate,
+        "http://localhost:" + port,
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID(), officeCode, laaReference));
     return applicationId;
   }
 

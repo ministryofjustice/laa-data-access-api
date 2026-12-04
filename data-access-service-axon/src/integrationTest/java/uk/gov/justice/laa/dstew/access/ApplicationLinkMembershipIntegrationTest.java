@@ -1138,12 +1138,8 @@ public class ApplicationLinkMembershipIntegrationTest {
     content.put("provider", provider);
     request.setApplicationContent(content);
 
-    var response =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(request, headers()),
-            Void.class);
-    assertThat(response.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate, "http://localhost:" + port, headers(), request);
     projectionAwaiter.awaitApplication(applicationId);
     awaitRoute(applicationId, ApplicationGroupRouteKind.STANDALONE);
     return applicationId;
