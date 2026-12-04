@@ -3,6 +3,7 @@ package uk.gov.justice.laa.dstew.access.command.application.handler;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.axonframework.modelling.repository.EntityNotFoundException;
@@ -113,5 +114,18 @@ final class ApplicationCommandHandlerSupport {
     }
     Object officeCode = ((Map<String, Object>) providerMap).get("officeCode");
     return officeCode instanceof String code ? code : null;
+  }
+
+  static void requireConsistentOfficeCode(String owner, Map<String, Object> content) {
+    if (owner == null
+        || owner.isBlank()
+        || content == null
+        || !(content.get("provider") instanceof Map<?, ?> provider)) {
+      return;
+    }
+    Object officeCode = provider.get("officeCode");
+    if (officeCode != null && !Objects.equals(owner, officeCode)) {
+      throw new ValidationException(List.of("provider.officeCode must match the draft owner"));
+    }
   }
 }

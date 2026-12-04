@@ -58,7 +58,10 @@ public class ApplicationDraftV1CommandController implements ApplicationDraftsV1A
       CreateApplicationDraftV1Request createApplicationDraftV1Request,
       Integer schemaVersion) {
     CreateApplicationDraftV1Command command =
-        mapper.toCreateCommand(createApplicationDraftV1Request, schemaVersion);
+        mapper.toCreateCommand(
+            createApplicationDraftV1Request,
+            schemaVersion,
+            authenticatedCallerFactory.currentCaller());
     URI location =
         ServletUriComponentsBuilder.fromCurrentContextPath()
             .path("/api/v0/applications/{applicationId}")
