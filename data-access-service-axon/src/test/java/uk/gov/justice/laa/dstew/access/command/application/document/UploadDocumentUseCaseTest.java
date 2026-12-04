@@ -118,7 +118,7 @@ class UploadDocumentUseCaseTest {
             uploadDocumentUseCase
                 .execute(applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY")
                 .documentId())
-                .isNotNull();
+        .isNotNull();
   }
 
   @ParameterizedTest
