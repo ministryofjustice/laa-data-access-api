@@ -69,14 +69,7 @@ class ProjectionTimeoutInMemoryTest {
   @Autowired private JdbcTemplate jdbcTemplate;
 
   @Test
-  void givenStoppedProjectionProcessor_whenPostApplication_thenReturnsAcceptedWithLocation() {
-    // Stop the projection processor so the command is never reflected in the read model.
-    StreamingEventProcessor processor =
-        axonConfiguration
-            .getComponents(StreamingEventProcessor.class)
-            .get("application-projection");
-    processor.shutdown().join();
-
+  void givenStoppedProjectionProcessor_whenSubmitDraft_thenReturnsAcceptedWithLocation() {
     UUID applicationId = UUID.randomUUID();
     ApplicationCreateRequest request =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
@@ -84,11 +77,28 @@ class ProjectionTimeoutInMemoryTest {
     headers.set("X-Service-Name", "CIVIL_APPLY");
     headers.set("X-Schema-Version", "1");
     headers.setBearerAuth(TestJwtDecoderConfig.BEARER_TOKEN);
+    var draft =
+        uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.draft(request);
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    "/api/v0/application-drafts", new HttpEntity<>(draft, headers), Void.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+
+    // Stop the projection processor so the command is never reflected in the read model.
+    StreamingEventProcessor processor =
+        axonConfiguration
+            .getComponents(StreamingEventProcessor.class)
+            .get("application-projection");
+    processor.shutdown().join();
 
     long startMs = System.currentTimeMillis();
     ResponseEntity<Void> response =
         restTemplate.postForEntity(
-            "/api/v0/applications", new HttpEntity<>(request, headers), Void.class);
+            "/api/v0/application-drafts/" + applicationId + "/submit",
+            new HttpEntity<>(headers),
+            Void.class);
     long elapsedMs = System.currentTimeMillis() - startMs;
 
     // Command committed → 202 because projection never appeared within the 200 ms timeout.
@@ -99,7 +109,7 @@ class ProjectionTimeoutInMemoryTest {
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM domain_event_entry "
-                    + "WHERE aggregate_identifier = ? AND sequence_number = 0",
+                    + "WHERE aggregate_identifier = ? AND sequence_number = 1",
                 Integer.class,
                 applicationId.toString()))
         .isEqualTo(1);
@@ -136,12 +146,8 @@ class ProjectionTimeoutInMemoryTest {
     ApplicationCreateRequest createRequest =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
     HttpHeaders headers = headers();
-    assertThat(
-            restTemplate
-                .postForEntity(
-                    "/api/v0/applications", new HttpEntity<>(createRequest, headers), Void.class)
-                .getStatusCode())
-        .isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate, "", headers, createRequest);
     awaitApplicationProjection(applicationId, headers);
 
     StreamingEventProcessor processor =
@@ -181,7 +187,7 @@ class ProjectionTimeoutInMemoryTest {
                 "SELECT COUNT(*) FROM domain_event_entry WHERE aggregate_identifier = ?",
                 Integer.class,
                 applicationId.toString()))
-        .isEqualTo(2);
+        .isEqualTo(3);
 
     processor.start().join();
     await()
@@ -207,12 +213,8 @@ class ProjectionTimeoutInMemoryTest {
     ApplicationCreateRequest createRequest =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
     HttpHeaders headers = headers();
-    assertThat(
-            restTemplate
-                .postForEntity(
-                    "/api/v0/applications", new HttpEntity<>(createRequest, headers), Void.class)
-                .getStatusCode())
-        .isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate, "", headers, createRequest);
     awaitApplicationProjection(applicationId, headers);
     ApplicationResponse created =
         restTemplate
@@ -317,7 +319,7 @@ class ProjectionTimeoutInMemoryTest {
                 "SELECT COUNT(*) FROM domain_event_entry WHERE aggregate_identifier = ?",
                 Integer.class,
                 applicationId.toString()))
-        .isEqualTo(4);
+        .isEqualTo(5);
 
     processor.start().join();
     await()

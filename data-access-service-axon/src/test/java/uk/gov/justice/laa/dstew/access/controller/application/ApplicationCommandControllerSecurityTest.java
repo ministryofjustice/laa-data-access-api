@@ -1,13 +1,10 @@
 package uk.gov.justice.laa.dstew.access.controller.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.validCreateApplicationRequest;
 
 import java.time.Instant;
 import java.util.List;
@@ -36,7 +33,6 @@ import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
-import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationCommand;
 import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.document.UploadDocumentUseCase;
@@ -104,40 +100,6 @@ class ApplicationCommandControllerSecurityTest {
   @MockitoBean private UnlinkApplicationCommandMapper unlinkApplicationCommandMapper;
   @MockitoBean private AuthenticatedUserId authenticatedUserId;
   @MockitoBean private AuthenticatedCallerFactory authenticatedCallerFactory;
-
-  @Test
-  void givenNoCredentials_whenCreateApplication_thenReturnsUnauthorized() {
-    HttpHeaders headers = new HttpHeaders();
-    headers.set("X-Service-Name", "CIVIL_APPLY");
-    headers.setContentType(MediaType.APPLICATION_JSON);
-
-    var response =
-        restTemplate.exchange(
-            url(), HttpMethod.POST, new HttpEntity<>(validRequest(), headers), String.class);
-
-    org.assertj.core.api.Assertions.assertThat(response.getStatusCode())
-        .isEqualTo(HttpStatus.UNAUTHORIZED);
-
-    verifyNoInteractions(commandMapper, dispatcher, projectionGateway);
-  }
-
-  @Test
-  void givenAuthenticatedJwtUser_whenCreateApplication_thenReturnsAccepted() {
-    when(commandMapper.toCommand(any(), anyInt())).thenReturn(validCommand());
-
-    HttpHeaders headers = new HttpHeaders();
-    headers.set("X-Service-Name", "CIVIL_APPLY");
-    headers.setContentType(MediaType.APPLICATION_JSON);
-    headers.setBearerAuth(UNKNOWN_ROLE_BEARER_TOKEN);
-
-    var response =
-        restTemplate.exchange(
-            url(), HttpMethod.POST, new HttpEntity<>(validRequest(), headers), String.class);
-
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
-
-    verifyNoInteractions(dispatcher);
-  }
 
   @Test
   void givenNoCredentials_whenLinkApplication_thenReturnsUnauthorized() {
@@ -283,23 +245,6 @@ class ApplicationCommandControllerSecurityTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     verify(unlinkApplicationUseCase).execute(command);
-  }
-
-  private CreateApplicationCommand validCommand() {
-    UUID applicationId = UUID.randomUUID();
-    return new CreateApplicationCommand(
-        applicationId,
-        "APPLICATION_SUBMITTED",
-        "LAA-123",
-        validRequest().getApplicationContent(),
-        "{}",
-        1,
-        "BaseCivilApplication.json",
-        null);
-  }
-
-  private uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest validRequest() {
-    return validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID());
   }
 
   private ApplicationLinkRequest validLinkRequest() {

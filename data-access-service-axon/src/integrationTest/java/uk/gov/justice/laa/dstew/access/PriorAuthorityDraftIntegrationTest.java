@@ -1782,13 +1782,11 @@ class PriorAuthorityDraftIntegrationTest {
   }
 
   private void createApplication(UUID applicationId, UUID applyProceedingId) {
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, applyProceedingId), headers()),
-            Void.class);
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate,
+        "http://localhost:" + port,
+        headers(),
+        validCreateApplicationRequest(applicationId, applyProceedingId));
   }
 
   private UUID grantedApplication() {

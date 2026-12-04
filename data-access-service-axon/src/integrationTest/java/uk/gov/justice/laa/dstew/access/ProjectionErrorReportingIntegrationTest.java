@@ -24,7 +24,6 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -88,10 +87,8 @@ class ProjectionErrorReportingIntegrationTest {
     headers.set("X-Service-Name", "CIVIL_APPLY");
     headers.set("X-Schema-Version", "1");
     headers.setBearerAuth(TestJwtDecoderConfig.BEARER_TOKEN);
-    restTemplate.postForEntity(
-        "/api/v0/applications",
-        new HttpEntity<>(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers),
-        Void.class);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate, "", headers, validCreateApplicationRequest(applicationId, UUID.randomUUID()));
   }
 
   @TestConfiguration

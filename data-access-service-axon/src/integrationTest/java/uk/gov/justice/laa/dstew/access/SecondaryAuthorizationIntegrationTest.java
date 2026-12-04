@@ -190,13 +190,11 @@ class SecondaryAuthorizationIntegrationTest {
     headers.set("X-Authorization", clientCredentialsToken("secondary-client"));
     UUID applicationId = UUID.randomUUID();
 
-    var createApplicationResponse =
-        restTemplate.postForEntity(
-            applicationUrl(),
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers),
-            Void.class);
-    assertThat(createApplicationResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate,
+        "http://localhost:" + port,
+        headers,
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
     projectionAwaiter().awaitApplication(applicationId);
 
     var grantResponse =

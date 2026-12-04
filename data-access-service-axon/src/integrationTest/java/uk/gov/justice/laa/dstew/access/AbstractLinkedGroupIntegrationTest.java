@@ -61,10 +61,8 @@ public abstract class AbstractLinkedGroupIntegrationTest extends BaseIntegration
     content.put("provider", provider);
     request.setApplicationContent(content);
 
-    var created =
-        restTemplate.postForEntity(
-            url("/api/v0/applications"), new HttpEntity<>(request, headers()), Void.class);
-    assertThat(created.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        restTemplate, url(""), headers(), request);
     awaitRoute(applicationId, ApplicationGroupRouteKind.STANDALONE);
     return applicationId;
   }
