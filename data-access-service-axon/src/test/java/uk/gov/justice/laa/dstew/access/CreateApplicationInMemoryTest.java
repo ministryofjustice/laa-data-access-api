@@ -281,7 +281,9 @@ class CreateApplicationInMemoryTest {
   }
 
   @Test
-  void givenDraftApi_whenOpenApiRequested_thenPublishesV1AndV0DraftRoutes() throws Exception {
+  void
+      givenDraftApi_whenOpenApiRequested_thenPublishesV1AndV0DraftRoutesAndDeprecatesLegacyWrites()
+          throws Exception {
     ResponseEntity<String> response = restTemplate.getForEntity("/v3/api-docs", String.class);
     JsonNode openApi = new ObjectMapper().readTree(response.getBody());
 
@@ -317,6 +319,9 @@ class CreateApplicationInMemoryTest {
         .endsWith("/SubmitApplicationDraftV1Request");
     assertThat(openApi.at("/paths/~1api~1v0~1application-drafts/post").isMissingNode()).isFalse();
     assertThat(openApi.at("/paths/~1api~1v0~1application-drafts/post/deprecated").isMissingNode())
+        .isTrue();
+    assertThat(openApi.at("/paths/~1api~1v0~1applications/post/deprecated").asBoolean()).isTrue();
+    assertThat(openApi.at("/paths/~1api~1v0~1applications~1{id}/patch/deprecated").asBoolean())
         .isTrue();
   }
 
