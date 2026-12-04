@@ -22,6 +22,8 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateResult;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.FindApplicationCertificateQuery;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationDetailResult;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationNotesResult;
@@ -34,6 +36,7 @@ import uk.gov.justice.laa.dstew.access.query.application.FindApplicationDetailQu
 import uk.gov.justice.laa.dstew.access.query.application.FindNotesForApplicationQuery;
 import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHistoryResult;
 import uk.gov.justice.laa.dstew.access.query.application.history.FindApplicationHistoryQuery;
+import uk.gov.justice.laa.dstew.access.query.utils.security.UnrestrictedReadAccessScope;
 import uk.gov.justice.laa.dstew.access.utils.BaseSecuredUseCaseTest;
 import uk.gov.justice.laa.dstew.access.utils.TestSecurityConfig;
 
@@ -153,11 +156,10 @@ class ApplicationQueryUseCaseSecurityTest extends BaseSecuredUseCaseTest {
   void givenCertificateMissing_whenGetCertificate_thenThrowsResourceNotFoundException() {
     setSecurityContext(CASEWORKER_ROLE);
     UUID applicationId = UUID.randomUUID();
-    ApplicationReadModel application =
-        ApplicationReadModel.builder().applicationId(applicationId).build();
-
-    when(queryGateway.query(any(FindApplicationByIdQuery.class), eq(ApplicationReadModel.class)))
-        .thenReturn(CompletableFuture.completedFuture(application));
+    when(accessPolicyProvider.resolve()).thenReturn(new UnrestrictedReadAccessScope());
+    when(queryGateway.query(
+            any(FindApplicationCertificateQuery.class), eq(ApplicationCertificateResult.class)))
+        .thenReturn(CompletableFuture.completedFuture(new ApplicationCertificateResult(null)));
 
     assertThatExceptionOfType(ResourceNotFoundException.class)
         .isThrownBy(() -> useCase.getCertificate(applicationId))
@@ -169,14 +171,11 @@ class ApplicationQueryUseCaseSecurityTest extends BaseSecuredUseCaseTest {
     setSecurityContext(CASEWORKER_ROLE);
     UUID applicationId = UUID.randomUUID();
     Map<String, Object> certificate = Map.of("status", "granted");
-    ApplicationReadModel application =
-        ApplicationReadModel.builder()
-            .applicationId(applicationId)
-            .certificate(certificate)
-            .build();
-
-    when(queryGateway.query(any(FindApplicationByIdQuery.class), eq(ApplicationReadModel.class)))
-        .thenReturn(CompletableFuture.completedFuture(application));
+    when(accessPolicyProvider.resolve()).thenReturn(new UnrestrictedReadAccessScope());
+    when(queryGateway.query(
+            any(FindApplicationCertificateQuery.class), eq(ApplicationCertificateResult.class)))
+        .thenReturn(
+            CompletableFuture.completedFuture(new ApplicationCertificateResult(certificate)));
 
     assertThat(useCase.getCertificate(applicationId)).isEqualTo(certificate);
   }
