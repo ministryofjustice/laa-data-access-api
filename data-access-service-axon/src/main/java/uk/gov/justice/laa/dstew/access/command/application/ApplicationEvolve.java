@@ -32,7 +32,9 @@ public final class ApplicationEvolve {
     state.schemaVersion = event.schemaVersion();
     state.requestFingerprint = event.requestFingerprint();
     state.status = event.status();
-    state.officeCode = event.officeCode();
+    if (!state.versionedDraft) {
+      state.officeCode = event.officeCode();
+    }
     state.autoGranted = AutoGrantedState.PENDING;
     state.applicationDataVersion = event.applicationDataVersion();
     state.applicationVersion = 0L;
@@ -66,7 +68,6 @@ public final class ApplicationEvolve {
   /** Applies a versioned replacement without changing previously recorded document filenames. */
   public static void apply(ApplicationState state, ApplicationDraftReplacedEvent event) {
     state.draftVersion = event.draftVersion();
-    state.officeCode = event.officeCode();
     state.laaReference = event.laaReference();
     state.draftStatus = event.status();
     state.draftApplicationContent = event.applicationContent();
@@ -178,6 +179,25 @@ public final class ApplicationEvolve {
     if (event.applicationDataVersion() != null) {
       state.applicationDataVersion = event.applicationDataVersion();
     }
+  }
+
+  /** Applies a document type change. */
+  public static void apply(ApplicationState state, ApplicationDocumentTypeUpdatedEvent event) {
+    state.uploadedDocuments.replaceAll(
+        document ->
+            document.documentId().equals(event.documentId())
+                ? document.withDocumentType(event.documentType())
+                : document);
+  }
+
+  /** Applies a document deletion. */
+  public static void apply(ApplicationState state, ApplicationDocumentDeletedEvent event) {
+    state.uploadedDocuments.replaceAll(
+        document ->
+            document.documentId().equals(event.documentId())
+                ? document.withDeleted(true)
+                : document);
+    state.draftDocumentFilenames.remove(event.documentId());
   }
 
   private static @Nullable ApplicationDataPayload createdContent(

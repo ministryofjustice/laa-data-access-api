@@ -4,6 +4,11 @@ Application and Prior Authority documents share SDS storage and HTTP download be
 their own commands, aggregates, and dedicated document queries. The legacy filename-keyed Application
 upload, update, and delete routes have been removed. Axon Application uploads use
 `POST /api/v0/applications/{id}/documents`; Prior Authority document operations remain separate.
+For an open Application draft, `PATCH /api/v0/applications/{applicationId}/documents/{documentId}`
+sets its type and `DELETE` marks it deleted. The command checks the retained Application office
+owner and requires an active document. Deletion is recorded before SDS removal; an SDS exception
+or unsuccessful deletion result is reported without restoring the document. Repeated deletion is
+not idempotent.
 
 ## Storage and identity decisions
 
@@ -79,13 +84,13 @@ sequenceDiagram
     Client->>HTTP: POST document with file
     HTTP->>UseCase: Owner ID, file, source service
     Note over UseCase: Application requires a delegated provider or caseworker scope
-    UseCase->>Draft: Require draft
+    UseCase->>Draft: Require open draft and check retained office owner
     Note over UseCase: PA also validates PDF content and parent Application grant
     UseCase->>UseCase: Generate document ID and timestamp
     UseCase->>SDS: Save owner/documentId + exact suffix
     SDS-->>UseCase: Checksum
     UseCase->>Command: Upload command including full original filename
-    Command->>Command: Check draft lifecycle and unique document ID
+    Command->>Command: Check owner, draft lifecycle and unique document ID
     Command->>Events: Append upload event; filename and fileSuffix stored as erasable content
     Note over Command,Events: PA also refreshes its synchronous draft read copy
     Events-->>Projection: Eventually project document metadata
@@ -93,14 +98,19 @@ sequenceDiagram
     HTTP-->>Client: 201 Created
 ```
 
-The Application draft check is `ApplicationDraftExistsQuery`, answered by loading the aggregate; an
-erased draft counts as absent. Prior Authority pre-checks its aggregate's open draft and keeps a
+The Application upload check is answered by loading the aggregate; an erased draft counts as absent.
+Providers must have access to the retained owner office before SDS upload and again when the command
+is recorded. Caseworkers retain their existing write access. Prior Authority pre-checks its aggregate's open draft and keeps a
 synchronous sensitive draft copy for public reads.
-Application upload assigns `documentType` immediately. Prior Authority upload leaves it unset for
-the separate type-update endpoint. Full filename persistence already occurs during upload; the
+Application upload accepts an omitted, null or empty `documentType` as unassigned, or a valid
+document type. Draft reads include active documents, including those without a type. Prior Authority
+upload leaves the type unset for the separate type-update endpoint. Full filename persistence already occurs during upload; the
 optional `fileSuffix` is now also persisted in both upload events. There is no suffix-normalisation
 step or database migration. See [Event evolution](event-evolution.md#document-upload-suffix) for
 the compatibility defaults and replay limitations.
+
+Deploy optional Application document types together with the submission type guard; without that
+guard, an unassigned document can be submitted.
 
 SDS upload occurs before command dispatch. If an Application command fails after SDS accepts the
 file, the use case attempts to delete that exact object, then returns the original command failure.

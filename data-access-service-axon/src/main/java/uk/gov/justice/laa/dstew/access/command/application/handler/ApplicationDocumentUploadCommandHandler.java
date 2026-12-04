@@ -9,8 +9,10 @@ import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadCommand;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
+import uk.gov.justice.laa.dstew.access.document.ApplicationDocumentType;
 import uk.gov.justice.laa.dstew.access.document.DocumentFileSuffix;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 
 /** Handles application draft document uploads. */
@@ -22,7 +24,11 @@ public class ApplicationDocumentUploadCommandHandler {
   public UUID handle(
       ApplicationDocumentUploadCommand command,
       @InjectEntity(idProperty = "applicationId") ApplicationAggregate application,
+      OfficeCodeWriteAccessPolicy accessPolicy,
       EventAppender eventAppender) {
+    ApplicationCommandHandlerSupport.requireApplicationExists(application, command.applicationId());
+    accessPolicy.requireOfficeCodeWriteAccess(
+        application.getState().getOfficeCode(), command.caller());
     ApplicationCommandHandlerSupport.requireApplicationDraft(application);
     if (command.originalFilename() == null || command.originalFilename().isBlank()) {
       throw new ValidationException(List.of("Original filename is required"));
@@ -40,7 +46,7 @@ public class ApplicationDocumentUploadCommandHandler {
         new ApplicationDocumentUploadedEvent(
             command.applicationId(),
             command.documentId(),
-            command.documentType(),
+            ApplicationDocumentType.normalize(command.documentType()),
             command.uploadedAt(),
             command.size(),
             command.contentType(),

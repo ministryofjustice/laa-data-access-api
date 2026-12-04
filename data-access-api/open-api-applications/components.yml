@@ -1,5 +1,22 @@
 components:
   schemas:
+    UpdateApplicationDocumentTypeRequest:
+      type: object
+      required: [documentType]
+      properties:
+        documentType:
+          $ref: "../open-api-common/components.yml#/components/schemas/DocumentType"
+
+    ApplicationDocumentTypeUpdateResponse:
+      type: object
+      required: [documentId, updatedAt]
+      properties:
+        documentId:
+          type: string
+          format: uuid
+        updatedAt:
+          type: string
+          format: date-time
     ApplicationSortBy:
       type: string
       enum:
@@ -184,6 +201,11 @@ components:
           type: integer
           format: int64
           minimum: 0
+        uploadedDocuments:
+          type: array
+          description: Active documents uploaded to the draft
+          items:
+            $ref: "#/components/schemas/ApplicationDocumentResponse"
 
     ApplicationResponse:
       type: object
@@ -460,7 +482,13 @@ components:
     CreateApplicationDraftV1Request:
       allOf:
         - type: object
+          required:
+            - officeCode
           properties:
+            officeCode:
+              type: string
+              pattern: '.*\S.*'
+              description: Immutable owning provider office code.
             id:
               type: string
               format: uuid
@@ -1141,7 +1169,11 @@ components:
           type: string
           format: uuid
         documentType:
-          $ref: "../open-api-common/components.yml#/components/schemas/DocumentType"
+          type: string
+          nullable: true
+          description: Document type, or null when unassigned
+          allOf:
+            - $ref: "../open-api-common/components.yml#/components/schemas/DocumentType"
         fileName:
           type: string
           description: Original filename, absent for legacy uploads where it was not recorded

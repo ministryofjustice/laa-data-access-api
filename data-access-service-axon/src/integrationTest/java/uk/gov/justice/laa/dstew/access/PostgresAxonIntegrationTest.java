@@ -188,7 +188,12 @@ class PostgresAxonIntegrationTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "originalFilename.pdf"));
+            "originalFilename.pdf",
+            new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+                java.util.Optional.empty(),
+                java.util.Set.of("access_as_user"),
+                java.util.Set.of(),
+                java.util.Set.of())));
 
     List<Map<String, Object>> events =
         jdbcTemplate.queryForList(
@@ -272,7 +277,12 @@ class PostgresAxonIntegrationTest {
                         "application/pdf",
                         "checksum",
                         "CIVIL_APPLY",
-                        "another.pdf")))
+                        "another.pdf",
+                        new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+                            java.util.Optional.empty(),
+                            java.util.Set.of("access_as_user"),
+                            java.util.Set.of(),
+                            java.util.Set.of()))))
         .isInstanceOfSatisfying(
             ValidationException.class,
             failure ->
@@ -295,7 +305,12 @@ class PostgresAxonIntegrationTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "client-report.pdf");
+            "client-report.pdf",
+            new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+                java.util.Optional.empty(),
+                java.util.Set.of("access_as_user"),
+                java.util.Set.of(),
+                java.util.Set.of()));
     jdbcTemplate.execute(
         """
                 CREATE OR REPLACE FUNCTION axon.reject_test_document_upload()
@@ -464,7 +479,12 @@ class PostgresAxonIntegrationTest {
         "application/pdf",
         "checksum",
         "CIVIL_APPLY",
-        filename);
+        filename,
+        new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+            java.util.Optional.empty(),
+            java.util.Set.of("access_as_user"),
+            java.util.Set.of(),
+            java.util.Set.of()));
   }
 
   private List<String> uploadedEventIds(UUID applicationId) {

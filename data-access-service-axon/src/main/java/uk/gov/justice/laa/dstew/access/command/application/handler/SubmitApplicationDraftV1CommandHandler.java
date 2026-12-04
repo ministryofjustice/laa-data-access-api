@@ -33,6 +33,7 @@ public class SubmitApplicationDraftV1CommandHandler {
       EventAppender events) {
     ApplicationCommandHandlerSupport.requireApplicationExists(application, command.applicationId());
     var state = application.getState();
+    accessPolicy.requireOfficeCodeWriteAccess(state.getOfficeCode(), command.caller());
     if (!state.isVersionedDraft()
         || command.draftVersion() == null
         || command.draftVersion() != state.getDraftVersion()) {
@@ -40,12 +41,13 @@ public class SubmitApplicationDraftV1CommandHandler {
           command.applicationId(), state.getDraftVersion());
     }
     if (state.isSubmissionRecorded()) {
-      accessPolicy.requireOfficeCodeWriteAccess(state.getOfficeCode(), command.caller());
       ApplicationCommandHandlerSupport.requireContentNotErased(application);
       return command.applicationId();
     }
     ApplicationDraftContent draft =
         ApplicationCommandHandlerSupport.requireDraft(application, command.applicationId());
+    ApplicationCommandHandlerSupport.requireConsistentOfficeCode(
+        state.getOfficeCode(), draft.applicationContent());
     validator.validate(
         draft.applicationContent(), "BaseCivilApplication.json", state.getSchemaVersion());
     var errors = new ArrayList<String>();
@@ -54,6 +56,13 @@ public class SubmitApplicationDraftV1CommandHandler {
     }
     if (draft.laaReference() == null || draft.laaReference().isBlank()) {
       errors.add("laaReference is required");
+    }
+    if (state.getUploadedDocuments().stream()
+        .anyMatch(
+            document ->
+                !document.deleted()
+                    && (document.documentType() == null || document.documentType().isBlank()))) {
+      errors.add("Every active document must have a document type");
     }
     if (!errors.isEmpty()) {
       throw new ValidationException(errors);
@@ -65,7 +74,6 @@ public class SubmitApplicationDraftV1CommandHandler {
             draft.applicationContent(),
             state.getSchemaVersion(),
             draft.potentialDuplicates());
-    accessPolicy.requireOfficeCodeWriteAccess(state.getOfficeCode(), command.caller());
     ApplicationDataPayload payload = ApplicationDataPayload.from(details);
     for (var filename : draft.documentFilenames().entrySet()) {
       payload = payload.withDocumentFilename(filename.getKey(), filename.getValue());

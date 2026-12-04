@@ -3,6 +3,7 @@ package uk.gov.justice.laa.dstew.access.command.application.handler;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.axonframework.modelling.repository.EntityNotFoundException;
@@ -10,6 +11,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftContent;
+import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.eventcontent.ContentErasedException;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
@@ -17,6 +19,17 @@ import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 final class ApplicationCommandHandlerSupport {
 
   private ApplicationCommandHandlerSupport() {}
+
+  static DocumentMetadata requireActiveDocument(ApplicationAggregate application, UUID documentId) {
+    return application.getState().getUploadedDocuments().stream()
+        .filter(document -> document.documentId().equals(documentId) && !document.deleted())
+        .findFirst()
+        .orElseThrow(
+            () ->
+                new ResourceNotFoundException(
+                    "Document %s not found for Application %s"
+                        .formatted(documentId, application.getApplicationId())));
+  }
 
   static void requireApplicationExists(
       ApplicationAggregate application, UUID requestedApplicationId) {
@@ -113,5 +126,18 @@ final class ApplicationCommandHandlerSupport {
     }
     Object officeCode = ((Map<String, Object>) providerMap).get("officeCode");
     return officeCode instanceof String code ? code : null;
+  }
+
+  static void requireConsistentOfficeCode(String owner, Map<String, Object> content) {
+    if (owner == null
+        || owner.isBlank()
+        || content == null
+        || !(content.get("provider") instanceof Map<?, ?> provider)) {
+      return;
+    }
+    Object officeCode = provider.get("officeCode");
+    if (officeCode != null && !Objects.equals(owner, officeCode)) {
+      throw new ValidationException(List.of("provider.officeCode must match the draft owner"));
+    }
   }
 }

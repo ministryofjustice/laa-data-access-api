@@ -58,6 +58,8 @@ import tools.jackson.databind.ObjectMapper;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
+import uk.gov.justice.laa.dstew.access.command.application.draft.DraftDocumentResult;
+import uk.gov.justice.laa.dstew.access.command.application.draft.FindDraftDocumentQuery;
 import uk.gov.justice.laa.dstew.access.command.application.handler.ApplicationDocumentUploadCommandHandler;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
@@ -76,6 +78,7 @@ import uk.gov.justice.laa.dstew.access.model.SaveApplicationDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.UploadApplicationDocumentResponse;
 import uk.gov.justice.laa.dstew.access.model.WorkListAssignRequest;
+import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationProjection;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsDeleteResult;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
@@ -109,6 +112,7 @@ class ApplicationDraftIntegrationTest {
   @MockitoBean private SdsService sdsService;
 
   @MockitoSpyBean private ApplicationDocumentUploadCommandHandler uploadHandler;
+  @MockitoBean private ErrorReporter errorReporter;
 
   @MockitoSpyBean private ApplicationDataStore applicationDataStore;
 
@@ -640,7 +644,7 @@ class ApplicationDraftIntegrationTest {
               return invocation.callRealMethod();
             })
         .when(uploadHandler)
-        .handle(any(), any(), any());
+        .handle(any(), any(), any(), any());
     int eventsBefore = eventCount(applicationId);
 
     List<ResponseEntity<String>> responses =
@@ -724,7 +728,7 @@ class ApplicationDraftIntegrationTest {
     if (uploadCommitsFirst) {
       doAnswer(gate).when(applicationDataStore).append(eq(applicationId), anyLong(), any(), any());
     } else {
-      doAnswer(gate).when(uploadHandler).handle(any(), any(), any());
+      doAnswer(gate).when(uploadHandler).handle(any(), any(), any(), any());
     }
     int eventsBefore = eventCount(applicationId);
     Supplier<ResponseEntity<String>> upload =
@@ -928,7 +932,7 @@ class ApplicationDraftIntegrationTest {
               return invocation.callRealMethod();
             })
         .when(uploadHandler)
-        .handle(any(), any(), any());
+        .handle(any(), any(), any(), any());
     int eventsBefore = eventCount(applicationId);
     jdbcTemplate.execute(
         """
@@ -1069,6 +1073,110 @@ class ApplicationDraftIntegrationTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     verify(sdsService, never()).getEvidenceFile(any(), any(), any());
+  }
+
+  @Test
+  void givenDraftDocument_whenTypeChanged_thenLatestTypeIsReadable() {
+    UUID applicationId = saveValidDraft();
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    UUID documentId = uploadDocument(applicationId, "evidence.pdf");
+
+    ResponseEntity<String> response =
+        restTemplate.exchange(
+            documentUrl(applicationId, documentId),
+            HttpMethod.PATCH,
+            new HttpEntity<>(Map.of("documentType", "MERITS_REPORT"), headers()),
+            String.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    await()
+        .untilAsserted(
+            () ->
+                assertThat(
+                        jdbcTemplate.queryForObject(
+                            "SELECT uploaded_documents::text FROM axon.application_current_state WHERE application_id = ?",
+                            String.class,
+                            applicationId))
+                    .contains("MERITS_REPORT"));
+  }
+
+  @Test
+  void givenDraftDocument_whenDeleted_thenItCannotBeDownloadedAndSdsIsCalled() {
+    UUID applicationId = saveValidDraft();
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    UUID documentId = uploadDocument(applicationId, "evidence.PDF");
+    when(sdsService.deleteEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 204))));
+
+    ResponseEntity<Void> response =
+        restTemplate.exchange(
+            documentUrl(applicationId, documentId),
+            HttpMethod.DELETE,
+            new HttpEntity<>(headers()),
+            Void.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    verify(sdsService).deleteEvidenceFile(applicationId, documentId, documentId + ".PDF");
+    assertThat(
+            restTemplate
+                .exchange(
+                    documentUrl(applicationId, documentId),
+                    HttpMethod.GET,
+                    new HttpEntity<>(headers()),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+  void givenSdsReportsFailure_whenDeleted_thenDeletionRemainsAndFailureIsReported(
+      boolean throwsError) {
+    UUID applicationId = saveValidDraft();
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    UUID documentId = uploadDocument(applicationId, "evidence.pdf");
+    when(sdsService.deleteEvidenceFile(any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              assertThat(
+                      queryGateway
+                          .query(
+                              new FindDraftDocumentQuery(applicationId, documentId),
+                              DraftDocumentResult.class)
+                          .join()
+                          .document())
+                  .isNull();
+              if (throwsError) {
+                throw new IllegalStateException("SDS unavailable");
+              }
+              return new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 500)));
+            });
+
+    assertThat(
+            restTemplate
+                .exchange(
+                    documentUrl(applicationId, documentId),
+                    HttpMethod.DELETE,
+                    new HttpEntity<>(headers()),
+                    Void.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    verify(errorReporter)
+        .report(
+            org.mockito.ArgumentMatchers.contains("SDS file deletion failed"),
+            any(RuntimeException.class));
+    assertThat(
+            restTemplate
+                .exchange(
+                    documentUrl(applicationId, documentId),
+                    HttpMethod.GET,
+                    new HttpEntity<>(headers()),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
   }
 
   private UUID uploadDocument(UUID applicationId, String filename) {

@@ -53,7 +53,9 @@ class ApplicationDraftV1CommandHandlersTest {
             null);
 
     assertThatThrownBy(
-            () -> new UpdateApplicationDraftCommandHandler().handle(command, aggregate, events))
+            () ->
+                new UpdateApplicationDraftCommandHandler()
+                    .handle(command, aggregate, mock(OfficeCodeWriteAccessPolicy.class), events))
         .isInstanceOf(ApplicationVersionConflictException.class);
     verifyNoInteractions(events);
   }
@@ -78,7 +80,7 @@ class ApplicationDraftV1CommandHandlersTest {
                 new SubmitApplicationDraftV1CommandHandler()
                     .handle(command, aggregate, factory, validator, policy, store, events))
         .isInstanceOf(ApplicationVersionConflictException.class);
-    verifyNoInteractions(factory, validator, policy, store, events);
+    verifyNoInteractions(factory, validator, store, events);
   }
 
   @ParameterizedTest
@@ -109,7 +111,7 @@ class ApplicationDraftV1CommandHandlersTest {
             ValidationException.class,
             exception -> assertThat(exception.errors()).containsExactly(expected.split("\\|")));
     verify(validator).validate(CONTENT, "BaseCivilApplication.json", 0);
-    verifyNoInteractions(factory, policy, store, events);
+    verifyNoInteractions(factory, store, events);
   }
 
   private static ApplicationAggregate draft(ApplicationState state) {

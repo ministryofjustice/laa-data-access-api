@@ -545,6 +545,8 @@ paths:
       description: |
         The service generates the application ID and stores the draft content and metadata.
         The applicationContent is not validated against the Application contract here.
+        The required officeCode is the immutable draft owner. Provider callers must have
+        access to that office; if applicationContent includes provider.officeCode, it must match.
         Create has no idempotency key: retries can create separate drafts. The Location header
         points to the existing Application GET route.
       operationId: saveApplicationDraftV1
@@ -590,6 +592,8 @@ paths:
       summary: Replace the body of an in-progress Application draft
       description: |
         Supply the last-read draftVersion. Missing or stale versions are rejected with a conflict.
+        Writes are authorized against the creation office. If provider.officeCode is supplied,
+        it must match that office.
       operationId: updateApplicationDraftV1
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
@@ -626,7 +630,9 @@ paths:
       summary: Submit an in-progress Application draft after validating its content
       description: |
         Supply the last-read draftVersion. A repeat submission of the submitted version
-        succeeds without submitting again.
+        succeeds without submitting again. Submission and retries are authorized against the
+        creation office, and submitted provider.officeCode must match it. Every active document
+        must have a type; assign a type or delete the document before retrying submission.
       operationId: submitApplicationDraftV1
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
@@ -663,7 +669,7 @@ paths:
             application/json:
               schema:
                 $ref: "./components.yml#/components/schemas/SubmitApplicationDraftResponse"
-        '400': { description: Draft content failed contract validation }
+        '400': { description: Draft content failed validation or an active document has no type }
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '404': { description: Application draft not found }
@@ -721,13 +727,18 @@ paths:
               type: object
               required:
                 - file
-                - documentType
               properties:
                 file:
                   type: string
                   format: binary
                 documentType:
-                  $ref: "../open-api-common/components.yml#/components/schemas/DocumentType"
+                  description: Optional document type. An omitted, null or empty value is unassigned.
+                  type: string
+                  nullable: true
+                  anyOf:
+                    - $ref: "../open-api-common/components.yml#/components/schemas/DocumentType"
+                    - type: string
+                      enum: [""]
       responses:
         '201':
           description: Document uploaded and recorded against the Application
@@ -742,6 +753,62 @@ paths:
         '500': { description: Internal server error }
 
   /api/v0/applications/{applicationId}/documents/{documentId}:
+    delete:
+      tags:
+        - application-document-command
+      summary: Delete a supporting document from an Application draft
+      operationId: deleteApplicationDocument
+      parameters:
+        - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: documentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Document deleted from Application draft }
+        '400': { description: Invalid draft state }
+        '401': { description: Unauthorized }
+        '403': { description: Forbidden }
+        '404': { description: Application or document not found }
+        '500': { description: Internal server error }
+    patch:
+      tags:
+        - application-document-command
+      summary: Set or replace the type of an Application draft document
+      operationId: updateApplicationDocumentType
+      parameters:
+        - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: documentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "./components.yml#/components/schemas/UpdateApplicationDocumentTypeRequest"
+      responses:
+        '200':
+          description: Document type updated
+          content:
+            application/json:
+              schema:
+                $ref: "./components.yml#/components/schemas/ApplicationDocumentTypeUpdateResponse"
+        '400': { description: Invalid request or draft state }
+        '401': { description: Unauthorized }
+        '403': { description: Forbidden }
+        '404': { description: Application or document not found }
+        '409': { description: Document update conflict }
+        '500': { description: Internal server error }
     get:
       tags:
         - application-document-query

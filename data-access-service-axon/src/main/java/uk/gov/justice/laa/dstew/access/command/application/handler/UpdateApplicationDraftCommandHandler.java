@@ -8,6 +8,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.UpdateApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.exception.ApplicationVersionConflictException;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 
 /** Replaces an open draft using its last-read version. */
 @Component
@@ -17,7 +18,11 @@ public class UpdateApplicationDraftCommandHandler {
   public long handle(
       UpdateApplicationDraftCommand command,
       @InjectEntity(idProperty = "applicationId") ApplicationAggregate application,
+      OfficeCodeWriteAccessPolicy accessPolicy,
       EventAppender events) {
+    ApplicationCommandHandlerSupport.requireApplicationExists(application, command.applicationId());
+    accessPolicy.requireOfficeCodeWriteAccess(
+        application.getState().getOfficeCode(), command.caller());
     if (application.getState().isVersionedDraft()
         && application.getState().isSubmissionRecorded()) {
       throw new ApplicationVersionConflictException(
@@ -30,13 +35,15 @@ public class UpdateApplicationDraftCommandHandler {
         || command.draftVersion() != version) {
       throw new ApplicationVersionConflictException(command.applicationId(), version);
     }
+    ApplicationCommandHandlerSupport.requireConsistentOfficeCode(
+        application.getState().getOfficeCode(), command.applicationContent());
     long nextVersion = Math.addExact(version, 1);
     events.append(
         new ApplicationDraftReplacedEvent(
             command.applicationId(),
             command.occurredAt(),
             nextVersion,
-            ApplicationCommandHandlerSupport.officeCode(command.applicationContent()),
+            application.getState().getOfficeCode(),
             command.status(),
             command.laaReference(),
             command.applicationContent(),
