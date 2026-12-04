@@ -73,6 +73,7 @@ class ApplicationDraftV1CommandControllerTest {
     var command =
         new CreateApplicationDraftV1Command(
             applicationId,
+            "1A001B",
             "APPLICATION_IN_PROGRESS",
             "LAA-1",
             Map.of(),
@@ -80,8 +81,9 @@ class ApplicationDraftV1CommandControllerTest {
             1,
             Instant.now(),
             List.of(),
-            Map.of());
-    when(mapper.toCreateCommand(request, 1)).thenReturn(command);
+            Map.of(),
+            null);
+    when(mapper.toCreateCommand(request, 1, null)).thenReturn(command);
     when(createUseCase.execute(command)).thenReturn(new ApplicationDraftSaveResult(projected, 0L));
 
     ResponseEntity<SaveApplicationDraftV1Response> response =

@@ -16,6 +16,7 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMeritsDecision;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ready.ApplicationReadyForManualAssessmentEvent;
 import uk.gov.justice.laa.dstew.access.command.application.update.ApplicationUpdatedEvent;
@@ -23,6 +24,22 @@ import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 
 /** Unit tests for {@link ApplicationEvolve} decision-fold behaviour. */
 class ApplicationEvolveTest {
+
+  @Test
+  void submittedVersionedDraftRetainsItsOriginalOwnerOnReplay() {
+    UUID id = UUID.randomUUID();
+    ApplicationState state = new ApplicationState();
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDraftStartedEvent(
+            id, 1, null, Instant.EPOCH, "1A001B", null, null, Map.of(), null, null, true));
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationCreatedEvent(
+            id, 0, null, "APPLICATION_SUBMITTED", 1, Instant.EPOCH, null, "3C003D", "LAA-1"));
+
+    assertThat(state.getOfficeCode()).isEqualTo("1A001B");
+  }
 
   @ParameterizedTest
   @NullSource

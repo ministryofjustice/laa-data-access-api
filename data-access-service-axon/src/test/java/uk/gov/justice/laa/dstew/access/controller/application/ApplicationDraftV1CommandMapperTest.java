@@ -34,7 +34,7 @@ class ApplicationDraftV1CommandMapperTest {
             .applicationContent(Map.of("incomplete", true))
             .metadata(Map.of("currentStep", "client"));
 
-    CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2);
+    CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2, null);
 
     assertThat(command.metadata()).containsEntry("currentStep", "client");
     assertThat(command.schemaVersion()).isEqualTo(2);
@@ -81,7 +81,7 @@ class ApplicationDraftV1CommandMapperTest {
             .laaReference("2-123456")
             .applicationContent(Map.of("incomplete", true));
 
-    CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2);
+    CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2, null);
 
     assertThat(command.status()).isNull();
   }
@@ -94,6 +94,7 @@ class ApplicationDraftV1CommandMapperTest {
     var create =
         new CreateApplicationDraftV1Command(
             id,
+            "1A001B",
             "status",
             "reference",
             content,
@@ -101,7 +102,8 @@ class ApplicationDraftV1CommandMapperTest {
             1,
             Instant.EPOCH,
             List.of(),
-            metadata);
+            metadata,
+            null);
     var update =
         new UpdateApplicationDraftCommand(
             id,
