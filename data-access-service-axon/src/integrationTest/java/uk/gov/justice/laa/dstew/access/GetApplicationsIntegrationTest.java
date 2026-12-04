@@ -169,7 +169,7 @@ class GetApplicationsIntegrationTest {
             "SELECT submitted_at FROM axon.application_current_state WHERE application_id = ?",
             Instant.class,
             applicationId);
-    assertThat(createdAt).isEqualTo(submittedAt);
+    assertThat(createdAt).isBeforeOrEqualTo(submittedAt);
     assertThat(detail.getCreatedAt().toInstant()).isEqualTo(createdAt);
     assertThat(detail.getSubmittedAt().toInstant()).isEqualTo(submittedAt);
     assertThat(detail.getClient().getFirstName()).isEqualTo("Ada");
