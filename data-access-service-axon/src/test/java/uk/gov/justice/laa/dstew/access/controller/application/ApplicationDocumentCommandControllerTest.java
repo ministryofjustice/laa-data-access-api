@@ -26,7 +26,7 @@ public class ApplicationDocumentCommandControllerTest {
   @BeforeEach
   void setUp() {
     uploadDocumentUseCase = mock(UploadDocumentUseCase.class);
-    controller = new ApplicationDocumentCommandController(uploadDocumentUseCase);
+    controller = new ApplicationDocumentCommandController(uploadDocumentUseCase, null, null, null);
   }
 
   @Test

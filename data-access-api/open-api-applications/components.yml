@@ -1,5 +1,22 @@
 components:
   schemas:
+    UpdateApplicationDocumentTypeRequest:
+      type: object
+      required: [documentType]
+      properties:
+        documentType:
+          $ref: "../open-api-common/components.yml#/components/schemas/DocumentType"
+
+    ApplicationDocumentTypeUpdateResponse:
+      type: object
+      required: [documentId, updatedAt]
+      properties:
+        documentId:
+          type: string
+          format: uuid
+        updatedAt:
+          type: string
+          format: date-time
     ApplicationSortBy:
       type: string
       enum:

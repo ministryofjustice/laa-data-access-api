@@ -26,6 +26,8 @@ import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.applicationcontent.DecisionValue;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentDeletedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentTypeUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataId;
@@ -58,8 +60,8 @@ import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationLi
  *
  * <p>Reads event content. It stores the potential duplicates from {@link ApplicationCreatedEvent};
  * the document type, size, content type, source service and file suffix of each document from
- * {@link ApplicationDocumentUploadedEvent}; and, until the draft is submitted, each document's
- * original filename from the same event. Erasure reaches this content through replay: resetting and
+ * {@link ApplicationDocumentUploadedEvent}, and its latest type from {@link
+ * ApplicationDocumentTypeUpdatedEvent}. Erasure reaches this content through replay: resetting and
  * replaying the projection after erasure rebuilds these values as absent.
  */
 @Component
@@ -435,6 +437,40 @@ public class ApplicationProjection {
       application.setApplicationDataVersion(event.applicationDataVersion());
     }
     application.setModifiedAt(event.uploadedAt());
+    applicationReadRepository.save(application);
+  }
+
+  /** Projects a document type change. */
+  @EventHandler
+  public void on(ApplicationDocumentTypeUpdatedEvent event) {
+    ApplicationReadModel application =
+        applicationReadRepository.findById(event.applicationId()).orElseThrow();
+    application.setUploadedDocuments(
+        application.getUploadedDocuments().stream()
+            .map(
+                document ->
+                    document.documentId().equals(event.documentId())
+                        ? document.withDocumentType(event.documentType())
+                        : document)
+            .toList());
+    application.setModifiedAt(event.occurredAt());
+    applicationReadRepository.save(application);
+  }
+
+  /** Projects a document deletion. */
+  @EventHandler
+  public void on(ApplicationDocumentDeletedEvent event) {
+    ApplicationReadModel application =
+        applicationReadRepository.findById(event.applicationId()).orElseThrow();
+    application.setUploadedDocuments(
+        application.getUploadedDocuments().stream()
+            .map(
+                document ->
+                    document.documentId().equals(event.documentId())
+                        ? document.withDeleted(true)
+                        : document)
+            .toList());
+    application.setModifiedAt(event.occurredAt());
     applicationReadRepository.save(application);
   }
 

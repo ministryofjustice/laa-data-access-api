@@ -4,6 +4,11 @@ Application and Prior Authority documents share SDS storage and HTTP download be
 their own commands, aggregates, and dedicated document queries. The legacy filename-keyed Application
 upload, update, and delete routes have been removed. Axon Application uploads use
 `POST /api/v0/applications/{id}/documents`; Prior Authority document operations remain separate.
+For an open Application draft, `PATCH /api/v0/applications/{applicationId}/documents/{documentId}`
+sets its type and `DELETE` marks it deleted. The command checks the retained Application office
+owner and requires an active document. Deletion is recorded before SDS removal; an SDS exception
+or unsuccessful deletion result is reported without restoring the document. Repeated deletion is
+not idempotent.
 
 ## Storage and identity decisions
 
