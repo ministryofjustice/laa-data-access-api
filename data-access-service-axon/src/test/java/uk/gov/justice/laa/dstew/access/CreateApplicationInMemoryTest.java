@@ -7,6 +7,7 @@ import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequest
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.swagger.v3.core.util.Yaml31;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -282,6 +283,33 @@ class CreateApplicationInMemoryTest {
         .isEqualTo("bearer");
     assertThat(openApi.at("/components/securitySchemes/bearerAuth").isMissingNode()).isTrue();
     assertThat(openApi.at("/paths/~1api~1v0~1individuals").isMissingNode()).isTrue();
+  }
+
+  @Test
+  void givenLegacyApplicationOperations_whenOpenApiRequested_thenTheyAreDeprecated()
+      throws Exception {
+    ResponseEntity<String> response = restTemplate.getForEntity("/v3/api-docs", String.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    JsonNode served = new ObjectMapper().readTree(response.getBody());
+    try (var bundledSpec =
+        getClass().getClassLoader().getResourceAsStream("openapi/openapi.yaml")) {
+      assertThat(bundledSpec).isNotNull();
+      JsonNode bundled = Yaml31.mapper().readTree(bundledSpec);
+      for (JsonNode spec : List.of(served, bundled)) {
+        assertThat(spec.at("/paths/~1api~1v0~1applications/post/deprecated").asBoolean()).isTrue();
+        assertThat(spec.at("/paths/~1api~1v0~1applications~1{id}/patch/deprecated").asBoolean())
+            .isTrue();
+        for (String operation :
+            List.of(
+                "/paths/~1api~1v0~1applications/get",
+                "/paths/~1api~1v0~1applications~1{id}/get",
+                "/paths/~1api~1v0~1applications~1{id}~1link/post")) {
+          assertThat(spec.at(operation).isObject()).as(operation).isTrue();
+          assertThat(spec.at(operation).path("deprecated").asBoolean()).as(operation).isFalse();
+        }
+      }
+    }
   }
 
   @ParameterizedTest
