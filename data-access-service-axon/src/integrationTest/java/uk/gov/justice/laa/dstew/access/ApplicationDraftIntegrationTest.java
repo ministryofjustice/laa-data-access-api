@@ -644,7 +644,7 @@ class ApplicationDraftIntegrationTest {
               return invocation.callRealMethod();
             })
         .when(uploadHandler)
-        .handle(any(), any(), any());
+        .handle(any(), any(), any(), any());
     int eventsBefore = eventCount(applicationId);
 
     List<ResponseEntity<String>> responses =
@@ -728,7 +728,7 @@ class ApplicationDraftIntegrationTest {
     if (uploadCommitsFirst) {
       doAnswer(gate).when(applicationDataStore).append(eq(applicationId), anyLong(), any(), any());
     } else {
-      doAnswer(gate).when(uploadHandler).handle(any(), any(), any());
+      doAnswer(gate).when(uploadHandler).handle(any(), any(), any(), any());
     }
     int eventsBefore = eventCount(applicationId);
     Supplier<ResponseEntity<String>> upload =
@@ -932,7 +932,7 @@ class ApplicationDraftIntegrationTest {
               return invocation.callRealMethod();
             })
         .when(uploadHandler)
-        .handle(any(), any(), any());
+        .handle(any(), any(), any(), any());
     int eventsBefore = eventCount(applicationId);
     jdbcTemplate.execute(
         """

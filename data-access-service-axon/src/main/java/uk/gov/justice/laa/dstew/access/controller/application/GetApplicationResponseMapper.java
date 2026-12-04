@@ -140,7 +140,10 @@ public class GetApplicationResponseMapper {
             document ->
                 new ApplicationDocumentResponse()
                     .documentId(document.documentId())
-                    .documentType(DocumentType.fromValue(document.documentType()))
+                    .documentType(
+                        document.documentType() == null
+                            ? null
+                            : DocumentType.fromValue(document.documentType()))
                     .fileName(filenames.get(document.documentId()))
                     .uploadedAt(document.uploadedAt().atOffset(ZoneOffset.UTC))
                     .size(document.size())

@@ -13,7 +13,6 @@ import uk.gov.justice.laa.dstew.access.command.application.document.UpdateApplic
 import uk.gov.justice.laa.dstew.access.command.application.document.UploadDocumentUseCase;
 import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.model.ApplicationDocumentTypeUpdateResponse;
-import uk.gov.justice.laa.dstew.access.model.DocumentType;
 import uk.gov.justice.laa.dstew.access.model.ServiceName;
 import uk.gov.justice.laa.dstew.access.model.UpdateApplicationDocumentTypeRequest;
 import uk.gov.justice.laa.dstew.access.model.UploadApplicationDocumentResponse;
@@ -72,9 +71,9 @@ public class ApplicationDocumentCommandController implements ApplicationDocument
   @LogMethodArguments
   @LogMethodResponse
   public ResponseEntity<UploadApplicationDocumentResponse> uploadApplicationDocument(
-      ServiceName serviceName, UUID id, MultipartFile file, DocumentType documentType) {
+      ServiceName serviceName, UUID id, MultipartFile file, String documentType) {
     DocumentUploadResult result =
-        uploadDocumentUseCase.execute(id, file, documentType.getValue(), serviceName.getValue());
+        uploadDocumentUseCase.execute(id, file, documentType, serviceName.getValue());
     UploadApplicationDocumentResponse response =
         new UploadApplicationDocumentResponse()
             .documentId(result.documentId())

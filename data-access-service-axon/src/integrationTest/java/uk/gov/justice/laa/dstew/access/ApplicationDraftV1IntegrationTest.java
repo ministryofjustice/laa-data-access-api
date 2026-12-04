@@ -18,6 +18,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -49,6 +51,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -62,6 +65,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentDeleteCommand;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentTypeUpdateCommand;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadCommand;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
@@ -77,6 +81,7 @@ import uk.gov.justice.laa.dstew.access.service.sds.SdsDeleteResult;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 
 @Testcontainers
 @SpringBootTest(
@@ -1143,7 +1148,7 @@ class ApplicationDraftV1IntegrationTest {
   }
 
   @Test
-  void draftDocumentsAllowDelegatedAccessAcrossOfficesButRejectUnscopedCallers() {
+  void draftDocumentsAllowOwningProviderAndCaseworkersButRejectOtherOffices() {
     ResponseEntity<String> created =
         create(
             Map.of("applicationContent", Map.of("provider", Map.of("officeCode", "1A001B"))),
@@ -1166,8 +1171,7 @@ class ApplicationDraftV1IntegrationTest {
 
     for (String token :
         List.of(
-            TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN,
-            TestJwtDecoderConfig.PROVIDER_WITHOUT_ROLE_BEARER_TOKEN,
+            TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN,
             TestJwtDecoderConfig.DELEGATED_WITHOUT_ROLE_BEARER_TOKEN,
             TestJwtDecoderConfig.BEARER_TOKEN)) {
       HttpHeaders multipart = headers(token);
@@ -1205,6 +1209,167 @@ class ApplicationDraftV1IntegrationTest {
                 .postForEntity(documentsUrl, new HttpEntity<>(body, unscoped), String.class)
                 .getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
+    clearInvocations(sdsService);
+    HttpHeaders otherOffice = headers(TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN);
+    otherOffice.setContentType(MediaType.MULTIPART_FORM_DATA);
+    int eventsBefore = countEvents(id);
+    assertThat(
+            restTemplate
+                .postForEntity(documentsUrl, new HttpEntity<>(body, otherOffice), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    verify(sdsService, never()).saveEvidenceFile(any(), any(), any());
+    assertThat(countEvents(id)).isEqualTo(eventsBefore);
+  }
+
+  @Test
+  void directUploadCommandCannotBypassOfficeAuthorization() {
+    ResponseEntity<String> created =
+        create(Map.of("applicationContent", Map.of()), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    int eventsBefore = countEvents(id);
+    var caller =
+        new AuthenticatedCaller(
+            Optional.empty(), Set.of("access_as_provider"), Set.of("3C003D"), Set.of());
+    var command =
+        new ApplicationDocumentUploadCommand(
+            UUID.fromString(id),
+            UUID.randomUUID(),
+            "GATEWAY_EVIDENCE",
+            Instant.now(),
+            12L,
+            "application/pdf",
+            "checksum",
+            "CIVIL_APPLY",
+            "evidence.pdf",
+            caller);
+    assertThatThrownBy(() -> commandGateway.sendAndWait(command))
+        .isInstanceOf(AccessDeniedException.class);
+    assertThat(countEvents(id)).isEqualTo(eventsBefore);
+  }
+
+  @Test
+  void directUploadCommandRejectsInvalidDocumentType() {
+    ResponseEntity<String> created =
+        create(Map.of("applicationContent", Map.of()), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    int eventsBefore = countEvents(id);
+    var caller =
+        new AuthenticatedCaller(
+            Optional.empty(), Set.of("access_as_provider"), Set.of("1A001B"), Set.of());
+    var command =
+        new ApplicationDocumentUploadCommand(
+            UUID.fromString(id),
+            UUID.randomUUID(),
+            "INVALID",
+            Instant.now(),
+            12L,
+            "application/pdf",
+            "checksum",
+            "CIVIL_APPLY",
+            "evidence.pdf",
+            caller);
+    assertThatThrownBy(() -> commandGateway.sendAndWait(command))
+        .isInstanceOf(ValidationException.class);
+    assertThat(countEvents(id)).isEqualTo(eventsBefore);
+  }
+
+  @Test
+  void historicalDraftWithoutOwnerDeniesProviderButAllowsCaseworkerUploads() {
+    UUID id = UUID.randomUUID();
+    commandGateway.sendAndWait(new HistoricalDraftCommand(id, null, null));
+    MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+    body.add(
+        "file",
+        new ByteArrayResource("content".getBytes(StandardCharsets.UTF_8)) {
+          @Override
+          public String getFilename() {
+            return "evidence.pdf";
+          }
+        });
+    String url = "http://localhost:" + port + "/api/v0/applications/" + id + "/documents";
+    HttpHeaders provider = headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    provider.setContentType(MediaType.MULTIPART_FORM_DATA);
+    assertThat(
+            restTemplate
+                .postForEntity(url, new HttpEntity<>(body, provider), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    verify(sdsService, never()).saveEvidenceFile(any(), any(), any());
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    HttpHeaders caseworker = headers(TestJwtDecoderConfig.BEARER_TOKEN);
+    caseworker.setContentType(MediaType.MULTIPART_FORM_DATA);
+    assertThat(
+            restTemplate
+                .postForEntity(url, new HttpEntity<>(body, caseworker), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+  }
+
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(
+      strings = {"omitted", "null", "empty", "valid", "invalid"})
+  void uploadTypeIsOptionalValidatedAndVisibleAfterReplay(String form) {
+    ResponseEntity<String> created =
+        create(Map.of("applicationContent", Map.of()), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    UUID applicationId = UUID.fromString(id);
+    MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+    body.add(
+        "file",
+        new ByteArrayResource("content".getBytes(StandardCharsets.UTF_8)) {
+          @Override
+          public String getFilename() {
+            return "evidence.pdf";
+          }
+        });
+    if (form.equals("empty")) body.add("documentType", "");
+    if (form.equals("null")) body.add("documentType", null);
+    if (form.equals("valid")) body.add("documentType", "GATEWAY_EVIDENCE");
+    if (form.equals("invalid")) body.add("documentType", "INVALID");
+    HttpHeaders multipart = headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    multipart.setContentType(MediaType.MULTIPART_FORM_DATA);
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    int eventsBefore = countEvents(id);
+    ResponseEntity<String> upload =
+        restTemplate.postForEntity(
+            "http://localhost:" + port + "/api/v0/applications/" + id + "/documents",
+            new HttpEntity<>(body, multipart),
+            String.class);
+    if (form.equals("invalid")) {
+      assertThat(upload.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      verify(sdsService, never()).saveEvidenceFile(any(), any(), any());
+      assertThat(countEvents(id)).isEqualTo(eventsBefore);
+      return;
+    }
+    assertThat(upload.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    UUID documentId =
+        UUID.fromString(objectMapper.readTree(upload.getBody()).path("documentId").asText());
+    var result =
+        queryGateway
+            .query(new FindDraftDocumentQuery(applicationId, documentId), DraftDocumentResult.class)
+            .join();
+    assertThat(result.document()).isNotNull();
+    assertThat(result.document().documentType())
+        .isEqualTo(form.equals("valid") ? "GATEWAY_EVIDENCE" : null);
+    JsonNode draft =
+        objectMapper.readTree(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getBody());
+    assertThat(draft.path("uploadedDocuments").isArray()).isTrue();
+    assertThat(draft.path("uploadedDocuments").get(0).path("documentId").asText())
+        .isEqualTo(documentId.toString());
+    assertThat(draft.path("uploadedDocuments").get(0).path("documentType").asText(null))
+        .isEqualTo(form.equals("valid") ? "GATEWAY_EVIDENCE" : null);
+  }
+
+  private int countEvents(String id) {
+    return jdbcTemplate.queryForObject(
+        "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+        Integer.class,
+        id);
   }
 
   @Test

@@ -125,7 +125,12 @@ class ApplicationAggregateTest {
                 "application/pdf",
                 "checksum",
                 "CIVIL_APPLY",
-                "original.pdf"))
+                "original.pdf",
+                new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+                    java.util.Optional.empty(),
+                    java.util.Set.of("access_as_user"),
+                    java.util.Set.of(),
+                    java.util.Set.of())))
         .then()
         .exception(ValidationException.class)
         .noEvents();
@@ -674,7 +679,12 @@ class ApplicationAggregateTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "originalFilename.pdf");
+            "originalFilename.pdf",
+            new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+                java.util.Optional.empty(),
+                java.util.Set.of("access_as_user"),
+                java.util.Set.of(),
+                java.util.Set.of()));
     fixture
         .given()
         .events(draftStartedEvent(applicationId))
@@ -726,7 +736,12 @@ class ApplicationAggregateTest {
                 "application/pdf",
                 "checksum",
                 "CIVIL_APPLY",
-                "original.pdf"))
+                "original.pdf",
+                new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+                    java.util.Optional.empty(),
+                    java.util.Set.of("access_as_user"),
+                    java.util.Set.of(),
+                    java.util.Set.of())))
         .then()
         .exception(ValidationException.class)
         .noEvents();
@@ -768,7 +783,12 @@ class ApplicationAggregateTest {
                 "application/pdf",
                 "checksum",
                 "CIVIL_APPLY",
-                "original.pdf"))
+                "original.pdf",
+                new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+                    java.util.Optional.empty(),
+                    java.util.Set.of("access_as_user"),
+                    java.util.Set.of(),
+                    java.util.Set.of())))
         .then()
         .exception(ValidationException.class)
         .noEvents();
@@ -793,7 +813,12 @@ class ApplicationAggregateTest {
                 "application/pdf",
                 "checksum",
                 "CIVIL_APPLY",
-                filename))
+                filename,
+                new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+                    java.util.Optional.empty(),
+                    java.util.Set.of("access_as_user"),
+                    java.util.Set.of(),
+                    java.util.Set.of())))
         .then()
         .exception(ValidationException.class)
         .noEvents();
@@ -831,7 +856,12 @@ class ApplicationAggregateTest {
                 "application/pdf",
                 "checksum",
                 "CIVIL_APPLY",
-                "changed.pdf"))
+                "changed.pdf",
+                new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+                    java.util.Optional.empty(),
+                    java.util.Set.of("access_as_user"),
+                    java.util.Set.of(),
+                    java.util.Set.of())))
         .then()
         .exception(ValidationException.class)
         .noEvents();
@@ -867,7 +897,12 @@ class ApplicationAggregateTest {
                 "application/pdf",
                 "checksum",
                 "CIVIL_APPLY",
-                "original.pdf"))
+                "original.pdf",
+                new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+                    java.util.Optional.empty(),
+                    java.util.Set.of("access_as_user"),
+                    java.util.Set.of(),
+                    java.util.Set.of())))
         .then()
         .exception(ResourceNotFoundException.class)
         .noEvents();
@@ -981,6 +1016,12 @@ class ApplicationAggregateTest {
             .componentRegistry(
                 registry ->
                     registry
+                        .registerComponent(
+                            uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy
+                                .class,
+                            configuration ->
+                                new uk.gov.justice.laa.dstew.access.security
+                                    .OfficeCodeWriteAccessPolicy())
                         .registerComponent(
                             ApplicationCreationDetailsFactory.class,
                             configuration -> creationDetailsFactory)

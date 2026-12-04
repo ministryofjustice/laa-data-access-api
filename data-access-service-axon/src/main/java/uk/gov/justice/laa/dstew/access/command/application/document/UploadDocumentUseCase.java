@@ -7,11 +7,16 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadCommand;
-import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccessQuery;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccessResult;
+import uk.gov.justice.laa.dstew.access.document.ApplicationDocumentType;
 import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
 import uk.gov.justice.laa.dstew.access.security.ApplicationDraftAccess;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 
@@ -23,17 +28,23 @@ public class UploadDocumentUseCase {
   private final RetryingCommandDispatcher dispatcher;
   private final QueryGateway queryGateway;
   private final ErrorReporter errorReporter;
+  private final AuthenticatedCallerFactory callerFactory;
+  private final OfficeCodeWriteAccessPolicy accessPolicy;
 
   /** Constructs the upload use case with an aggregate-backed draft check and command dispatch. */
   public UploadDocumentUseCase(
       SdsService sdsService,
       RetryingCommandDispatcher dispatcher,
       QueryGateway queryGateway,
-      ErrorReporter errorReporter) {
+      ErrorReporter errorReporter,
+      AuthenticatedCallerFactory callerFactory,
+      OfficeCodeWriteAccessPolicy accessPolicy) {
     this.sdsService = sdsService;
     this.dispatcher = dispatcher;
     this.queryGateway = queryGateway;
     this.errorReporter = errorReporter;
+    this.callerFactory = callerFactory;
+    this.accessPolicy = accessPolicy;
   }
 
   /**
@@ -45,7 +56,7 @@ public class UploadDocumentUseCase {
    */
   public SdsUploadResult execute(UUID applicationId, MultipartFile file) {
     ApplicationDraftAccess.requireAccess();
-    requireDraft(applicationId);
+    requireDraft(applicationId, callerFactory.currentCaller());
     return sdsService.saveFile(applicationId, file);
   }
 
@@ -53,7 +64,9 @@ public class UploadDocumentUseCase {
   public DocumentUploadResult execute(
       UUID applicationId, MultipartFile file, String documentType, String sourceService) {
     ApplicationDraftAccess.requireAccess();
-    requireDraft(applicationId);
+    AuthenticatedCaller caller = callerFactory.currentCaller();
+    requireDraft(applicationId, caller);
+    String normalizedType = ApplicationDocumentType.normalize(documentType);
     UUID documentId = UUID.randomUUID();
     Instant uploadedAt = Instant.now();
     String filename = file.getOriginalFilename();
@@ -63,13 +76,14 @@ public class UploadDocumentUseCase {
           new ApplicationDocumentUploadCommand(
               applicationId,
               documentId,
-              documentType,
+              normalizedType,
               uploadedAt,
               file.getSize(),
               file.getContentType(),
               response.checksum(),
               sourceService,
-              filename));
+              filename,
+              caller));
     } catch (RuntimeException persistenceFailure) {
       try {
         var deletion = sdsService.deleteEvidenceFile(applicationId, documentId, filename);
@@ -100,11 +114,18 @@ public class UploadDocumentUseCase {
         response.checksum());
   }
 
-  private void requireDraft(UUID applicationId) {
-    if (!queryGateway.query(new ApplicationDraftExistsQuery(applicationId), Boolean.class).join()) {
+  private void requireDraft(UUID applicationId, AuthenticatedCaller caller) {
+    var draft =
+        queryGateway
+            .query(
+                new ApplicationDraftUploadAccessQuery(applicationId),
+                ApplicationDraftUploadAccessResult.class)
+            .join();
+    if (!draft.exists()) {
       throw new ResourceNotFoundException(
           "No application draft found with Application ID: " + applicationId);
     }
+    accessPolicy.requireOfficeCodeWriteAccess(draft.officeCode(), caller);
   }
 
   private String fileType(String contentType) {
