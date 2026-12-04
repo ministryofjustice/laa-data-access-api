@@ -27,16 +27,18 @@ public class ApplicationDraftV1CommandMapper {
 
   /** Creates a command for a new v1 draft using a service-generated Application ID. */
   public CreateApplicationDraftV1Command toCreateCommand(
-      CreateApplicationDraftV1Request request, int schemaVersion) {
+      CreateApplicationDraftV1Request request, int schemaVersion, AuthenticatedCaller caller) {
     return new CreateApplicationDraftV1Command(
         UUID.randomUUID(),
+        request.getOfficeCode(),
         request.getLaaReference(),
         request.getApplicationContent(),
         serialiseBusinessRequest(request),
         schemaVersion,
         Instant.now(),
         request.getPotentialDuplicates(),
-        request.getStash());
+        request.getStash(),
+        caller);
   }
 
   /** Creates a command replacing the body of the v1 draft for the given Application ID. */

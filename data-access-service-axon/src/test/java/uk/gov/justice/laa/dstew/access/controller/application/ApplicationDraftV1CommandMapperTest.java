@@ -33,7 +33,7 @@ class ApplicationDraftV1CommandMapperTest {
             .applicationContent(Map.of("incomplete", true))
             .stash(Map.of("currentStep", "client"));
 
-    CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2);
+    CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2, null);
 
     assertThat(command.stash()).containsEntry("currentStep", "client");
     assertThat(command.schemaVersion()).isEqualTo(2);
@@ -82,7 +82,7 @@ class ApplicationDraftV1CommandMapperTest {
             .laaReference("2-123456")
             .applicationContent(Map.of("incomplete", true));
 
-    CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2);
+    CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2, null);
 
     assertThat(readJson(command.serialisedRequest()).has("status")).isFalse();
   }
@@ -95,7 +95,16 @@ class ApplicationDraftV1CommandMapperTest {
     Map<String, Object> stash = Map.of("note", "private-stash");
     var create =
         new CreateApplicationDraftV1Command(
-            id, "reference", content, "private-request", 1, Instant.EPOCH, List.of(), stash);
+            id,
+            "1A001B",
+            "reference",
+            content,
+            "private-request",
+            1,
+            Instant.EPOCH,
+            List.of(),
+            stash,
+            null);
     var update =
         new UpdateApplicationDraftCommand(
             id, "reference", content, "private-request", Instant.EPOCH, List.of(), stash, 2L, null);

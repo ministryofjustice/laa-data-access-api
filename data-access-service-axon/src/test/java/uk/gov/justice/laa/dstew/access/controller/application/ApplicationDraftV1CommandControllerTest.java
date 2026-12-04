@@ -70,8 +70,17 @@ class ApplicationDraftV1CommandControllerTest {
             .applicationContent(Map.of("incomplete", true));
     var command =
         new CreateApplicationDraftV1Command(
-            applicationId, "LAA-1", Map.of(), "{}", 1, Instant.now(), List.of(), Map.of());
-    when(mapper.toCreateCommand(request, 1)).thenReturn(command);
+            applicationId,
+            "1A001B",
+            "LAA-1",
+            Map.of(),
+            "{}",
+            1,
+            Instant.now(),
+            List.of(),
+            Map.of(),
+            null);
+    when(mapper.toCreateCommand(request, 1, null)).thenReturn(command);
     when(createUseCase.execute(command)).thenReturn(new ApplicationDraftSaveResult(projected, 0L));
 
     ResponseEntity<SaveApplicationDraftV1Response> response =

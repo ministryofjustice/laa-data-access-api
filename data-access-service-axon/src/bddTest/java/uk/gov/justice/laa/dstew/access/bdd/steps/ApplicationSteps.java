@@ -60,6 +60,7 @@ public final class ApplicationSteps {
     ApiResponse response =
         applications.createDraftV1(
             Map.of(
+                "officeCode", configuration.providerOfficeCode(),
                 "applicationContent", Map.of("client", Map.of("firstName", "Ada")),
                 "stash", Map.of("formState", "incomplete")));
     assertStatus(context, "I create an incomplete V1 application draft", response, 201, 202);

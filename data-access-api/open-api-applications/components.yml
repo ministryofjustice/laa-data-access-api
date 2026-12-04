@@ -465,7 +465,13 @@ components:
     CreateApplicationDraftV1Request:
       allOf:
         - type: object
+          required:
+            - officeCode
           properties:
+            officeCode:
+              type: string
+              pattern: '.*\S.*'
+              description: Immutable owning provider office code.
             id:
               type: string
               format: uuid

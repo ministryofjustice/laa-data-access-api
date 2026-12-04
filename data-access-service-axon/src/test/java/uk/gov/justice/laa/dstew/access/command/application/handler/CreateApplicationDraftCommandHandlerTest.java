@@ -39,10 +39,28 @@ class CreateApplicationDraftCommandHandlerTest {
     when(aggregate.getState()).thenReturn(new ApplicationState());
     var command =
         new CreateApplicationDraftV1Command(
-            applicationId, null, Map.of(), "{}", 1, Instant.EPOCH, List.of(), Map.of());
+            applicationId,
+            "1A001B",
+            null,
+            Map.of(),
+            "{}",
+            1,
+            Instant.EPOCH,
+            List.of(),
+            Map.of(),
+            new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+                java.util.Optional.empty(),
+                java.util.Set.of("access_as_user"),
+                java.util.Set.of(),
+                java.util.Set.of()));
 
     assertThat(
-            new CreateApplicationDraftV1CommandHandler().handle(command, aggregate, eventAppender))
+            new CreateApplicationDraftV1CommandHandler()
+                .handle(
+                    command,
+                    aggregate,
+                    new uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy(),
+                    eventAppender))
         .isZero();
     verify(eventAppender)
         .append(org.mockito.ArgumentMatchers.isA(ApplicationDraftStartedEvent.class));

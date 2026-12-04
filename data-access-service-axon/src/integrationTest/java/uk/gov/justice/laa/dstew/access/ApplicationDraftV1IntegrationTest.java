@@ -58,6 +58,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.DraftDocumentResult;
 import uk.gov.justice.laa.dstew.access.command.application.draft.FindDraftDocumentQuery;
@@ -95,11 +97,65 @@ class ApplicationDraftV1IntegrationTest {
   @Command
   record FixtureCommand(UUID id) {}
 
+  @Command
+  record HistoricalDraftCommand(UUID id, String owner, String replacementOwner) {}
+
+  @Command
+  record HistoricalConflictingContentCommand(UUID id) {}
+
   static class FixtureHandler {
     @CommandHandler
     void handle(FixtureCommand command, EventAppender events) {
       events.append(
           new ApplicationDraftUpdatedEvent(command.id(), Instant.parse("2026-01-02T10:00:00Z")));
+    }
+
+    @CommandHandler
+    void handle(HistoricalDraftCommand command, EventAppender events) {
+      events.append(
+          new ApplicationDraftStartedEvent(
+              command.id(),
+              1,
+              null,
+              Instant.now(),
+              command.owner(),
+              null,
+              null,
+              Map.of("incomplete", true),
+              List.of(),
+              Map.of(),
+              true));
+      events.append(
+          new ApplicationDraftReplacedEvent(
+              command.id(),
+              Instant.now(),
+              1,
+              command.replacementOwner(),
+              null,
+              Map.of("incomplete", true),
+              List.of(),
+              Map.of()));
+    }
+
+    @CommandHandler
+    void handle(HistoricalConflictingContentCommand command, EventAppender events) {
+      Map<String, Object> content =
+          new java.util.HashMap<>(validApplicationContent(command.id(), UUID.randomUUID()));
+      content.put(
+          "provider", Map.of("officeCode", "3C003D", "contactEmail", "provider@example.com"));
+      events.append(
+          new ApplicationDraftStartedEvent(
+              command.id(),
+              1,
+              null,
+              Instant.now(),
+              "1A001B",
+              "APPLICATION_SUBMITTED",
+              "LAA-123",
+              content,
+              List.of(),
+              Map.of(),
+              true));
     }
   }
 
@@ -109,6 +165,191 @@ class ApplicationDraftV1IntegrationTest {
     FixtureHandler fixtureHandler() {
       return new FixtureHandler();
     }
+  }
+
+  @Test
+  void creationRequiresAnOfficeCode() {
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    "http://localhost:" + port + "/api/v1/applications",
+                    new HttpEntity<>(
+                        Map.of("applicationContent", Map.of()),
+                        headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    Map<String, Object> nullOwner = new java.util.HashMap<>();
+    nullOwner.put("officeCode", null);
+    nullOwner.put("applicationContent", Map.of());
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    "http://localhost:" + port + "/api/v1/applications",
+                    new HttpEntity<>(nullOwner, headers(TestJwtDecoderConfig.BEARER_TOKEN)),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    for (String code : List.of("", "   ")) {
+      assertThat(
+              create(
+                      Map.of("officeCode", code, "applicationContent", Map.of()),
+                      TestJwtDecoderConfig.BEARER_TOKEN)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+  }
+
+  @Test
+  void providerCannotCreateForAnotherOffice() {
+    Integer count =
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM axon.domain_event_entry WHERE payload_type = 'access.ApplicationDraftStarted'",
+            Integer.class);
+    assertThat(
+            create(
+                    Map.of("officeCode", "1A001B", "applicationContent", Map.of()),
+                    TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM axon.domain_event_entry WHERE payload_type = 'access.ApplicationDraftStarted'",
+                Integer.class))
+        .isEqualTo(count);
+    assertThat(
+            create(
+                    Map.of("officeCode", "3C003D", "applicationContent", Map.of()),
+                    TestJwtDecoderConfig.BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+  }
+
+  @Test
+  void creationRejectsConflictingContentButAllowsIncompleteContent() {
+    assertThat(
+            create(
+                    Map.of(
+                        "officeCode",
+                        "1A001B",
+                        "applicationContent",
+                        Map.of("provider", Map.of("officeCode", "3C003D"))),
+                    TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(
+            create(
+                    Map.of("officeCode", "1A001B", "applicationContent", Map.of()),
+                    TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+  }
+
+  @Test
+  void draftOwnerControlsUpdatesAndCannotBeChanged() {
+    ResponseEntity<String> created =
+        create(
+            Map.of("officeCode", "1A001B", "applicationContent", Map.of()),
+            TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    assertThat(
+            update(
+                    id,
+                    Map.of("version", 0, "applicationContent", Map.of("x", 1)),
+                    TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(
+            update(
+                    id,
+                    Map.of(
+                        "version",
+                        0,
+                        "applicationContent",
+                        Map.of("provider", Map.of("officeCode", "3C003D"))),
+                    TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(
+            update(
+                    id,
+                    Map.of("version", 0, "applicationContent", Map.of("x", 1)),
+                    TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(submit(id, 1, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void historicalReplacementCannotChangeOrInventTheOwner() {
+    UUID id = UUID.randomUUID();
+    commandGateway.sendAndWait(new HistoricalDraftCommand(id, "1A001B", "3C003D"));
+    var replacement = Map.of("version", 1, "applicationContent", Map.of("saved", true));
+    assertThat(
+            update(id.toString(), replacement, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(
+            update(id.toString(), replacement, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+
+    UUID missing = UUID.randomUUID();
+    commandGateway.sendAndWait(new HistoricalDraftCommand(missing, null, "1A001B"));
+    assertThat(
+            update(missing.toString(), replacement, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(
+            submit(missing.toString(), 1, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(
+            update(missing.toString(), replacement, TestJwtDecoderConfig.BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+  }
+
+  @Test
+  void caseworkerCanCompleteAndSubmitHistoricalDraftWithoutOwner() {
+    UUID id = UUID.randomUUID();
+    commandGateway.sendAndWait(new HistoricalDraftCommand(id, null, null));
+    var replacement =
+        Map.of(
+            "version",
+            1,
+            "status",
+            "APPLICATION_SUBMITTED",
+            "laaReference",
+            "LAA-123",
+            "applicationContent",
+            validApplicationContent(id, UUID.randomUUID()));
+    assertThat(
+            update(id.toString(), replacement, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(submit(id.toString(), 2, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(submit(id.toString(), 2, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(submit(id.toString(), 2, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+  }
+
+  @Test
+  void submissionRejectsHistoricalContentConflictingWithRetainedOwner() {
+    UUID id = UUID.randomUUID();
+    commandGateway.sendAndWait(new HistoricalConflictingContentCommand(id));
+    assertThat(submit(id.toString(), 0, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?"
+                    + " AND payload_type = 'access.ApplicationCreated'",
+                Integer.class,
+                id.toString()))
+        .isZero();
   }
 
   @Test
@@ -144,6 +385,8 @@ class ApplicationDraftV1IntegrationTest {
     HttpEntity<Map<String, Object>> request =
         new HttpEntity<>(Map.of("version", 1), headers(TestJwtDecoderConfig.BEARER_TOKEN));
     assertThat(restTemplate.postForEntity(url, request, String.class).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(submit(id, 1, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
         .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
     assertThat(restTemplate.postForEntity(url, request, String.class).getStatusCode())
         .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
@@ -202,7 +445,7 @@ class ApplicationDraftV1IntegrationTest {
                         validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
                         "stash",
                         Map.of("errors", "keep")),
-                    TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                    TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.OK);
     assertThat(submit(id, 0, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
@@ -308,7 +551,7 @@ class ApplicationDraftV1IntegrationTest {
               return invocation.callRealMethod();
             })
         .when(updateHandler)
-        .handle(any(), any(), any());
+        .handle(any(), any(), any(), any());
     var executor = Executors.newSingleThreadExecutor();
     try {
       var update =
@@ -418,9 +661,13 @@ class ApplicationDraftV1IntegrationTest {
                 + " FROM axon.domain_event_entry e JOIN axon.event_content c ON c.event_id = e.event_identifier"
                 + " WHERE e.aggregate_identifier = ? AND e.payload_type = 'access.ApplicationDraftStarted'",
             id);
-    assertThat(started.get("payload").toString()).doesNotContain("secret");
+    assertThat(started.get("payload").toString()).contains("1A001B").doesNotContain("secret");
     assertThat(started.get("content").toString()).contains("secret");
     eventContentStore.erase(List.of((String) started.get("event_identifier")));
+    assertThat(submit(id, 0, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(submit(id, 0, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
     assertThat(submit(id, 0, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
         .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
     assertThat(submit(id, 1, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
@@ -503,9 +750,9 @@ class ApplicationDraftV1IntegrationTest {
             id,
             Map.of(
                 "version", 0,
-                "applicationContent", Map.of("provider", Map.of("officeCode", "1C001C")),
+                "applicationContent", Map.of("provider", Map.of("officeCode", "1A001B")),
                 "stash", Map.of("newError", "required")),
-            TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN);
+            TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
     assertThat(updated.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(objectMapper.readTree(updated.getBody()).path("version").asLong()).isEqualTo(1);
     JsonNode draft =
@@ -513,7 +760,7 @@ class ApplicationDraftV1IntegrationTest {
             get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
     assertThat(draft.path("version").asLong()).isEqualTo(1);
     assertThat(draft.path("applicationContent").path("provider").path("officeCode").asText())
-        .isEqualTo("1C001C");
+        .isEqualTo("1A001B");
     assertThat(draft.path("applicationContent").has("old")).isFalse();
     assertThat(draft.path("stash").path("newError").asText()).isEqualTo("required");
     assertThat(draft.path("stash").has("oldError")).isFalse();
@@ -530,8 +777,10 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(update(id, first, TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
     assertThat(update(id, first, TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(update(id, first, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.OK);
-    assertThat(update(id, stale, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN).getStatusCode())
+    assertThat(update(id, stale, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.CONFLICT);
     JsonNode draft =
         objectMapper.readTree(
@@ -542,7 +791,7 @@ class ApplicationDraftV1IntegrationTest {
             update(
                     id,
                     Map.of("version", 1, "applicationContent", Map.of("value", 3)),
-                    TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                    TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.OK);
     JsonNode latest =
@@ -569,7 +818,7 @@ class ApplicationDraftV1IntegrationTest {
               return invocation.callRealMethod();
             })
         .when(updateHandler)
-        .handle(any(), any(), any());
+        .handle(any(), any(), any(), any());
     var executor = Executors.newSingleThreadExecutor();
     try {
       var first =
@@ -586,7 +835,7 @@ class ApplicationDraftV1IntegrationTest {
           update(
               id,
               Map.of("version", 0, "applicationContent", Map.of("value", 2)),
-              TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN);
+              TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
       assertThat(second.getStatusCode()).isEqualTo(HttpStatus.OK);
       release.countDown();
       assertThat(first.get(30, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
@@ -981,7 +1230,7 @@ class ApplicationDraftV1IntegrationTest {
                     Map.of("applicationContent", Map.of()),
                     TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN)
                 .getStatusCode())
-        .isEqualTo(HttpStatus.CREATED);
+        .isEqualTo(HttpStatus.FORBIDDEN);
     assertThat(
             create(
                     Map.of("applicationContent", Map.of()),
@@ -1097,9 +1346,11 @@ class ApplicationDraftV1IntegrationTest {
   }
 
   private ResponseEntity<String> create(Map<String, Object> body, String token) {
+    Map<String, Object> request = new java.util.HashMap<>(body);
+    request.putIfAbsent("officeCode", "1A001B");
     return restTemplate.postForEntity(
         "http://localhost:" + port + "/api/v1/applications",
-        new HttpEntity<>(body, headers(token)),
+        new HttpEntity<>(request, headers(token)),
         String.class);
   }
 

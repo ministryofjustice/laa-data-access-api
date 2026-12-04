@@ -33,7 +33,9 @@ public final class ApplicationEvolve {
     state.schemaVersion = event.schemaVersion();
     state.requestFingerprint = event.requestFingerprint();
     state.status = event.status();
-    state.officeCode = event.officeCode();
+    if (!state.versionedDraft) {
+      state.officeCode = event.officeCode();
+    }
     state.autoGranted = AutoGrantedState.PENDING;
     state.applicationDataVersion = event.applicationDataVersion();
     state.applicationVersion = event.applicationVersion();
@@ -65,7 +67,6 @@ public final class ApplicationEvolve {
   /** Applies a versioned replacement without changing previously recorded document filenames. */
   public static void apply(ApplicationState state, ApplicationDraftReplacedEvent event) {
     state.applicationVersion = event.applicationVersion();
-    state.officeCode = event.officeCode();
     state.laaReference = event.laaReference();
     state.draftApplicationContent = event.applicationContent();
     state.draftPotentialDuplicates = event.potentialDuplicates();
