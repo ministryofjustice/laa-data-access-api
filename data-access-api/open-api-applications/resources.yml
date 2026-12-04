@@ -634,7 +634,8 @@ paths:
       description: |
         Supply the last-read application version. A repeat submission of the submitted version
         succeeds without submitting again. Submission and retries are authorized against the
-        creation office, and submitted provider.officeCode must match it.
+        creation office, and submitted provider.officeCode must match it. Every active document
+        must have a type; assign a type or delete the document before retrying submission.
       operationId: submitApplicationDraftV1
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
@@ -671,7 +672,7 @@ paths:
             application/json:
               schema:
                 $ref: "./components.yml#/components/schemas/SubmitApplicationDraftResponse"
-        '400': { description: Draft content failed contract validation }
+        '400': { description: Draft content failed validation or an active document has no type }
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '404': { description: Application draft not found }
