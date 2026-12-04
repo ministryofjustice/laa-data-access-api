@@ -9,12 +9,12 @@ import org.axonframework.modelling.annotation.TargetEntityId;
 import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
 
 /**
- * Command that starts an Application draft from the v2 API. The content is stored without contract
+ * Command that starts an Application draft from the v1 API. The content is stored without contract
  * validation; validation is deferred to submission. {@code serialisedRequest} is the business-only
  * request, with the envelope {@code metadata} removed.
  */
 @Command(routingKey = "applicationId")
-public record CreateApplicationDraftV2Command(
+public record CreateApplicationDraftV1Command(
     @TargetEntityId UUID applicationId,
     String status,
     String laaReference,
@@ -26,6 +26,6 @@ public record CreateApplicationDraftV2Command(
     Map<String, Object> metadata) {
   @Override
   public String toString() {
-    return "CreateApplicationDraftV2Command[applicationId=" + applicationId + "]";
+    return "CreateApplicationDraftV1Command[applicationId=" + applicationId + "]";
   }
 }

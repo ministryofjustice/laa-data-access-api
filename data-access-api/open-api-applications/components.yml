@@ -433,7 +433,7 @@ components:
           type: string
           format: date-time
 
-    SaveApplicationDraftV2Request:
+    SaveApplicationDraftV1Request:
       type: object
       required:
         - applicationContent
@@ -457,7 +457,7 @@ components:
           description: Envelope-level client state stored with the draft, not submitted
           additionalProperties: true
 
-    CreateApplicationDraftV2Request:
+    CreateApplicationDraftV1Request:
       allOf:
         - type: object
           properties:
@@ -466,9 +466,9 @@ components:
               format: uuid
               deprecated: true
               description: Ignored; the service generates the application ID.
-        - $ref: "#/components/schemas/SaveApplicationDraftV2Request"
+        - $ref: "#/components/schemas/SaveApplicationDraftV1Request"
 
-    UpdateApplicationDraftV2Request:
+    UpdateApplicationDraftV1Request:
       allOf:
         - type: object
           properties:
@@ -477,9 +477,9 @@ components:
               format: int64
               minimum: 0
               description: Last-read draft version; required to update the draft.
-        - $ref: "#/components/schemas/SaveApplicationDraftV2Request"
+        - $ref: "#/components/schemas/SaveApplicationDraftV1Request"
 
-    SubmitApplicationDraftV2Request:
+    SubmitApplicationDraftV1Request:
       type: object
       properties:
         draftVersion:
@@ -488,7 +488,7 @@ components:
           minimum: 0
           description: Last-read draft version.
 
-    SaveApplicationDraftV2Response:
+    SaveApplicationDraftV1Response:
       type: object
       required:
         - applicationId

@@ -22,7 +22,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDe
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftCommand;
-import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV2Command;
+import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV1Command;
 import uk.gov.justice.laa.dstew.access.validation.JsonSchemaValidator;
 
 @ExtendWith(MockitoExtension.class)
@@ -33,16 +33,16 @@ class CreateApplicationDraftCommandHandlerTest {
   @Mock private EventAppender eventAppender;
 
   @Test
-  void v2CreateUsesInjectedEmptyAggregate() {
+  void v1CreateUsesInjectedEmptyAggregate() {
     UUID applicationId = UUID.randomUUID();
     var aggregate = mock(ApplicationAggregate.class);
     when(aggregate.getState()).thenReturn(new ApplicationState());
     var command =
-        new CreateApplicationDraftV2Command(
+        new CreateApplicationDraftV1Command(
             applicationId, null, null, Map.of(), "{}", 1, Instant.EPOCH, List.of(), Map.of());
 
     assertThat(
-            new CreateApplicationDraftV2CommandHandler().handle(command, aggregate, eventAppender))
+            new CreateApplicationDraftV1CommandHandler().handle(command, aggregate, eventAppender))
         .isZero();
     verify(eventAppender)
         .append(org.mockito.ArgumentMatchers.isA(ApplicationDraftStartedEvent.class));

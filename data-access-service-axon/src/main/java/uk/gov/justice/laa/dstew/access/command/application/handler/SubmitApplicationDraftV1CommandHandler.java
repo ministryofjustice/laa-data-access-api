@@ -12,7 +12,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationDecider;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftContent;
-import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV2Command;
+import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV1Command;
 import uk.gov.justice.laa.dstew.access.exception.ApplicationVersionConflictException;
 import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.validation.JsonSchemaValidator;
@@ -20,11 +20,11 @@ import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 
 /** Validates and submits a versioned draft. */
 @Component
-public class SubmitApplicationDraftV2CommandHandler {
+public class SubmitApplicationDraftV1CommandHandler {
   /** Submits the last-read version or accepts a retry of the submitted version. */
   @CommandHandler
   public UUID handle(
-      SubmitApplicationDraftV2Command command,
+      SubmitApplicationDraftV1Command command,
       @InjectEntity(idProperty = "applicationId") ApplicationAggregate application,
       ApplicationCreationDetailsFactory detailsFactory,
       JsonSchemaValidator validator,

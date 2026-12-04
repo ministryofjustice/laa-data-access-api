@@ -61,7 +61,7 @@ import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataS
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.DraftDocumentResult;
 import uk.gov.justice.laa.dstew.access.command.application.draft.FindDraftDocumentQuery;
-import uk.gov.justice.laa.dstew.access.command.application.handler.SubmitApplicationDraftV2CommandHandler;
+import uk.gov.justice.laa.dstew.access.command.application.handler.SubmitApplicationDraftV1CommandHandler;
 import uk.gov.justice.laa.dstew.access.command.application.handler.UpdateApplicationDraftCommandHandler;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
@@ -74,9 +74,9 @@ import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {"feature.enable-dev-token=true"})
 @AutoConfigureTestRestTemplate
-@Import({TestJwtDecoderConfig.class, ApplicationDraftV2IntegrationTest.FixtureConfig.class})
+@Import({TestJwtDecoderConfig.class, ApplicationDraftV1IntegrationTest.FixtureConfig.class})
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-class ApplicationDraftV2IntegrationTest {
+class ApplicationDraftV1IntegrationTest {
   @Container @ServiceConnection
   static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
@@ -90,7 +90,7 @@ class ApplicationDraftV2IntegrationTest {
   @Autowired private ApplicationDataStore applicationDataStore;
   @MockitoBean private SdsService sdsService;
   @MockitoSpyBean private UpdateApplicationDraftCommandHandler updateHandler;
-  @MockitoSpyBean private SubmitApplicationDraftV2CommandHandler submitHandler;
+  @MockitoSpyBean private SubmitApplicationDraftV1CommandHandler submitHandler;
 
   @Command
   record FixtureCommand(UUID id) {}
@@ -127,7 +127,7 @@ class ApplicationDraftV2IntegrationTest {
             TestJwtDecoderConfig.BEARER_TOKEN);
     assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
-    String url = "http://localhost:" + port + "/api/v2/applications/" + id + "/submit";
+    String url = "http://localhost:" + port + "/api/v1/applications/" + id + "/submit";
     HttpEntity<Map<String, Object>> request =
         new HttpEntity<>(Map.of("draftVersion", 0), headers(TestJwtDecoderConfig.BEARER_TOKEN));
     assertThat(restTemplate.postForEntity(url, request, String.class).getStatusCode())
@@ -1017,14 +1017,14 @@ class ApplicationDraftV2IntegrationTest {
     String base = "http://localhost:" + port;
     ResponseEntity<String> update =
         restTemplate.exchange(
-            base + "/api/v2/applications/" + id,
+            base + "/api/v1/applications/" + id,
             HttpMethod.PUT,
             new HttpEntity<>(
                 Map.of("applicationContent", Map.of("changed", true)),
                 headers(TestJwtDecoderConfig.BEARER_TOKEN)),
             String.class);
     assertThat(update.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-    for (String path : List.of("/api/v0/application-drafts/", "/api/v2/applications/")) {
+    for (String path : List.of("/api/v0/application-drafts/", "/api/v1/applications/")) {
       ResponseEntity<String> submit =
           restTemplate.postForEntity(
               base + path + id + "/submit",
@@ -1068,7 +1068,7 @@ class ApplicationDraftV2IntegrationTest {
 
   private ResponseEntity<String> create(Map<String, Object> body, String token) {
     return restTemplate.postForEntity(
-        "http://localhost:" + port + "/api/v2/applications",
+        "http://localhost:" + port + "/api/v1/applications",
         new HttpEntity<>(body, headers(token)),
         String.class);
   }
@@ -1080,7 +1080,7 @@ class ApplicationDraftV2IntegrationTest {
 
   private ResponseEntity<String> update(String id, Map<String, Object> body, String token) {
     return restTemplate.exchange(
-        "http://localhost:" + port + "/api/v2/applications/" + id,
+        "http://localhost:" + port + "/api/v1/applications/" + id,
         HttpMethod.PUT,
         new HttpEntity<>(body, headers(token)),
         String.class);
@@ -1088,7 +1088,7 @@ class ApplicationDraftV2IntegrationTest {
 
   private ResponseEntity<String> submit(String id, long version, String token) {
     return restTemplate.postForEntity(
-        "http://localhost:" + port + "/api/v2/applications/" + id + "/submit",
+        "http://localhost:" + port + "/api/v1/applications/" + id + "/submit",
         new HttpEntity<>(Map.of("draftVersion", version), headers(token)),
         String.class);
   }

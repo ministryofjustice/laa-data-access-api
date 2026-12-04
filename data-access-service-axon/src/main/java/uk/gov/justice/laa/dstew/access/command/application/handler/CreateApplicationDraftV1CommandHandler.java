@@ -9,16 +9,16 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDecider;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
-import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV2Command;
+import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV1Command;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 
 /** Creates an Application draft with erasable event content. */
 @Component
-public class CreateApplicationDraftV2CommandHandler {
+public class CreateApplicationDraftV1CommandHandler {
   /** Starts a draft without validating its incomplete business content. */
   @CommandHandler
   public long handle(
-      CreateApplicationDraftV2Command command,
+      CreateApplicationDraftV1Command command,
       @InjectEntity(idProperty = "applicationId") @Nullable ApplicationAggregate application,
       EventAppender eventAppender) {
     ApplicationState state = application == null ? new ApplicationState() : application.getState();

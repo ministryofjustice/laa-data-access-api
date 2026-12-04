@@ -88,6 +88,10 @@ paths:
         - application-command
       summary: Create an application
       operationId: createApplication
+      deprecated: true
+      description: >-
+        Deprecated. New application submissions should use the versioned draft workflow:
+        create a draft, update it as needed, and submit it.
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
         - $ref: "../open-api-common/components.yml#/components/parameters/XSchemaVersion"
@@ -150,6 +154,9 @@ paths:
         - application-command
       summary: Update an application
       operationId: updateApplication
+      deprecated: true
+      description: >-
+        Deprecated. This partial update operation is not part of the v1 draft workflow.
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
         - name: id
@@ -530,17 +537,17 @@ paths:
         '404': { description: Application draft not found }
         '500': { description: Internal server error }
 
-  /api/v2/applications:
+  /api/v1/applications:
     post:
       tags:
-        - application-drafts-v2
+        - application-drafts-v1
       summary: Start an Application draft without contract validation
       description: |
         The service generates the application ID and stores the draft content and metadata.
         The applicationContent is not validated against the Application contract here.
         Create has no idempotency key: retries can create separate drafts. The Location header
         points to the existing Application GET route.
-      operationId: saveApplicationDraftV2
+      operationId: saveApplicationDraftV1
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
         - $ref: "../open-api-common/components.yml#/components/parameters/XSchemaVersion"
@@ -549,7 +556,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "./components.yml#/components/schemas/CreateApplicationDraftV2Request"
+              $ref: "./components.yml#/components/schemas/CreateApplicationDraftV1Request"
       responses:
         '201':
           description: Application draft created and readable
@@ -560,7 +567,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "./components.yml#/components/schemas/SaveApplicationDraftV2Response"
+                $ref: "./components.yml#/components/schemas/SaveApplicationDraftV1Response"
         '202':
           description: Application draft created; its read projection is not yet available
           headers:
@@ -570,20 +577,20 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "./components.yml#/components/schemas/SaveApplicationDraftV2Response"
+                $ref: "./components.yml#/components/schemas/SaveApplicationDraftV1Response"
         '400': { description: Bad request }
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '500': { description: Internal server error }
 
-  /api/v2/applications/{applicationId}:
+  /api/v1/applications/{applicationId}:
     put:
       tags:
-        - application-drafts-v2
+        - application-drafts-v1
       summary: Replace the body of an in-progress Application draft
       description: |
         Supply the last-read draftVersion. Missing or stale versions are rejected with a conflict.
-      operationId: updateApplicationDraftV2
+      operationId: updateApplicationDraftV1
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
         - name: applicationId
@@ -597,14 +604,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "./components.yml#/components/schemas/UpdateApplicationDraftV2Request"
+              $ref: "./components.yml#/components/schemas/UpdateApplicationDraftV1Request"
       responses:
         '200':
           description: Application draft updated
           content:
             application/json:
               schema:
-                $ref: "./components.yml#/components/schemas/SaveApplicationDraftV2Response"
+                $ref: "./components.yml#/components/schemas/SaveApplicationDraftV1Response"
         '400': { description: Bad request }
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
@@ -612,15 +619,15 @@ paths:
         '409': { description: Missing or stale draft version }
         '500': { description: Internal server error }
 
-  /api/v2/applications/{applicationId}/submit:
+  /api/v1/applications/{applicationId}/submit:
     post:
       tags:
-        - application-drafts-v2
+        - application-drafts-v1
       summary: Submit an in-progress Application draft after validating its content
       description: |
         Supply the last-read draftVersion. A repeat submission of the submitted version
         succeeds without submitting again.
-      operationId: submitApplicationDraftV2
+      operationId: submitApplicationDraftV1
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
         - name: applicationId
@@ -634,7 +641,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "./components.yml#/components/schemas/SubmitApplicationDraftV2Request"
+              $ref: "./components.yml#/components/schemas/SubmitApplicationDraftV1Request"
       responses:
         '200':
           description: Application draft submitted and projection readable
