@@ -11,30 +11,30 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftResult;
-import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV2Command;
+import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV1Command;
 import uk.gov.justice.laa.dstew.access.command.application.draft.UpdateApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
-import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftV2Request;
-import uk.gov.justice.laa.dstew.access.model.UpdateApplicationDraftV2Request;
+import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftV1Request;
+import uk.gov.justice.laa.dstew.access.model.UpdateApplicationDraftV1Request;
 
-class ApplicationDraftV2CommandMapperTest {
+class ApplicationDraftV1CommandMapperTest {
 
   private final ObjectMapper objectMapper = JsonMapper.builder().build();
-  private final ApplicationDraftV2CommandMapper mapper =
-      new ApplicationDraftV2CommandMapper(objectMapper);
+  private final ApplicationDraftV1CommandMapper mapper =
+      new ApplicationDraftV1CommandMapper(objectMapper);
 
   @Test
   void createCommandCarriesMetadataButSerialisedRequestExcludesIt() {
     UUID applicationId = UUID.randomUUID();
     var request =
-        new CreateApplicationDraftV2Request()
+        new CreateApplicationDraftV1Request()
             .id(applicationId)
             .status(ApplicationStatus.APPLICATION_IN_PROGRESS)
             .laaReference("2-123456")
             .applicationContent(Map.of("incomplete", true))
             .metadata(Map.of("currentStep", "client"));
 
-    CreateApplicationDraftV2Command command = mapper.toCreateCommand(request, 2);
+    CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2);
 
     assertThat(command.metadata()).containsEntry("currentStep", "client");
     assertThat(command.schemaVersion()).isEqualTo(2);
@@ -47,7 +47,7 @@ class ApplicationDraftV2CommandMapperTest {
   void updateCommandCarriesMetadataButSerialisedRequestExcludesIt() {
     UUID applicationId = UUID.randomUUID();
     var request =
-        new UpdateApplicationDraftV2Request()
+        new UpdateApplicationDraftV1Request()
             .status(ApplicationStatus.APPLICATION_IN_PROGRESS)
             .laaReference("2-123456")
             .applicationContent(Map.of("incomplete", true))
@@ -63,7 +63,7 @@ class ApplicationDraftV2CommandMapperTest {
   @Test
   void updateCommandWithoutStatusHasNullStatus() {
     var request =
-        new UpdateApplicationDraftV2Request()
+        new UpdateApplicationDraftV1Request()
             .laaReference("2-123456")
             .applicationContent(Map.of("incomplete", true));
 
@@ -76,12 +76,12 @@ class ApplicationDraftV2CommandMapperTest {
   @Test
   void createCommandWithoutStatusHasNullStatus() {
     var request =
-        new CreateApplicationDraftV2Request()
+        new CreateApplicationDraftV1Request()
             .id(UUID.randomUUID())
             .laaReference("2-123456")
             .applicationContent(Map.of("incomplete", true));
 
-    CreateApplicationDraftV2Command command = mapper.toCreateCommand(request, 2);
+    CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2);
 
     assertThat(command.status()).isNull();
   }
@@ -92,7 +92,7 @@ class ApplicationDraftV2CommandMapperTest {
     Map<String, Object> content = Map.of("name", "private-content");
     Map<String, Object> metadata = Map.of("note", "private-metadata");
     var create =
-        new CreateApplicationDraftV2Command(
+        new CreateApplicationDraftV1Command(
             id,
             "status",
             "reference",

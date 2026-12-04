@@ -9,16 +9,16 @@ import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 import uk.gov.justice.laa.dstew.access.security.ApplicationDraftAccess;
 
 /**
- * Dispatches a v2 create-draft command and waits for the projection to confirm the draft is
+ * Dispatches a v1 create-draft command and waits for the projection to confirm the draft is
  * readable.
  */
 @Component
-public class CreateApplicationDraftV2UseCase {
+public class CreateApplicationDraftV1UseCase {
 
   private final RetryingCommandDispatcher dispatcher;
   private final ProjectionReadinessGateway projectionGateway;
 
-  public CreateApplicationDraftV2UseCase(
+  public CreateApplicationDraftV1UseCase(
       RetryingCommandDispatcher dispatcher, ProjectionReadinessGateway projectionGateway) {
     this.dispatcher = dispatcher;
     this.projectionGateway = projectionGateway;
@@ -26,7 +26,7 @@ public class CreateApplicationDraftV2UseCase {
 
   /** Dispatches the create command and reports whether the projection became readable. */
   @AllowApiCaseworker
-  public ApplicationDraftSaveResult execute(CreateApplicationDraftV2Command command) {
+  public ApplicationDraftSaveResult execute(CreateApplicationDraftV1Command command) {
     ApplicationDraftAccess.requireAccess();
     AtomicLong draftVersion = new AtomicLong();
     boolean projected =

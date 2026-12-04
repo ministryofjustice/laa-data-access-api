@@ -5,7 +5,7 @@ import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 import uk.gov.justice.laa.dstew.access.security.ApplicationDraftAccess;
 
-/** Dispatches a v2 update-draft command and returns the resulting draft version. */
+/** Dispatches a v1 update-draft command and returns the resulting draft version. */
 @Component
 public class UpdateApplicationDraftUseCase {
 

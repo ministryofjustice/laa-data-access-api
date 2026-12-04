@@ -19,14 +19,14 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDetailsFactory;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
-import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV2Command;
+import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV1Command;
 import uk.gov.justice.laa.dstew.access.command.application.draft.UpdateApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.exception.ApplicationVersionConflictException;
 import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.validation.JsonSchemaValidator;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 
-class ApplicationDraftV2CommandHandlersTest {
+class ApplicationDraftV1CommandHandlersTest {
   private static final UUID ID = UUID.fromString("123e4567-e89b-12d3-a456-426614174000");
   private static final Instant NOW = Instant.parse("2026-11-18T10:00:00Z");
   private static final Map<String, Object> CONTENT = Map.of("name", "private");
@@ -70,12 +70,12 @@ class ApplicationDraftV2CommandHandlersTest {
     var policy = mock(OfficeCodeWriteAccessPolicy.class);
     var store = mock(ApplicationDataStore.class);
     var command =
-        new SubmitApplicationDraftV2Command(
+        new SubmitApplicationDraftV1Command(
             ID, NOW, "null".equals(requestedVersion) ? null : Long.valueOf(requestedVersion), null);
 
     assertThatThrownBy(
             () ->
-                new SubmitApplicationDraftV2CommandHandler()
+                new SubmitApplicationDraftV1CommandHandler()
                     .handle(command, aggregate, factory, validator, policy, store, events))
         .isInstanceOf(ApplicationVersionConflictException.class);
     verifyNoInteractions(factory, validator, policy, store, events);
@@ -99,11 +99,11 @@ class ApplicationDraftV2CommandHandlersTest {
     var validator = mock(JsonSchemaValidator.class);
     var policy = mock(OfficeCodeWriteAccessPolicy.class);
     var store = mock(ApplicationDataStore.class);
-    var command = new SubmitApplicationDraftV2Command(ID, NOW, 0L, null);
+    var command = new SubmitApplicationDraftV1Command(ID, NOW, 0L, null);
 
     assertThatThrownBy(
             () ->
-                new SubmitApplicationDraftV2CommandHandler()
+                new SubmitApplicationDraftV1CommandHandler()
                     .handle(command, aggregate, factory, validator, policy, store, events))
         .isInstanceOfSatisfying(
             ValidationException.class,

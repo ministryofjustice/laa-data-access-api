@@ -22,31 +22,31 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftSaveResult;
-import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV2Command;
-import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV2UseCase;
-import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV2Command;
-import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV2UseCase;
+import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV1Command;
+import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV1UseCase;
+import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV1Command;
+import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV1UseCase;
 import uk.gov.justice.laa.dstew.access.command.application.draft.UpdateApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.command.application.draft.UpdateApplicationDraftUseCase;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
-import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftV2Request;
-import uk.gov.justice.laa.dstew.access.model.SaveApplicationDraftV2Response;
+import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftV1Request;
+import uk.gov.justice.laa.dstew.access.model.SaveApplicationDraftV1Response;
 import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftResponse;
-import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftV2Request;
-import uk.gov.justice.laa.dstew.access.model.UpdateApplicationDraftV2Request;
+import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftV1Request;
+import uk.gov.justice.laa.dstew.access.model.UpdateApplicationDraftV1Request;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
 
-/** Verifies that the v2 draft endpoints map requests, delegate, and choose status codes. */
+/** Verifies that the v1 draft endpoints map requests, delegate, and choose status codes. */
 @ExtendWith(MockitoExtension.class)
-class ApplicationDraftV2CommandControllerTest {
+class ApplicationDraftV1CommandControllerTest {
 
-  @Mock private CreateApplicationDraftV2UseCase createUseCase;
+  @Mock private CreateApplicationDraftV1UseCase createUseCase;
   @Mock private UpdateApplicationDraftUseCase updateUseCase;
-  @Mock private SubmitApplicationDraftV2UseCase submitUseCase;
-  @Mock private ApplicationDraftV2CommandMapper mapper;
+  @Mock private SubmitApplicationDraftV1UseCase submitUseCase;
+  @Mock private ApplicationDraftV1CommandMapper mapper;
   @Mock private AuthenticatedCallerFactory authenticatedCallerFactory;
 
-  @InjectMocks private ApplicationDraftV2CommandController controller;
+  @InjectMocks private ApplicationDraftV1CommandController controller;
 
   @BeforeEach
   void setUp() {
@@ -65,13 +65,13 @@ class ApplicationDraftV2CommandControllerTest {
       boolean projected, int expectedStatus) {
     UUID applicationId = UUID.randomUUID();
     var request =
-        new CreateApplicationDraftV2Request()
+        new CreateApplicationDraftV1Request()
             .id(applicationId)
             .status(ApplicationStatus.APPLICATION_IN_PROGRESS)
             .laaReference("LAA-1")
             .applicationContent(Map.of("incomplete", true));
     var command =
-        new CreateApplicationDraftV2Command(
+        new CreateApplicationDraftV1Command(
             applicationId,
             "APPLICATION_IN_PROGRESS",
             "LAA-1",
@@ -84,8 +84,8 @@ class ApplicationDraftV2CommandControllerTest {
     when(mapper.toCreateCommand(request, 1)).thenReturn(command);
     when(createUseCase.execute(command)).thenReturn(new ApplicationDraftSaveResult(projected, 0L));
 
-    ResponseEntity<SaveApplicationDraftV2Response> response =
-        controller.saveApplicationDraftV2(null, request, 1);
+    ResponseEntity<SaveApplicationDraftV1Response> response =
+        controller.saveApplicationDraftV1(null, request, 1);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.valueOf(expectedStatus));
     assertThat(response.getBody().getApplicationId()).isEqualTo(applicationId);
@@ -96,7 +96,7 @@ class ApplicationDraftV2CommandControllerTest {
   void updateApplicationDraftReturnsOkWithNewDraftVersion() {
     UUID applicationId = UUID.randomUUID();
     var request =
-        new UpdateApplicationDraftV2Request()
+        new UpdateApplicationDraftV1Request()
             .status(ApplicationStatus.APPLICATION_IN_PROGRESS)
             .laaReference("LAA-1")
             .applicationContent(Map.of("incomplete", true));
@@ -115,8 +115,8 @@ class ApplicationDraftV2CommandControllerTest {
     when(mapper.toUpdateCommand(applicationId, request, null)).thenReturn(command);
     when(updateUseCase.execute(command)).thenReturn(3L);
 
-    ResponseEntity<SaveApplicationDraftV2Response> response =
-        controller.updateApplicationDraftV2(null, applicationId, request);
+    ResponseEntity<SaveApplicationDraftV1Response> response =
+        controller.updateApplicationDraftV1(null, applicationId, request);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody().getApplicationId()).isEqualTo(applicationId);
@@ -128,13 +128,13 @@ class ApplicationDraftV2CommandControllerTest {
   void submitApplicationDraftReturnsStatusReflectingProjection(
       boolean projected, int expectedStatus) {
     UUID applicationId = UUID.randomUUID();
-    var request = new SubmitApplicationDraftV2Request().draftVersion(0L);
-    var command = new SubmitApplicationDraftV2Command(applicationId, Instant.now(), 0L, null);
+    var request = new SubmitApplicationDraftV1Request().draftVersion(0L);
+    var command = new SubmitApplicationDraftV1Command(applicationId, Instant.now(), 0L, null);
     when(mapper.toSubmitCommand(applicationId, 0L, null)).thenReturn(command);
     when(submitUseCase.submit(command)).thenReturn(projected);
 
     ResponseEntity<SubmitApplicationDraftResponse> response =
-        controller.submitApplicationDraftV2(null, applicationId, request);
+        controller.submitApplicationDraftV1(null, applicationId, request);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.valueOf(expectedStatus));
     assertThat(response.getBody().getApplicationId()).isEqualTo(applicationId);

@@ -8,16 +8,16 @@ import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 import uk.gov.justice.laa.dstew.access.security.ApplicationDraftAccess;
 
 /**
- * Dispatches a v2 submit-draft command, waiting for the projection to confirm the Application is
+ * Dispatches a v1 submit-draft command, waiting for the projection to confirm the Application is
  * readable.
  */
 @Component
-public class SubmitApplicationDraftV2UseCase {
+public class SubmitApplicationDraftV1UseCase {
 
   private final RetryingCommandDispatcher dispatcher;
   private final ProjectionReadinessGateway projectionGateway;
 
-  public SubmitApplicationDraftV2UseCase(
+  public SubmitApplicationDraftV1UseCase(
       RetryingCommandDispatcher dispatcher, ProjectionReadinessGateway projectionGateway) {
     this.dispatcher = dispatcher;
     this.projectionGateway = projectionGateway;
@@ -25,7 +25,7 @@ public class SubmitApplicationDraftV2UseCase {
 
   /** Dispatches the submit command and reports whether the projection became readable. */
   @AllowApiCaseworker
-  public boolean submit(SubmitApplicationDraftV2Command command) {
+  public boolean submit(SubmitApplicationDraftV1Command command) {
     ApplicationDraftAccess.requireAccess();
     return projectionGateway.awaitProjection(
         new ApplicationSubmissionProjectedQuery(command.applicationId()),

@@ -7,40 +7,40 @@ import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
-import uk.gov.justice.laa.dstew.access.api.ApplicationDraftsV2Api;
+import uk.gov.justice.laa.dstew.access.api.ApplicationDraftsV1Api;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftSaveResult;
-import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV2Command;
-import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV2UseCase;
-import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV2Command;
-import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV2UseCase;
+import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV1Command;
+import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV1UseCase;
+import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV1Command;
+import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV1UseCase;
 import uk.gov.justice.laa.dstew.access.command.application.draft.UpdateApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.command.application.draft.UpdateApplicationDraftUseCase;
-import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftV2Request;
-import uk.gov.justice.laa.dstew.access.model.SaveApplicationDraftV2Response;
+import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftV1Request;
+import uk.gov.justice.laa.dstew.access.model.SaveApplicationDraftV1Response;
 import uk.gov.justice.laa.dstew.access.model.ServiceName;
 import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftResponse;
-import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftV2Request;
-import uk.gov.justice.laa.dstew.access.model.UpdateApplicationDraftV2Request;
+import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftV1Request;
+import uk.gov.justice.laa.dstew.access.model.UpdateApplicationDraftV1Request;
 import uk.gov.justice.laa.dstew.access.observability.logging.aspects.LogMethodArguments;
 import uk.gov.justice.laa.dstew.access.observability.logging.aspects.LogMethodResponse;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
 
-/** HTTP command adapter for v2 Application draft writes. */
+/** HTTP command adapter for v1 Application draft writes. */
 @RestController
-public class ApplicationDraftV2CommandController implements ApplicationDraftsV2Api {
+public class ApplicationDraftV1CommandController implements ApplicationDraftsV1Api {
 
-  private final CreateApplicationDraftV2UseCase createUseCase;
+  private final CreateApplicationDraftV1UseCase createUseCase;
   private final UpdateApplicationDraftUseCase updateUseCase;
-  private final SubmitApplicationDraftV2UseCase submitUseCase;
-  private final ApplicationDraftV2CommandMapper mapper;
+  private final SubmitApplicationDraftV1UseCase submitUseCase;
+  private final ApplicationDraftV1CommandMapper mapper;
   private final AuthenticatedCallerFactory authenticatedCallerFactory;
 
-  /** Creates the v2 command adapter. */
-  public ApplicationDraftV2CommandController(
-      CreateApplicationDraftV2UseCase createUseCase,
+  /** Creates the v1 command adapter. */
+  public ApplicationDraftV1CommandController(
+      CreateApplicationDraftV1UseCase createUseCase,
       UpdateApplicationDraftUseCase updateUseCase,
-      SubmitApplicationDraftV2UseCase submitUseCase,
-      ApplicationDraftV2CommandMapper mapper,
+      SubmitApplicationDraftV1UseCase submitUseCase,
+      ApplicationDraftV1CommandMapper mapper,
       AuthenticatedCallerFactory authenticatedCallerFactory) {
     this.createUseCase = createUseCase;
     this.updateUseCase = updateUseCase;
@@ -49,56 +49,56 @@ public class ApplicationDraftV2CommandController implements ApplicationDraftsV2A
     this.authenticatedCallerFactory = authenticatedCallerFactory;
   }
 
-  /** Creates a v2 Application draft and returns 201 once it is readable, otherwise 202. */
+  /** Creates a v1 Application draft and returns 201 once it is readable, otherwise 202. */
   @Override
   @LogMethodArguments
   @LogMethodResponse
-  public ResponseEntity<SaveApplicationDraftV2Response> saveApplicationDraftV2(
+  public ResponseEntity<SaveApplicationDraftV1Response> saveApplicationDraftV1(
       ServiceName serviceName,
-      CreateApplicationDraftV2Request createApplicationDraftV2Request,
+      CreateApplicationDraftV1Request createApplicationDraftV1Request,
       Integer schemaVersion) {
-    CreateApplicationDraftV2Command command =
-        mapper.toCreateCommand(createApplicationDraftV2Request, schemaVersion);
+    CreateApplicationDraftV1Command command =
+        mapper.toCreateCommand(createApplicationDraftV1Request, schemaVersion);
     URI location =
         ServletUriComponentsBuilder.fromCurrentContextPath()
             .path("/api/v0/applications/{applicationId}")
             .buildAndExpand(command.applicationId())
             .toUri();
     ApplicationDraftSaveResult result = createUseCase.execute(command);
-    SaveApplicationDraftV2Response response =
-        new SaveApplicationDraftV2Response(
+    SaveApplicationDraftV1Response response =
+        new SaveApplicationDraftV1Response(
             command.applicationId(), OffsetDateTime.now(ZoneOffset.UTC), result.draftVersion());
     return result.projected()
         ? ResponseEntity.created(location).body(response)
         : ResponseEntity.accepted().location(location).body(response);
   }
 
-  /** Replaces the body of a v2 Application draft and returns the new draft version. */
+  /** Replaces the body of a v1 Application draft and returns the new draft version. */
   @Override
   @LogMethodArguments
   @LogMethodResponse
-  public ResponseEntity<SaveApplicationDraftV2Response> updateApplicationDraftV2(
+  public ResponseEntity<SaveApplicationDraftV1Response> updateApplicationDraftV1(
       ServiceName serviceName,
       UUID applicationId,
-      UpdateApplicationDraftV2Request updateApplicationDraftV2Request) {
+      UpdateApplicationDraftV1Request updateApplicationDraftV1Request) {
     UpdateApplicationDraftCommand command =
         mapper.toUpdateCommand(
             applicationId,
-            updateApplicationDraftV2Request,
+            updateApplicationDraftV1Request,
             authenticatedCallerFactory.currentCaller());
     long draftVersion = updateUseCase.execute(command);
     return ResponseEntity.ok(
-        new SaveApplicationDraftV2Response(
+        new SaveApplicationDraftV1Response(
             applicationId, OffsetDateTime.now(ZoneOffset.UTC), draftVersion));
   }
 
-  /** Submits a v2 Application draft, returning 200 once the Application is readable, else 202. */
+  /** Submits a v1 Application draft, returning 200 once the Application is readable, else 202. */
   @Override
   @LogMethodArguments
   @LogMethodResponse
-  public ResponseEntity<SubmitApplicationDraftResponse> submitApplicationDraftV2(
-      ServiceName serviceName, UUID applicationId, SubmitApplicationDraftV2Request request) {
-    SubmitApplicationDraftV2Command command =
+  public ResponseEntity<SubmitApplicationDraftResponse> submitApplicationDraftV1(
+      ServiceName serviceName, UUID applicationId, SubmitApplicationDraftV1Request request) {
+    SubmitApplicationDraftV1Command command =
         mapper.toSubmitCommand(
             applicationId,
             request == null ? null : request.getDraftVersion(),

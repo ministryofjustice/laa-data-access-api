@@ -54,15 +54,15 @@ public final class ApplicationSteps {
         201);
   }
 
-  /** Creates an incomplete V2 draft and records its generated identifier and version. */
-  @When("I create an incomplete V2 application draft")
-  public void createIncompleteV2Draft() {
+  /** Creates an incomplete V1 draft and records its generated identifier and version. */
+  @When("I create an incomplete V1 application draft")
+  public void createIncompleteV1Draft() {
     ApiResponse response =
-        applications.createDraftV2(
+        applications.createDraftV1(
             Map.of(
                 "applicationContent", Map.of("client", Map.of("firstName", "Ada")),
                 "metadata", Map.of("formState", "incomplete")));
-    assertStatus(context, "I create an incomplete V2 application draft", response, 201, 202);
+    assertStatus(context, "I create an incomplete V1 application draft", response, 201, 202);
     String applicationId = response.body().path("applicationId").asText(null);
     assertNotNull(applicationId, "The create response must contain the generated application ID");
     context.applicationId(UUID.fromString(applicationId));
@@ -104,18 +104,18 @@ public final class ApplicationSteps {
                 context.proceedingId(),
                 configuration.providerOfficeCode()));
     request.put("draftVersion", context.draftVersion());
-    ApiResponse response = applications.updateDraftV2(context.applicationId(), request);
+    ApiResponse response = applications.updateDraftV1(context.applicationId(), request);
     assertStatus(context, "I save complete content to the draft", response, 200);
     context.draftVersion(response.body().path("draftVersion").asLong());
   }
 
   /** Submits the draft using its current version. */
   @When("I submit the draft at its current version")
-  public void submitV2Draft() {
+  public void submitV1Draft() {
     assertStatus(
         context,
         "I submit the draft at its current version",
-        applications.submitDraftV2(context.applicationId(), context.draftVersion()),
+        applications.submitDraftV1(context.applicationId(), context.draftVersion()),
         200,
         202);
   }

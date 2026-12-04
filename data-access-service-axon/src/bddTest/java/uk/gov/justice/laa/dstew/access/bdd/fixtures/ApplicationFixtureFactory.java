@@ -18,7 +18,7 @@ public final class ApplicationFixtureFactory {
         applicationContent(proceedingId, officeCode));
   }
 
-  /** Returns a complete V2 replacement body for an Application draft. */
+  /** Returns a complete V1 replacement body for an Application draft. */
   public Map<String, Object> versionedDraft(
       UUID applicationId, UUID proceedingId, String officeCode) {
     return Map.of(
