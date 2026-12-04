@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.defaultClientFirstName;
 import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.validCreateApplicationRequest;
+import static uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.draft;
 
 import jakarta.annotation.PostConstruct;
 import java.time.Instant;
@@ -453,13 +454,7 @@ public class ApplicationLinkingIntegrationTest {
     applicationContent.put("provider", provider);
     request.setApplicationContent(applicationContent);
 
-    var draft =
-        uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest.builder()
-            .id(request.getId())
-            .status(request.getStatus())
-            .laaReference(request.getLaaReference())
-            .applicationContent(request.getApplicationContent())
-            .build();
+    var draft = draft(request);
     var response =
         restTemplate.postForEntity(
             "http://localhost:" + port + "/api/v0/application-drafts",
