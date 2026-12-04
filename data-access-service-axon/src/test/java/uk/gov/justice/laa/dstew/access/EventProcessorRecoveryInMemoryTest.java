@@ -8,6 +8,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.axonframework.common.configuration.AxonConfiguration;
@@ -35,6 +37,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.annotation.DirtiesContext;
 import uk.gov.justice.laa.dstew.access.command.EventTypes;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentDeleteCommand;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentTypeUpdateCommand;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadCommand;
 import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentSeparator;
@@ -44,10 +48,12 @@ import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
 import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest;
+import uk.gov.justice.laa.dstew.access.model.DocumentType;
 import uk.gov.justice.laa.dstew.access.model.ManualOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadRepository;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
 import uk.gov.justice.laa.dstew.access.query.lifecycle.LifecycleStreamRepository;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
 import uk.gov.justice.laa.dstew.access.testsupport.InMemoryEventContentStoreConfig;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 
@@ -114,6 +120,25 @@ class EventProcessorRecoveryInMemoryTest {
             "checksum",
             "CIVIL_APPLY",
             "client-report.pdf"));
+    UUID removedId = UUID.randomUUID();
+    commandGateway.sendAndWait(
+        new ApplicationDocumentUploadCommand(
+            applicationId,
+            removedId,
+            "GATEWAY_EVIDENCE",
+            Instant.now(),
+            12L,
+            "application/pdf",
+            "checksum",
+            "CIVIL_APPLY",
+            "removed.PDF"));
+    var caller =
+        new AuthenticatedCaller(Optional.empty(), Set.of("access_as_user"), Set.of(), Set.of());
+    commandGateway.sendAndWait(
+        new ApplicationDocumentTypeUpdateCommand(
+            applicationId, documentId, "MERITS_REPORT", Instant.now(), caller));
+    commandGateway.sendAndWait(
+        new ApplicationDocumentDeleteCommand(applicationId, removedId, Instant.now(), caller));
     commandGateway.sendAndWait(new SubmitApplicationDraftCommand(applicationId, Instant.now()));
     await()
         .atMost(Duration.ofSeconds(5))
@@ -168,11 +193,12 @@ class EventProcessorRecoveryInMemoryTest {
                         document -> {
                           assertThat(document.getDocumentId()).isEqualTo(documentId);
                           assertThat(document.getFileName()).isEqualTo("client-report.pdf");
+                          assertThat(document.getDocumentType())
+                              .isEqualTo(DocumentType.MERITS_REPORT);
                         }));
 
-    // Draft created, document uploaded, submitted and marked manual: the stream must hold all
-    // four before the baseline is taken, as it is projected independently of the application.
-    final int pointers = 4;
+    // Wait for all lifecycle events before resetting the independently projected stream.
+    final int pointers = 7;
     await()
         .atMost(Duration.ofSeconds(5))
         .until(
@@ -239,6 +265,8 @@ class EventProcessorRecoveryInMemoryTest {
                       document -> {
                         assertThat(document.getDocumentId()).isEqualTo(documentId);
                         assertThat(document.getFileName()).isEqualTo("client-report.pdf");
+                        assertThat(document.getDocumentType())
+                            .isEqualTo(DocumentType.MERITS_REPORT);
                       });
               assertThat(replayed.getVersion()).isEqualTo(1L);
             });

@@ -1,10 +1,13 @@
 package uk.gov.justice.laa.dstew.access;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.validApplicationContent;
@@ -57,6 +60,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentDeleteCommand;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentTypeUpdateCommand;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
@@ -67,6 +72,8 @@ import uk.gov.justice.laa.dstew.access.command.application.handler.SubmitApplica
 import uk.gov.justice.laa.dstew.access.command.application.handler.UpdateApplicationDraftCommandHandler;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.service.sds.SdsDeleteResult;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
@@ -1312,6 +1319,233 @@ class ApplicationDraftV1IntegrationTest {
             get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
     assertThat(draft.path("applicationContent").path("incomplete").asBoolean()).isTrue();
     assertThat(draft.path("applicationContent").has("changed")).isFalse();
+  }
+
+  @Test
+  void documentChangesRequireOwningOfficeActiveDocumentAndOpenDraft() {
+    ResponseEntity<String> created =
+        create(Map.of("applicationContent", Map.of()), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    ResponseEntity<String> other =
+        create(Map.of("applicationContent", Map.of()), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    String otherId = objectMapper.readTree(other.getBody()).path("applicationId").asText();
+    String documentsUrl = "http://localhost:" + port + "/api/v0/applications/" + id + "/documents";
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    when(sdsService.deleteEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 204))));
+    MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+    body.add(
+        "file",
+        new ByteArrayResource("%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8)) {
+          @Override
+          public String getFilename() {
+            return "evidence.PDF";
+          }
+        });
+    body.add("documentType", "GATEWAY_EVIDENCE");
+    HttpHeaders multipart = headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    multipart.setContentType(MediaType.MULTIPART_FORM_DATA);
+    UUID first =
+        UUID.fromString(
+            objectMapper
+                .readTree(
+                    restTemplate
+                        .postForEntity(
+                            documentsUrl, new HttpEntity<>(body, multipart), String.class)
+                        .getBody())
+                .path("documentId")
+                .asText());
+    UUID second =
+        UUID.fromString(
+            objectMapper
+                .readTree(
+                    restTemplate
+                        .postForEntity(
+                            documentsUrl, new HttpEntity<>(body, multipart), String.class)
+                        .getBody())
+                .path("documentId")
+                .asText());
+    String firstUrl = documentsUrl + "/" + first;
+    int eventsBefore =
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+            Integer.class,
+            id);
+    for (HttpMethod method : List.of(HttpMethod.PATCH, HttpMethod.DELETE)) {
+      Object request = method == HttpMethod.PATCH ? Map.of("documentType", "MERITS_REPORT") : null;
+      assertThat(
+              restTemplate
+                  .exchange(
+                      firstUrl,
+                      method,
+                      new HttpEntity<>(
+                          request, headers(TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)),
+                      String.class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.FORBIDDEN);
+      assertThat(
+              restTemplate
+                  .exchange(
+                      documentsUrl + "/" + UUID.randomUUID(),
+                      method,
+                      new HttpEntity<>(
+                          request, headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
+                      String.class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.NOT_FOUND);
+      assertThat(
+              restTemplate
+                  .exchange(
+                      "http://localhost:"
+                          + port
+                          + "/api/v0/applications/"
+                          + otherId
+                          + "/documents/"
+                          + first,
+                      method,
+                      new HttpEntity<>(
+                          request, headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
+                      String.class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.NOT_FOUND);
+      assertThat(
+              restTemplate
+                  .exchange(
+                      "http://localhost:"
+                          + port
+                          + "/api/v0/applications/"
+                          + UUID.randomUUID()
+                          + "/documents/"
+                          + first,
+                      method,
+                      new HttpEntity<>(
+                          request, headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
+                      String.class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.NOT_FOUND);
+    }
+    verify(sdsService, never()).deleteEvidenceFile(any(), any(), any());
+    AuthenticatedCaller wrongOffice =
+        new AuthenticatedCaller(
+            java.util.Optional.empty(),
+            java.util.Set.of("access_as_provider"),
+            java.util.Set.of("3C003D"),
+            java.util.Set.of());
+    assertThatThrownBy(
+            () ->
+                commandGateway.sendAndWait(
+                    new ApplicationDocumentTypeUpdateCommand(
+                        UUID.fromString(id), first, "MERITS_REPORT", Instant.now(), wrongOffice)))
+        .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+                Integer.class,
+                id))
+        .isEqualTo(eventsBefore);
+    assertThat(
+            restTemplate
+                .exchange(
+                    firstUrl,
+                    HttpMethod.PATCH,
+                    new HttpEntity<>(
+                        Map.of("documentType", "NOT_A_TYPE"),
+                        headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(
+            restTemplate
+                .exchange(
+                    firstUrl,
+                    HttpMethod.PATCH,
+                    new HttpEntity<>(
+                        Map.of("documentType", "OTHER_SUPPORTING_DOCUMENT"),
+                        headers(TestJwtDecoderConfig.BEARER_TOKEN)),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThatThrownBy(
+            () ->
+                commandGateway.sendAndWait(
+                    new ApplicationDocumentDeleteCommand(
+                        UUID.fromString(id), first, Instant.now(), wrongOffice)))
+        .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+    assertThat(
+            restTemplate
+                .exchange(
+                    firstUrl,
+                    HttpMethod.PATCH,
+                    new HttpEntity<>(
+                        Map.of("documentType", "MERITS_REPORT"),
+                        headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(
+            queryGateway
+                .query(
+                    new FindDraftDocumentQuery(UUID.fromString(id), first),
+                    DraftDocumentResult.class)
+                .join()
+                .document()
+                .documentType())
+        .isEqualTo("MERITS_REPORT");
+    assertThat(
+            restTemplate
+                .exchange(
+                    documentsUrl + "/" + second,
+                    HttpMethod.DELETE,
+                    new HttpEntity<>(headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    for (HttpMethod method : List.of(HttpMethod.PATCH, HttpMethod.DELETE)) {
+      Object request = method == HttpMethod.PATCH ? Map.of("documentType", "MERITS_REPORT") : null;
+      assertThat(
+              restTemplate
+                  .exchange(
+                      documentsUrl + "/" + second,
+                      method,
+                      new HttpEntity<>(
+                          request, headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
+                      String.class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.NOT_FOUND);
+    }
+    assertThat(
+            update(
+                    id,
+                    Map.of(
+                        "draftVersion",
+                        0,
+                        "status",
+                        "APPLICATION_SUBMITTED",
+                        "laaReference",
+                        "LAA-123",
+                        "applicationContent",
+                        validApplicationContent(UUID.randomUUID(), UUID.randomUUID())),
+                    TestJwtDecoderConfig.BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(submit(id, 1, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(applicationDataStore.get(UUID.fromString(id), 0L).documentFilenames())
+        .containsExactly(Map.entry(first, "evidence.PDF"));
+    for (HttpMethod method : List.of(HttpMethod.PATCH, HttpMethod.DELETE)) {
+      Object request = method == HttpMethod.PATCH ? Map.of("documentType", "MERITS_REPORT") : null;
+      assertThat(
+              restTemplate
+                  .exchange(
+                      firstUrl,
+                      method,
+                      new HttpEntity<>(
+                          request, headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
+                      String.class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
   }
 
   private ResponseEntity<String> create(Map<String, Object> body, String token) {
