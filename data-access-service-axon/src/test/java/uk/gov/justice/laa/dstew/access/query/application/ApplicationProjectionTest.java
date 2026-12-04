@@ -32,6 +32,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentDeletedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentTypeUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataId;
@@ -129,6 +131,36 @@ class ApplicationProjectionTest {
               assertThat(document.deleted()).isFalse();
             });
     assertThat(application.getDocumentFilenames()).isNull();
+  }
+
+  @Test
+  void givenDocumentEvents_whenProjectionRebuilt_thenTypeAndDeletionAreRestored() {
+    UUID applicationId = UUID.randomUUID();
+    UUID active = UUID.randomUUID();
+    UUID deleted = UUID.randomUUID();
+    Instant time = Instant.parse("2026-09-28T15:10:27Z");
+    ApplicationReadModel rebuilt =
+        ApplicationReadModel.builder().applicationId(applicationId).build();
+    when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.of(rebuilt));
+    projection.on(documentUploaded(applicationId, active, "active.pdf"));
+    projection.on(documentUploaded(applicationId, deleted, "removed.pdf"));
+    projection.on(
+        new ApplicationDocumentTypeUpdatedEvent(applicationId, active, "MERITS_REPORT", time));
+    projection.on(new ApplicationDocumentDeletedEvent(applicationId, deleted, time));
+
+    assertThat(
+            projection
+                .handle(new FindApplicationDocumentQuery(applicationId, active))
+                .documentType())
+        .isEqualTo("MERITS_REPORT");
+    assertThat(projection.handle(new FindApplicationDocumentQuery(applicationId, deleted)))
+        .isNull();
+    assertThat(rebuilt.getUploadedDocuments())
+        .anySatisfy(
+            document -> {
+              assertThat(document.documentId()).isEqualTo(deleted);
+              assertThat(document.deleted()).isTrue();
+            });
   }
 
   @ParameterizedTest

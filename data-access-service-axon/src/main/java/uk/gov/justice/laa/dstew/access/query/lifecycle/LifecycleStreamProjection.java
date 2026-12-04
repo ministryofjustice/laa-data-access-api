@@ -7,6 +7,8 @@ import org.axonframework.messaging.eventhandling.replay.annotation.ResetHandler;
 import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.GenesisScoped;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentDeletedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentTypeUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
@@ -68,6 +70,16 @@ public class LifecycleStreamProjection {
 
   @EventHandler
   void on(ApplicationDocumentUploadedEvent event, EventMessage message) {
+    record(event, message);
+  }
+
+  @EventHandler
+  void on(ApplicationDocumentTypeUpdatedEvent event, EventMessage message) {
+    record(event, message);
+  }
+
+  @EventHandler
+  void on(ApplicationDocumentDeletedEvent event, EventMessage message) {
     record(event, message);
   }
 

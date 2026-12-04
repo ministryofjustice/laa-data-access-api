@@ -12,6 +12,8 @@ import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationClient;
 import uk.gov.justice.laa.dstew.access.applicationcontent.DecisionValue;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentDeletedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentTypeUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
@@ -287,6 +289,30 @@ public class ApplicationListIndexProjection {
         .ifPresent(
             row -> {
               row.setModifiedAt(event.uploadedAt());
+              row.setProjectionPosition(message.identifier().hashCode());
+              listIndexRepository.save(row);
+            });
+  }
+
+  /** Updates application list ordering after a document type change. */
+  @EventHandler
+  public void on(ApplicationDocumentTypeUpdatedEvent event, EventMessage message) {
+    updateDocumentPosition(event.applicationId(), event.occurredAt(), message);
+  }
+
+  /** Updates application list ordering after a document deletion. */
+  @EventHandler
+  public void on(ApplicationDocumentDeletedEvent event, EventMessage message) {
+    updateDocumentPosition(event.applicationId(), event.occurredAt(), message);
+  }
+
+  private void updateDocumentPosition(
+      UUID applicationId, Instant occurredAt, EventMessage message) {
+    listIndexRepository
+        .findById(applicationId)
+        .ifPresent(
+            row -> {
+              row.setModifiedAt(occurredAt);
               row.setProjectionPosition(message.identifier().hashCode());
               listIndexRepository.save(row);
             });

@@ -11,6 +11,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftContent;
+import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.eventcontent.ContentErasedException;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
@@ -18,6 +19,17 @@ import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 final class ApplicationCommandHandlerSupport {
 
   private ApplicationCommandHandlerSupport() {}
+
+  static DocumentMetadata requireActiveDocument(ApplicationAggregate application, UUID documentId) {
+    return application.getState().getUploadedDocuments().stream()
+        .filter(document -> document.documentId().equals(documentId) && !document.deleted())
+        .findFirst()
+        .orElseThrow(
+            () ->
+                new ResourceNotFoundException(
+                    "Document %s not found for Application %s"
+                        .formatted(documentId, application.getApplicationId())));
+  }
 
   static void requireApplicationExists(
       ApplicationAggregate application, UUID requestedApplicationId) {

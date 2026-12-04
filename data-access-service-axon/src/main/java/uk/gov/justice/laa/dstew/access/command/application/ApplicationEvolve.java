@@ -187,6 +187,25 @@ public final class ApplicationEvolve {
     }
   }
 
+  /** Applies a document type change. */
+  public static void apply(ApplicationState state, ApplicationDocumentTypeUpdatedEvent event) {
+    state.uploadedDocuments.replaceAll(
+        document ->
+            document.documentId().equals(event.documentId())
+                ? document.withDocumentType(event.documentType())
+                : document);
+  }
+
+  /** Applies a document deletion. */
+  public static void apply(ApplicationState state, ApplicationDocumentDeletedEvent event) {
+    state.uploadedDocuments.replaceAll(
+        document ->
+            document.documentId().equals(event.documentId())
+                ? document.withDeleted(true)
+                : document);
+    state.draftDocumentFilenames.remove(event.documentId());
+  }
+
   private static @Nullable ApplicationDataPayload createdContent(
       ApplicationState state, ApplicationCreatedEvent event) {
     if (event.content() == null) {
