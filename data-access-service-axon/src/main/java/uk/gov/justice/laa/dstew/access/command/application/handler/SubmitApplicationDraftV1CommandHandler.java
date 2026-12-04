@@ -57,6 +57,13 @@ public class SubmitApplicationDraftV1CommandHandler {
     if (draft.laaReference() == null || draft.laaReference().isBlank()) {
       errors.add("laaReference is required");
     }
+    if (state.getUploadedDocuments().stream()
+        .anyMatch(
+            document ->
+                !document.deleted()
+                    && (document.documentType() == null || document.documentType().isBlank()))) {
+      errors.add("Every active document must have a document type");
+    }
     if (!errors.isEmpty()) {
       throw new ValidationException(errors);
     }
