@@ -17,18 +17,10 @@ public final class SubmittedApplicationFixture {
 
   public static UUID create(
       TestRestTemplate client, String baseUrl, HttpHeaders headers, ApplicationCreateRequest data) {
-    var draft =
-        CreateApplicationDraftRequest.builder()
-            .id(data.getId())
-            .status(data.getStatus())
-            .laaReference(data.getLaaReference())
-            .applicationContent(data.getApplicationContent())
-            .potentialDuplicates(data.getPotentialDuplicates())
-            .build();
     ResponseEntity<SaveApplicationDraftResponse> saved =
         client.postForEntity(
             baseUrl + "/api/v0/application-drafts",
-            new HttpEntity<>(draft, headers),
+            new HttpEntity<>(draft(data), headers),
             SaveApplicationDraftResponse.class);
     if (saved.getStatusCode() != HttpStatus.CREATED || saved.getBody() == null) {
       throw new AssertionError("Draft creation failed: " + saved);
@@ -46,5 +38,16 @@ public final class SubmittedApplicationFixture {
       throw new AssertionError("Draft submission failed: " + submitted);
     }
     return id;
+  }
+
+  /** Copies all fixture fields into a draft request, including intentionally invalid values. */
+  public static CreateApplicationDraftRequest draft(ApplicationCreateRequest data) {
+    return CreateApplicationDraftRequest.builder()
+        .id(data.getId())
+        .status(data.getStatus())
+        .laaReference(data.getLaaReference())
+        .applicationContent(data.getApplicationContent())
+        .potentialDuplicates(data.getPotentialDuplicates())
+        .build();
   }
 }
