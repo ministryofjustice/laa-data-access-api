@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 import org.axonframework.messaging.commandhandling.annotation.Command;
 import org.axonframework.modelling.annotation.TargetEntityId;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
 
 /** Command that records an application document after SDS accepts its content. */
 @Command(routingKey = "applicationId")
@@ -16,4 +17,5 @@ public record ApplicationDocumentUploadCommand(
     String contentType,
     String checksum,
     String sourceService,
-    String originalFilename) {}
+    String originalFilename,
+    AuthenticatedCaller caller) {}

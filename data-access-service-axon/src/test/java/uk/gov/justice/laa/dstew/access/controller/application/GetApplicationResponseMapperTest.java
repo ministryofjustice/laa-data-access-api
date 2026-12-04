@@ -112,6 +112,15 @@ class GetApplicationResponseMapperTest {
   }
 
   @Test
+  void givenUntypedDocument_whenMapped_thenKeepsDocumentUnassigned() {
+    var application = baseReadModel().uploadedDocuments(List.of(document(null))).build();
+
+    assertThat(mapper.toResponse(application).getUploadedDocuments())
+        .singleElement()
+        .satisfies(response -> assertThat(response.getDocumentType()).isNull());
+  }
+
+  @Test
   void givenUnknownHistoricalDocumentType_whenMapped_thenRejectsWithoutCoercion() {
     var application =
         baseReadModel().uploadedDocuments(List.of(document("UNKNOWN_HISTORICAL_TYPE"))).build();

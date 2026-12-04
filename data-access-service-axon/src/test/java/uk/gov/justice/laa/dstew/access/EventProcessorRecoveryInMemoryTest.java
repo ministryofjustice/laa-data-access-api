@@ -108,6 +108,8 @@ class EventProcessorRecoveryInMemoryTest {
                     "/api/v0/application-drafts", new HttpEntity<>(draft, headers), Void.class)
                 .getStatusCode())
         .isEqualTo(HttpStatus.CREATED);
+    var caller =
+        new AuthenticatedCaller(Optional.empty(), Set.of("access_as_user"), Set.of(), Set.of());
     UUID documentId = UUID.randomUUID();
     commandGateway.sendAndWait(
         new ApplicationDocumentUploadCommand(
@@ -119,7 +121,8 @@ class EventProcessorRecoveryInMemoryTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "client-report.pdf"));
+            "client-report.pdf",
+            caller));
     UUID removedId = UUID.randomUUID();
     commandGateway.sendAndWait(
         new ApplicationDocumentUploadCommand(
@@ -131,9 +134,8 @@ class EventProcessorRecoveryInMemoryTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "removed.PDF"));
-    var caller =
-        new AuthenticatedCaller(Optional.empty(), Set.of("access_as_user"), Set.of(), Set.of());
+            "removed.PDF",
+            caller));
     commandGateway.sendAndWait(
         new ApplicationDocumentTypeUpdateCommand(
             applicationId, documentId, "MERITS_REPORT", Instant.now(), caller));

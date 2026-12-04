@@ -205,6 +205,11 @@ components:
           format: int64
           minimum: 0
           description: Current application version, used to protect changes before and after submission
+        uploadedDocuments:
+          type: array
+          description: Active documents uploaded to the draft
+          items:
+            $ref: "#/components/schemas/ApplicationDocumentResponse"
 
     ApplicationResponse:
       type: object
@@ -1169,7 +1174,11 @@ components:
           type: string
           format: uuid
         documentType:
-          $ref: "../open-api-common/components.yml#/components/schemas/DocumentType"
+          type: string
+          nullable: true
+          description: Document type, or null when unassigned
+          allOf:
+            - $ref: "../open-api-common/components.yml#/components/schemas/DocumentType"
         fileName:
           type: string
           description: Original filename, absent for legacy uploads where it was not recorded

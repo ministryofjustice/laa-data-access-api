@@ -21,18 +21,22 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.document.UploadDocumentUseCase;
-import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccessQuery;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccessResult;
 import uk.gov.justice.laa.dstew.access.command.application.note.CreateNoteUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.decision.MakePriorAuthorityDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.update.UpdateApplicationUseCase;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
 import uk.gov.justice.laa.dstew.access.query.ProjectionReadinessGateway;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 import uk.gov.justice.laa.dstew.access.utils.BaseSecuredUseCaseTest;
@@ -46,6 +50,8 @@ import uk.gov.justice.laa.dstew.access.utils.TestSecurityConfig;
       CreateNoteUseCase.class,
       MakePriorAuthorityDecisionUseCase.class,
       UploadDocumentUseCase.class,
+      AuthenticatedCallerFactory.class,
+      OfficeCodeWriteAccessPolicy.class,
       TestSecurityConfig.class
     })
 @ImportAutoConfiguration(
@@ -104,6 +110,7 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
             .header("alg", "none")
             .claim("sub", "user")
             .claim("scp", scope)
+            .claim("LAA_ACCOUNTS", java.util.List.of("OFFICE-A"))
             .build();
     SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
 
@@ -115,12 +122,23 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
 
   @Test
   void givenCaseworkerRole_whenUploadingDraft_thenAllowed() {
-    setSecurityContext(CASEWORKER_ROLE);
+    Jwt jwt =
+        Jwt.withTokenValue("token")
+            .header("alg", "none")
+            .claim("sub", "user")
+            .claim("scp", "access_as_user")
+            .build();
+    SecurityContextHolder.getContext()
+        .setAuthentication(
+            new JwtAuthenticationToken(jwt, java.util.List.of(new SimpleGrantedAuthority(CASEWORKER_ROLE))));
     UUID id = UUID.randomUUID();
     var file = new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
     var uploadResult = new SdsUploadResult(null, null, "checksum");
-    when(queryGateway.query(new ApplicationDraftExistsQuery(id), Boolean.class))
-        .thenReturn(CompletableFuture.completedFuture(true));
+    when(queryGateway.query(
+            new ApplicationDraftUploadAccessQuery(id), ApplicationDraftUploadAccessResult.class))
+        .thenReturn(
+            CompletableFuture.completedFuture(
+                new ApplicationDraftUploadAccessResult(true, "OFFICE-A")));
     when(sdsService.saveFile(id, file)).thenReturn(uploadResult);
     when(sdsService.saveEvidenceFile(eq(id), any(), eq(file))).thenReturn(uploadResult);
 

@@ -18,10 +18,13 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -32,16 +35,25 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.multipart.MultipartFile;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadCommand;
-import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccessQuery;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccessResult;
 import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
+import uk.gov.justice.laa.dstew.access.model.DocumentType;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsDeleteResult;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
+import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 
 @ExtendWith(MockitoExtension.class)
 class UploadDocumentUseCaseTest {
@@ -50,8 +62,138 @@ class UploadDocumentUseCaseTest {
   @Mock private RetryingCommandDispatcher dispatcher;
   @Mock private QueryGateway queryGateway;
   @Spy private ErrorReporter errorReporter = new ErrorReporter();
+  @Spy private AuthenticatedCallerFactory callerFactory = new AuthenticatedCallerFactory();
+  @Spy private OfficeCodeWriteAccessPolicy accessPolicy = new OfficeCodeWriteAccessPolicy();
 
   @InjectMocks private UploadDocumentUseCase uploadDocumentUseCase;
+
+  @BeforeEach
+  void authenticateProvider() {
+    authenticate("access_as_provider");
+  }
+
+  private void authenticate(String scope) {
+    var jwt =
+        Jwt.withTokenValue("token")
+            .header("alg", "none")
+            .claim("scp", scope)
+            .claim("LAA_ACCOUNTS", List.of("OFFICE-A"))
+            .claim("sub", "user")
+            .build();
+    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+  }
+
+  @AfterEach
+  void clearAuthentication() {
+    SecurityContextHolder.clearContext();
+  }
+
+  @Test
+  void givenRoleWithoutDelegatedScope_whenUploading_thenRejectsBeforeSds() {
+    var jwt =
+        Jwt.withTokenValue("token")
+            .header("alg", "none")
+            .claim("roles", List.of("LAA_CASEWORKER"))
+            .claim("sub", "user")
+            .build();
+    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+    UUID applicationId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
+    givenDraftExists(applicationId, true);
+
+    assertThatThrownBy(
+            () ->
+                uploadDocumentUseCase.execute(
+                    applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY"))
+        .isInstanceOf(AccessDeniedException.class);
+    verifyNoInteractions(sdsService, dispatcher);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"access_as_provider", "access_as_user"})
+  void givenDelegatedScope_whenUploadingOpenDraft_thenSucceeds(String scope) {
+    authenticate(scope);
+    UUID applicationId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
+    givenDraftExists(applicationId, true);
+    when(sdsService.saveEvidenceFile(
+            ArgumentMatchers.eq(applicationId),
+            ArgumentMatchers.any(UUID.class),
+            ArgumentMatchers.eq(file)))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+
+    assertThat(
+            uploadDocumentUseCase
+                .execute(applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY")
+                .documentId())
+        .isNotNull();
+  }
+
+  @Test
+  void givenProviderWithoutOwningOffice_whenUploading_thenRejectsBeforeSds() {
+    authenticate("access_as_provider");
+    UUID applicationId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
+    givenDraftExists(applicationId, true, "OTHER-OFFICE");
+
+    assertThatThrownBy(
+            () ->
+                uploadDocumentUseCase.execute(
+                    applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY"))
+        .isInstanceOf(AccessDeniedException.class);
+    verifyNoInteractions(sdsService, dispatcher);
+  }
+
+  @Test
+  void givenEmptyType_whenUploading_thenRecordsUnassignedType() {
+    UUID applicationId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
+    givenDraftExists(applicationId, true);
+    when(sdsService.saveEvidenceFile(
+            ArgumentMatchers.eq(applicationId), ArgumentMatchers.any(), ArgumentMatchers.eq(file)))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+
+    uploadDocumentUseCase.execute(applicationId, file, "", "CIVIL_APPLY");
+
+    ArgumentCaptor<ApplicationDocumentUploadCommand> command =
+        ArgumentCaptor.forClass(ApplicationDocumentUploadCommand.class);
+    verify(dispatcher).dispatch(command.capture());
+    assertThat(command.getValue().documentType()).isNull();
+  }
+
+  @Test
+  void givenInvalidType_whenUploading_thenRejectsBeforeSds() {
+    UUID applicationId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
+    givenDraftExists(applicationId, true);
+
+    assertThatThrownBy(
+            () -> uploadDocumentUseCase.execute(applicationId, file, "INVALID", "CIVIL_APPLY"))
+        .isInstanceOf(ValidationException.class);
+    verifyNoInteractions(sdsService, dispatcher);
+  }
+
+  @ParameterizedTest
+  @EnumSource(DocumentType.class)
+  void givenAllowedType_whenUploading_thenRecordsIt(DocumentType type) {
+    UUID applicationId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
+    givenDraftExists(applicationId, true);
+    when(sdsService.saveEvidenceFile(
+            ArgumentMatchers.eq(applicationId), ArgumentMatchers.any(), ArgumentMatchers.eq(file)))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    uploadDocumentUseCase.execute(applicationId, file, type.getValue(), "CIVIL_APPLY");
+    ArgumentCaptor<ApplicationDocumentUploadCommand> command =
+        ArgumentCaptor.forClass(ApplicationDocumentUploadCommand.class);
+    verify(dispatcher).dispatch(command.capture());
+    assertThat(command.getValue().documentType()).isEqualTo(type.getValue());
+  }
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
@@ -90,7 +232,11 @@ class UploadDocumentUseCaseTest {
     assertThat(actualResponse).isEqualTo(expectedResponse);
     verify(sdsService).saveFile(applicationId, file);
     var order = inOrder(queryGateway, sdsService);
-    order.verify(queryGateway).query(new ApplicationDraftExistsQuery(applicationId), Boolean.class);
+    order
+        .verify(queryGateway)
+        .query(
+            new ApplicationDraftUploadAccessQuery(applicationId),
+            ApplicationDraftUploadAccessResult.class);
     order.verify(sdsService).saveFile(applicationId, file);
     verifyNoInteractions(dispatcher);
   }
@@ -116,7 +262,11 @@ class UploadDocumentUseCaseTest {
         ArgumentCaptor.forClass(ApplicationDocumentUploadCommand.class);
     verify(dispatcher).dispatch(commandCaptor.capture());
     var order = inOrder(queryGateway, dispatcher, sdsService);
-    order.verify(queryGateway).query(new ApplicationDraftExistsQuery(applicationId), Boolean.class);
+    order
+        .verify(queryGateway)
+        .query(
+            new ApplicationDraftUploadAccessQuery(applicationId),
+            ApplicationDraftUploadAccessResult.class);
     order.verify(sdsService).saveEvidenceFile(applicationId, result.documentId(), file);
     order.verify(dispatcher).dispatch(commandCaptor.getValue());
     assertThat(commandCaptor.getValue())
@@ -327,7 +477,15 @@ class UploadDocumentUseCaseTest {
   }
 
   private void givenDraftExists(UUID applicationId, boolean exists) {
-    when(queryGateway.query(new ApplicationDraftExistsQuery(applicationId), Boolean.class))
-        .thenReturn(CompletableFuture.completedFuture(exists));
+    givenDraftExists(applicationId, exists, "OFFICE-A");
+  }
+
+  private void givenDraftExists(UUID applicationId, boolean exists, String officeCode) {
+    when(queryGateway.query(
+            new ApplicationDraftUploadAccessQuery(applicationId),
+            ApplicationDraftUploadAccessResult.class))
+        .thenReturn(
+            CompletableFuture.completedFuture(
+                new ApplicationDraftUploadAccessResult(exists, officeCode)));
   }
 }

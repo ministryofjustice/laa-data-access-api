@@ -8,7 +8,6 @@ import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentDeleteCommand;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
-import uk.gov.justice.laa.dstew.access.security.ApplicationDraftAccess;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 
@@ -22,7 +21,6 @@ public class DeleteApplicationDocumentUseCase {
 
   @AllowApiCaseworker
   public void execute(UUID applicationId, UUID documentId, AuthenticatedCaller caller) {
-    ApplicationDraftAccess.requireAccess();
     DeletedApplicationDocument deleted =
         dispatcher.dispatch(
             new ApplicationDocumentDeleteCommand(applicationId, documentId, Instant.now(), caller),

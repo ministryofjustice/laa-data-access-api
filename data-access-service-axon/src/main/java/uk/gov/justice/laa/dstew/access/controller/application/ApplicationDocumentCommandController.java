@@ -72,9 +72,9 @@ public class ApplicationDocumentCommandController implements ApplicationDocument
   @LogMethodArguments
   @LogMethodResponse
   public ResponseEntity<UploadApplicationDocumentResponse> uploadApplicationDocument(
-      ServiceName serviceName, UUID id, MultipartFile file, DocumentType documentType) {
+      ServiceName serviceName, UUID id, MultipartFile file, String documentType) {
     DocumentUploadResult result =
-        uploadDocumentUseCase.execute(id, file, documentType.getValue(), serviceName.getValue());
+        uploadDocumentUseCase.execute(id, file, documentType, serviceName.getValue());
     UploadApplicationDocumentResponse response =
         new UploadApplicationDocumentResponse()
             .documentId(result.documentId())

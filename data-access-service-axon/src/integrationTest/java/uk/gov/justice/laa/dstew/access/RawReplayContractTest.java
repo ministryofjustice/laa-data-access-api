@@ -92,7 +92,12 @@ class RawReplayContractTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "client-report.pdf"));
+            "client-report.pdf",
+            new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+                java.util.Optional.empty(),
+                java.util.Set.of("access_as_user"),
+                java.util.Set.of(),
+                java.util.Set.of())));
     commandGateway.sendAndWait(new SubmitApplicationDraftCommand(applicationId, Instant.now()));
     List<Map<String, Object>> rows =
         jdbcTemplate.queryForList(

@@ -761,13 +761,18 @@ paths:
               type: object
               required:
                 - file
-                - documentType
               properties:
                 file:
                   type: string
                   format: binary
                 documentType:
-                  $ref: "../open-api-common/components.yml#/components/schemas/DocumentType"
+                  description: Optional document type. An omitted, null or empty value is unassigned.
+                  type: string
+                  nullable: true
+                  anyOf:
+                    - $ref: "../open-api-common/components.yml#/components/schemas/DocumentType"
+                    - type: string
+                      enum: [""]
       responses:
         '201':
           description: Document uploaded and recorded against the Application
