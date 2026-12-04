@@ -155,8 +155,8 @@ class ApplicationProjectionTest {
   }
 
   @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void givenProjectedDocument_whenFound_thenHydratesFilenameFromSubmittedOrDraftContent(
+  @ValueSource(booleans = {true})
+  void givenSubmittedProjectedDocument_whenFound_thenHydratesFilenameFromSubmittedContent(
       boolean submitted) {
     UUID applicationId = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
@@ -221,6 +221,26 @@ class ApplicationProjectionTest {
     assertThat(document.storageFilename()).isEqualTo(documentId + ".PDF");
   }
 
+  @Test
+  void submittedDocumentWithoutContentDoesNotRecoverFilenameFromDraftMetadata() {
+    UUID applicationId = UUID.randomUUID();
+    UUID documentId = UUID.randomUUID();
+    ApplicationReadModel application =
+        documentReadModel(
+            applicationId,
+            uploadedDocument(documentId, Instant.now(), false).withFileSuffix(".PDF"));
+    application.setSubmittedAt(Instant.now());
+    when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.of(application));
+    when(applicationDataStore.getAll(List.of(dataId(application)))).thenReturn(Map.of());
+
+    EvidenceDocument document =
+        projection.handle(new FindApplicationDocumentQuery(applicationId, documentId));
+
+    assertThat(document).isNotNull();
+    assertThat(document.fileName()).isNull();
+    assertThat(document.storageFilename()).isEqualTo(documentId + ".PDF");
+  }
+
   private ApplicationDraftStartedEvent draftStarted(
       UUID applicationId, Instant occurredAt, String officeCode) {
     return new ApplicationDraftStartedEvent(
@@ -264,7 +284,6 @@ class ApplicationProjectionTest {
       when(applicationDataStore.getAll(List.of(id))).thenReturn(Map.of(id, payload));
     } else {
       when(applicationDataStore.getAll(List.of(id))).thenReturn(Map.of());
-      application.setDraftDocumentFilenames(filenames);
     }
   }
 
@@ -346,14 +365,12 @@ class ApplicationProjectionTest {
 
     projection.on(draftStarted(applicationId, draftStartedAt, null));
     ApplicationReadModel savedDraft = draft[0];
-    savedDraft.setDraftDocumentFilenames(Map.of(UUID.randomUUID(), "draft evidence.pdf"));
     when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.of(savedDraft));
 
     projection.on(event);
 
     assertThat(draft[0].getCreatedAt()).isEqualTo(draftStartedAt);
     assertThat(draft[0].getSubmittedAt()).isEqualTo(event.occurredAt());
-    assertThat(draft[0].getDraftDocumentFilenames()).isNull();
   }
 
   @Test
@@ -383,7 +400,7 @@ class ApplicationProjectionTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
-  void givenDocumentUploadWithFilename_whenProjected_thenRecordsFilenameOnlyForDrafts(
+  void givenDocumentUploadWithFilename_whenProjected_thenRecordsFilenameFreeMetadata(
       boolean submitted) {
     UUID applicationId = UUID.randomUUID();
     UUID earlierDocumentId = UUID.randomUUID();
@@ -392,24 +409,17 @@ class ApplicationProjectionTest {
         ApplicationReadModel.builder()
             .applicationId(applicationId)
             .submittedAt(submitted ? Instant.now() : null)
-            .draftDocumentFilenames(submitted ? null : Map.of(earlierDocumentId, "earlier.pdf"))
             .build();
     when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.of(application));
 
     projection.on(documentUploaded(applicationId, documentId, "evidence.pdf"));
     projection.on(documentUploaded(applicationId, UUID.randomUUID(), null));
 
-    if (submitted) {
-      assertThat(application.getDraftDocumentFilenames()).isNull();
-    } else {
-      assertThat(application.getDraftDocumentFilenames())
-          .containsExactlyInAnyOrderEntriesOf(
-              Map.of(earlierDocumentId, "earlier.pdf", documentId, "evidence.pdf"));
-    }
+    assertThat(application.getUploadedDocuments()).hasSize(2);
   }
 
   @Test
-  void givenFirstDraftUploadWithFilename_whenProjected_thenStartsFilenameMap() {
+  void givenFirstDraftUploadWithFilename_whenProjected_thenDoesNotProjectFilename() {
     UUID applicationId = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
     ApplicationReadModel application =
@@ -417,9 +427,6 @@ class ApplicationProjectionTest {
     when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.of(application));
 
     projection.on(documentUploaded(applicationId, documentId, "evidence.pdf"));
-
-    assertThat(application.getDraftDocumentFilenames())
-        .containsExactlyEntriesOf(Map.of(documentId, "evidence.pdf"));
   }
 
   private ApplicationDocumentUploadedEvent documentUploaded(

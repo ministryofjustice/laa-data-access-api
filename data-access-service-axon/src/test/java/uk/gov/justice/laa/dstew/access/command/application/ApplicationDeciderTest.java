@@ -717,6 +717,7 @@ class ApplicationDeciderTest {
     state.applicationId = applicationId;
     state.requestFingerprint = fingerprint;
     state.schemaVersion = schemaVersion;
+    state.submissionRecorded = true;
     state.applicationVersion = 0L;
     state.applicationDataVersion = 0L;
     return state;

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.axonframework.messaging.eventhandling.gateway.EventAppender;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -18,8 +19,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDetailsFactory;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftCommand;
+import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV1Command;
 import uk.gov.justice.laa.dstew.access.validation.JsonSchemaValidator;
 
 @ExtendWith(MockitoExtension.class)
@@ -28,6 +31,22 @@ class CreateApplicationDraftCommandHandlerTest {
   @Mock private ApplicationCreationDetailsFactory factory;
   @Mock private JsonSchemaValidator jsonSchemaValidator;
   @Mock private EventAppender eventAppender;
+
+  @Test
+  void v1CreateUsesInjectedEmptyAggregate() {
+    UUID applicationId = UUID.randomUUID();
+    var aggregate = mock(ApplicationAggregate.class);
+    when(aggregate.getState()).thenReturn(new ApplicationState());
+    var command =
+        new CreateApplicationDraftV1Command(
+            applicationId, null, null, Map.of(), "{}", 1, Instant.EPOCH, List.of(), Map.of());
+
+    assertThat(
+            new CreateApplicationDraftV1CommandHandler().handle(command, aggregate, eventAppender))
+        .isZero();
+    verify(eventAppender)
+        .append(org.mockito.ArgumentMatchers.isA(ApplicationDraftStartedEvent.class));
+  }
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})

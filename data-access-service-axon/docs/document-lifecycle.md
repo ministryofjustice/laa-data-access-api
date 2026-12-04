@@ -78,6 +78,7 @@ sequenceDiagram
     participant Projection
     Client->>HTTP: POST document with file
     HTTP->>UseCase: Owner ID, file, source service
+    Note over UseCase: Application requires a delegated provider or caseworker scope
     UseCase->>Draft: Require draft
     Note over UseCase: PA also validates PDF content and parent Application grant
     UseCase->>UseCase: Generate document ID and timestamp
@@ -101,22 +102,44 @@ optional `fileSuffix` is now also persisted in both upload events. There is no s
 step or database migration. See [Event evolution](event-evolution.md#document-upload-suffix) for
 the compatibility defaults and replay limitations.
 
-SDS upload occurs before command dispatch. If SDS accepts an upload but command validation or
-persistence subsequently fails, the object can remain in SDS without a committed document record.
+SDS upload occurs before command dispatch. If an Application command fails after SDS accepts the
+file, the use case attempts to delete that exact object, then returns the original command failure.
+It logs a cleanup failure with the Application and document IDs. Cleanup does not retry, so an
+object can remain in SDS. Prior Authority upload compensation is separate and unchanged.
+
+## Application submission handoff
+
+Replacing an open Application draft changes its business content and consumer metadata, but keeps
+the filenames recorded by document upload events. Submission writes those filenames into immutable
+submitted Application content. It does not contact SDS, copy an object, or upload the file again.
+A missing SDS object does not prevent submission: a dedicated download returns `404` for a missing
+object or the existing server-error response when SDS is unavailable.
+
+Submission removes consumer draft metadata and draft filenames from normal draft reads. Submitted
+document queries hydrate filenames from submitted content only; they do not recover a draft filename
+when submitted content is absent. Filenames and their exact suffixes remain erasable upload-event
+content, not retained event facts or projected `DocumentMetadata`. Replay after upload-content erasure
+cannot restore them.
+
+Retrying submission with the successfully submitted draft version does not append another submission
+or change the document handoff. Stale replacements and submissions still fail the version check.
+Open draft downloads accept delegated providers and caseworkers across office codes. Submission
+still checks provider office access, and submitted downloads keep the existing submitted-Application
+access policy. Prior Authority authorization is unchanged.
 
 ## Dedicated document GET
 
-Application uses `FindApplicationDocumentQuery`; Prior Authority uses
-`FindPriorAuthorityDocumentQuery`. Each query contains the owner ID and document ID and returns only
-an `EvidenceDocument`, rather than a full owner response. The download use case retains authorization
-and retrieves an SDS-backed resource; the controller streams it without buffering the file.
+Application draft downloads read committed events directly. Submitted Application downloads use
+`FindApplicationDocumentQuery`, and Prior Authority uses `FindPriorAuthorityDocumentQuery`. The
+download use case checks access and retrieves an SDS-backed resource; the controller streams it
+without buffering the file.
 
 ```mermaid
 flowchart TD
-    Request[GET owner/documentId] --> Auth{Authorized API caseworker?}
+    Request[GET owner/documentId] --> Auth{Authorized for this owner?}
     Auth -->|No| Denied[401 or 403]
     Auth -->|Yes| Query[Dedicated owner-specific document query]
-    Query --> Owned{Projected owner contains active document?}
+    Query --> Owned{Owner contains active document?}
     Owned -->|No| Missing[404 Not Found]
     Owned -->|Yes| Hydrate[Read filename from sensitive content]
     Hydrate --> Suffix{Persisted fileSuffix present?}
@@ -133,15 +156,17 @@ flowchart TD
     Exists -->|Yes| Stream[200 streamed resource with metadata headers]
 ```
 
-For Application drafts, the query handler reads the filenames the Application projection records
-from upload event content in `draft_document_filenames`, until submission clears them. For Prior
-Authority drafts, it reads the mutable draft filename map. For submitted owners, they read the
-content version referenced by the projection. Prior Authority also uses that version after a
-decision. Unknown or deleted documents are rejected before SDS is called.
+For Application drafts, the query handler folds the committed event stream, including erasable
+upload content. A delegated provider or caseworker can read any open draft, regardless of office.
+Submitted Application downloads retain the existing caseworker authorization and projection.
+Prior Authority drafts use their draft filename map. Submitted owners use the content version
+referenced by the projection. Unknown or deleted documents are rejected before SDS is called.
 
 Both controllers return `Content-Disposition: attachment`, the stored content type (or
 `application/octet-stream` when absent or invalid), size when available, `X-Document-Uploaded-At`,
 and `X-Document-Type` when assigned.
+Application downloads also return `X-Document-File-Suffix`, `X-Document-Source-Service`, and
+`X-Document-Checksum` when recorded. An empty suffix denotes an extensionless upload.
 
 ### Missing filename is not missing ownership
 
@@ -150,12 +175,13 @@ filename is optional display metadata. Historical metadata with neither suffix n
 uses the bare-ID fallback, which cannot recover an object stored with an unknown suffix. Missing sensitive content
 rows are a separate storage-integrity problem, not automatically a retention outcome.
 
-Queries remain eventually consistent. A download immediately after upload can return 404 until its
-metadata is projected. After logical deletion, the filename map may already be empty while the
-projection still shows an active document. During that interval GET uses the persisted suffix,
-even though the sensitive filename is gone; SDS availability determines the result. Once deletion
-is projected, GET returns 404 without SDS.
-This design does not promise immediate read-after-write visibility or immediate revocation.
+Application upload succeeds only after the metadata event commits. A draft download can read it
+immediately, even if the projection is behind. SDS availability still determines whether the
+download succeeds.
+
+Prior Authority queries remain eventually consistent. After logical deletion, GET can briefly see
+an active document in the projection and use its recorded suffix. Once deletion is projected, GET
+returns 404 without SDS.
 
 ## Prior Authority type update
 
@@ -240,6 +266,8 @@ not guarantees of this implementation.
   submitted downloads, ownership rejection, and logical deletion despite SDS cleanup failure.
 - Forced PostgreSQL event-insert failures prove upload, type-update, and deletion draft writes
   roll back with their events; failed deletion does not call SDS cleanup.
+- Forced Application upload event-insert failures return an error, leave the document unavailable,
+  and trigger exact-object cleanup outside the database transaction.
 - Gated stale-read tests prove a concurrent draft save and document mutation retry safely, with
   both accepted changes and two owner-stream events retained. Separate races cover parallel
   uploads, duplicate deletion, type update versus deletion, and late upload after submission.

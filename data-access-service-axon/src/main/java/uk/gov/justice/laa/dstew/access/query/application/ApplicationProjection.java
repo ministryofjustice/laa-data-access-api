@@ -4,7 +4,6 @@ import static uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStat
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -46,6 +45,7 @@ import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssigned;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemType;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
+import uk.gov.justice.laa.dstew.access.document.ApplicationDocumentMapper;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.eventcontent.ReadsEventContent;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadModel;
@@ -131,7 +131,7 @@ public class ApplicationProjection {
                     .findFirst()
                     .map(
                         document ->
-                            evidenceDocument(
+                            ApplicationDocumentMapper.toEvidenceDocument(
                                 document,
                                 documentFilename(application, document.documentId()).orElse(null))))
         .orElse(null);
@@ -431,18 +431,6 @@ public class ApplicationProjection {
             false,
             event.fileSuffix()));
     application.setUploadedDocuments(List.copyOf(documents));
-    if (application.getSubmittedAt() == null) {
-      String originalFilename = event.originalFilename();
-      if (originalFilename != null) {
-        Map<UUID, String> filenames =
-            new HashMap<>(
-                application.getDraftDocumentFilenames() == null
-                    ? Map.of()
-                    : application.getDraftDocumentFilenames());
-        filenames.put(event.documentId(), originalFilename);
-        application.setDraftDocumentFilenames(Map.copyOf(filenames));
-      }
-    }
     if (event.applicationDataVersion() != null) {
       application.setApplicationDataVersion(event.applicationDataVersion());
     }
@@ -544,23 +532,7 @@ public class ApplicationProjection {
     if (data != null) {
       return Optional.ofNullable(data.documentFilenames().get(documentId));
     }
-    // Drafts have no immutable content until submission.
-    Map<UUID, String> filenames = application.getDraftDocumentFilenames();
-    return Optional.ofNullable(filenames == null ? null : filenames.get(documentId));
-  }
-
-  private EvidenceDocument evidenceDocument(DocumentMetadata document, String fileName) {
-    return new EvidenceDocument(
-        document.documentId(),
-        document.documentType(),
-        fileName,
-        null,
-        document.contentType(),
-        document.size(),
-        document.uploadedAt(),
-        document.sourceService(),
-        document.checksum(),
-        document.fileSuffix());
+    return Optional.empty();
   }
 
   /** Clears the disposable current-state table before replay. */

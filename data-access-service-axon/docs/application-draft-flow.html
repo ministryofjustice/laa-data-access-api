@@ -1,0 +1,1350 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>Application draft flow</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #172b4d;
+        --muted: #526579;
+        --line: #c7d2df;
+        --paper: #f5f8fb;
+        --card: #ffffff;
+        --blue: #005ea8;
+        --blue-soft: #e8f2fb;
+        --green: #18794e;
+        --green-soft: #e7f4ec;
+        --amber: #8a4b08;
+        --amber-soft: #fff3d6;
+        --red: #b42318;
+        --red-soft: #fff0ef;
+        --purple: #6546a5;
+        --purple-soft: #f1edfa;
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 16px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        color: var(--ink);
+        background:
+          radial-gradient(circle at 1px 1px, #dce5ee 1px, transparent 1.5px) 0 0 / 22px 22px,
+          var(--paper);
+        line-height: 1.55;
+      }
+
+      main {
+        width: min(100% - 32px, 1120px);
+        margin: 0 auto;
+        padding: 38px 0 56px;
+      }
+
+      h1,
+      h2,
+      h3,
+      p {
+        margin-top: 0;
+      }
+
+      h1 {
+        max-width: 760px;
+        margin-bottom: 12px;
+        font-size: 2rem;
+        line-height: 1.2;
+      }
+
+      h2 {
+        margin-bottom: 12px;
+        font-size: 1.35rem;
+        line-height: 1.3;
+      }
+
+      h3 {
+        margin-bottom: 6px;
+        font-size: 1rem;
+      }
+
+      a {
+        color: #005ea8;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 3px;
+        overflow-wrap: anywhere;
+      }
+
+      a:focus-visible,
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #ffbf47;
+        outline-offset: 3px;
+      }
+
+      code {
+        padding: 0.1em 0.3em;
+        border-radius: 4px;
+        background: #edf2f7;
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 0.92em;
+        overflow-wrap: anywhere;
+      }
+
+      .eyebrow {
+        margin-bottom: 8px;
+        color: var(--blue);
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .lede {
+        max-width: 790px;
+        margin-bottom: 22px;
+        color: var(--muted);
+      }
+
+      .scope-note,
+      .panel,
+      .flow-card,
+      .branch-card,
+      .step-card {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--card);
+        box-shadow: 0 3px 12px rgb(23 43 77 / 6%);
+      }
+
+      .scope-note {
+        max-width: 900px;
+        margin-bottom: 24px;
+        padding: 14px 16px;
+        border-left: 5px solid var(--blue);
+        color: #334e68;
+      }
+
+      .interactive[hidden] {
+        display: none;
+      }
+
+      .interactive {
+        display: grid;
+        gap: 18px;
+      }
+
+      .controls {
+        display: flex;
+        align-items: end;
+        flex-wrap: wrap;
+        gap: 10px;
+        padding: 16px;
+      }
+
+      .scenario-field {
+        display: grid;
+        flex: 1 1 260px;
+        gap: 5px;
+      }
+
+      label {
+        font-size: 0.88rem;
+        font-weight: 700;
+      }
+
+      select,
+      button {
+        min-height: 44px;
+        border: 1px solid #8da1b5;
+        border-radius: 7px;
+        color: var(--ink);
+        background: #fff;
+        font: inherit;
+      }
+
+      select {
+        width: 100%;
+        padding: 8px 36px 8px 10px;
+      }
+
+      button {
+        min-width: 106px;
+        padding: 8px 12px;
+        cursor: pointer;
+      }
+
+      button:hover:not(:disabled) {
+        border-color: var(--blue);
+        background: var(--blue-soft);
+      }
+
+      button:disabled {
+        color: #6b7c8f;
+        background: #edf1f5;
+        cursor: not-allowed;
+      }
+
+      .primary-button {
+        border-color: var(--blue);
+        color: #fff;
+        background: var(--blue);
+      }
+
+      .primary-button:hover:not(:disabled) {
+        color: #fff;
+        background: #004b87;
+      }
+
+      .step-summary {
+        min-height: 144px;
+        padding: 20px;
+        border-left: 6px solid var(--blue);
+      }
+
+      .step-summary h2 {
+        margin-bottom: 6px;
+      }
+
+      .step-count {
+        margin-bottom: 8px;
+        color: var(--blue);
+        font-size: 0.82rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      .step-description {
+        max-width: 850px;
+        margin-bottom: 0;
+      }
+
+      .diagram-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.5fr) minmax(240px, 0.8fr);
+        gap: 18px;
+        align-items: start;
+      }
+
+      .panel {
+        min-width: 0;
+        padding: 20px;
+      }
+
+      .lane-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        margin-bottom: 16px;
+        color: var(--muted);
+        font-size: 0.82rem;
+        font-weight: 700;
+      }
+
+      .lane-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--blue);
+      }
+
+      .process-list,
+      .branch-list,
+      .static-scenarios,
+      .source-list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .process-list {
+        display: grid;
+        gap: 0;
+      }
+
+      .process-item {
+        position: relative;
+        min-width: 0;
+        padding: 0 0 22px 24px;
+      }
+
+      .process-item:not(:last-child)::before {
+        position: absolute;
+        top: 30px;
+        bottom: -1px;
+        left: 8px;
+        width: 2px;
+        background: var(--line);
+        content: "";
+      }
+
+      .process-item:not(:last-child)::after {
+        position: absolute;
+        bottom: 14px;
+        left: 4px;
+        width: 8px;
+        height: 8px;
+        border-right: 2px solid #8195a9;
+        border-bottom: 2px solid #8195a9;
+        transform: rotate(45deg);
+        content: "";
+      }
+
+      .step-marker {
+        position: absolute;
+        top: 16px;
+        left: 0;
+        display: grid;
+        width: 18px;
+        height: 18px;
+        place-items: center;
+        border: 2px solid #8295a8;
+        border-radius: 50%;
+        color: #fff;
+        background: #fff;
+        font-size: 0.63rem;
+        font-weight: 700;
+      }
+
+      .step-card {
+        min-width: 0;
+        padding: 12px 14px;
+        transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+      }
+
+      .step-card h3 {
+        overflow-wrap: anywhere;
+      }
+
+      .step-card p {
+        margin-bottom: 8px;
+        color: #334e68;
+        overflow-wrap: anywhere;
+      }
+
+      .step-card p:last-child {
+        margin-bottom: 0;
+      }
+
+      .step-card.is-complete {
+        border-color: #9ac8aa;
+        background: var(--green-soft);
+      }
+
+      .step-card.is-complete .step-marker {
+        border-color: var(--green);
+        background: var(--green);
+      }
+
+      .step-card.is-current {
+        border: 2px solid var(--blue);
+        background: var(--blue-soft);
+        box-shadow: 0 0 0 4px rgb(0 94 168 / 14%);
+        animation: step-arrive 900ms ease-out 1;
+      }
+
+      .step-card.is-current .step-marker {
+        border-color: var(--blue);
+        background: var(--blue);
+      }
+
+      .step-card.is-pending .step-marker {
+        border-color: #8295a8;
+        background: #fff;
+      }
+
+      .step-state,
+      .lane-tag,
+      .branch-state {
+        display: inline-block;
+        border-radius: 999px;
+        font-size: 0.74rem;
+        font-weight: 700;
+      }
+
+      .step-state {
+        margin-bottom: 7px;
+        padding: 2px 8px;
+        color: #334e68;
+        background: #e8edf2;
+      }
+
+      .is-complete .step-state {
+        color: #155d3c;
+        background: #d3eadb;
+      }
+
+      .is-current .step-state {
+        color: #064b83;
+        background: #d2e8fa;
+      }
+
+      .lane-tag {
+        padding: 3px 8px;
+        color: #334e68;
+        background: #edf2f7;
+      }
+
+      .lane-tag.consumer {
+        color: #064b83;
+        background: var(--blue-soft);
+      }
+
+      .lane-tag.service {
+        color: #155d3c;
+        background: var(--green-soft);
+      }
+
+      .lane-tag.policy {
+        color: #684008;
+        background: var(--amber-soft);
+      }
+
+      .lane-tag.event {
+        color: #51368a;
+        background: var(--purple-soft);
+      }
+
+      .branch-panel {
+        border-top: 5px solid var(--amber);
+      }
+
+      .branch-panel > p {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+
+      .branch-list {
+        display: grid;
+        gap: 10px;
+      }
+
+      .branch-card {
+        padding: 12px;
+        border-style: dashed;
+        background: #f8fafc;
+        box-shadow: none;
+        overflow-wrap: anywhere;
+      }
+
+      .branch-card h3 {
+        margin-top: 5px;
+      }
+
+      .branch-card p {
+        margin-bottom: 0;
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+
+      .branch-state {
+        padding: 2px 7px;
+        color: #67400b;
+        background: var(--amber-soft);
+      }
+
+      .outcome-note {
+        margin: 0;
+        padding: 12px 14px;
+        border-left: 5px solid var(--purple);
+        border-radius: 5px;
+        background: var(--purple-soft);
+      }
+
+      .static-description {
+        margin-top: 32px;
+      }
+
+      .static-intro {
+        max-width: 850px;
+        color: var(--muted);
+      }
+
+      .static-scenarios {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+        margin: 18px 0 24px;
+      }
+
+      .flow-card {
+        min-width: 0;
+        padding: 16px;
+      }
+
+      .flow-card p {
+        margin-bottom: 0;
+        color: #334e68;
+        overflow-wrap: anywhere;
+      }
+
+      .rules {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin: 0 0 26px;
+        padding: 0;
+        list-style: none;
+      }
+
+      .rules li {
+        min-width: 0;
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #fff;
+        overflow-wrap: anywhere;
+      }
+
+      .sources {
+        padding-top: 22px;
+        border-top: 1px solid var(--line);
+      }
+
+      .source-list {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px 18px;
+      }
+
+      .source-list li {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+
+      .qualification {
+        margin-top: 22px;
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+
+      .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      @keyframes step-arrive {
+        from {
+          box-shadow: 0 0 0 0 rgb(0 94 168 / 32%);
+        }
+
+        to {
+          box-shadow: 0 0 0 4px rgb(0 94 168 / 14%);
+        }
+      }
+
+      @media (max-width: 720px) {
+        main {
+          width: min(100% - 24px, 1120px);
+          padding-top: 24px;
+        }
+
+        .diagram-layout {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .static-scenarios,
+        .rules,
+        .source-list {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .panel {
+          padding: 16px;
+        }
+
+        .step-summary {
+          min-height: 0;
+        }
+      }
+
+      @media (max-width: 380px) {
+        main {
+          width: min(100% - 18px, 1120px);
+        }
+
+        h1 {
+          font-size: 1.7rem;
+        }
+
+        .controls {
+          align-items: stretch;
+          padding: 12px;
+        }
+
+        .controls button {
+          flex: 1 1 42%;
+          min-width: 0;
+        }
+
+        .controls .scenario-field {
+          flex-basis: 100%;
+        }
+
+        .step-card,
+        .panel {
+          padding: 12px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          scroll-behavior: auto !important;
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+
+      @media print {
+        body {
+          background: #fff;
+        }
+
+        main {
+          width: 100%;
+          padding: 0;
+        }
+
+        .interactive,
+        .scope-note {
+          display: none !important;
+        }
+
+        .static-scenarios,
+        .rules {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .flow-card,
+        .rules li {
+          break-inside: avoid;
+          box-shadow: none;
+        }
+
+        a {
+          color: #000;
+          text-decoration: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Data Access API · Axon service</p>
+        <h1>Application draft flow</h1>
+        <p class="lede">
+          Follow the current V1 draft lifecycle. A draft can hold incomplete Application data.
+          The service checks that data when a caller submits the draft.
+        </p>
+        <p class="scope-note">
+          This page describes <code>/api/v1/applications</code> and the shared
+          <code>/api/v0/applications/{id}</code> read route. It does not describe the legacy V0
+          draft-write contract.
+        </p>
+      </header>
+
+      <section class="interactive" id="interactive" hidden aria-label="Interactive draft flow">
+        <div class="controls panel" aria-label="Flow controls">
+          <div class="scenario-field">
+            <label for="scenario">Choose a scenario</label>
+            <select id="scenario"></select>
+          </div>
+          <button id="previous" type="button" aria-label="Previous step">← Previous</button>
+          <button id="play" class="primary-button" type="button" aria-label="Play flow">▶ Play</button>
+          <button id="next" type="button" aria-label="Next step">Next →</button>
+          <button id="reset" type="button" aria-label="Reset flow">↺ Reset</button>
+        </div>
+
+        <section class="step-summary panel" aria-labelledby="current-title">
+          <p class="step-count" id="step-count"></p>
+          <h2 id="current-title">Current step</h2>
+          <p class="step-description" id="current-description"></p>
+          <p class="visually-hidden" id="announcement" role="status" aria-live="polite"></p>
+        </section>
+
+        <div class="diagram-layout">
+          <section class="panel" aria-labelledby="diagram-title">
+            <h2 id="diagram-title">Selected path</h2>
+            <p class="lane-label"><span class="lane-dot" aria-hidden="true"></span>Client, API and Axon service</p>
+            <ol class="process-list" id="process-list" aria-label="Steps in the selected path"></ol>
+          </section>
+
+          <aside class="panel branch-panel" aria-labelledby="branch-title">
+            <h2 id="branch-title">Other outcomes</h2>
+            <p>These outcomes are not on the selected path. They do not continue past a rejection.</p>
+            <ul class="branch-list" id="branch-list"></ul>
+          </aside>
+        </div>
+
+        <p class="outcome-note" id="scenario-note"></p>
+      </section>
+
+      <noscript>
+        <p class="scope-note">
+          Playback needs JavaScript. The complete process description below remains available
+          without JavaScript.
+        </p>
+      </noscript>
+
+      <section class="static-description" aria-labelledby="static-title">
+        <h2 id="static-title">Complete process description</h2>
+        <p class="static-intro">
+          Each save replaces the draft body. The version protects the caller from overwriting or
+          submitting data that changed after the caller last read it.
+        </p>
+
+        <ol class="static-scenarios">
+          <li class="flow-card">
+            <h3>1. Create and read an incomplete draft</h3>
+            <p>
+              An authorized provider or caseworker sends
+              <code>POST /api/v1/applications</code>. The request must include an
+              <code>applicationContent</code> object. The service generates the Application ID,
+              stores the content and optional metadata, and starts the draft at version
+              <code>0</code>. It does not validate the content against the Application contract.
+              After the command commits, the service checks whether the
+              <code>ApplicationReadModel</code> projection row exists. It returns
+              <code>201 Created</code> if it exists, or <code>202 Accepted</code> if the readiness
+              check does not confirm it before timeout. Both responses include a
+              <code>Location</code> for
+              <code>GET /api/v0/applications/{id}</code>. That GET returns the raw draft content,
+              metadata and version from the Application aggregate's event stream. It does not use
+              the read projection for an open draft. Therefore, a <code>202</code> response does
+              not mean that this draft GET must fail.
+            </p>
+          </li>
+          <li class="flow-card">
+            <h3>2. Replace the draft with the last-read version</h3>
+            <p>
+              The caller sends <code>PUT /api/v1/applications/{applicationId}</code> with the
+              last-read <code>draftVersion</code> and replacement content. The service stores the
+              new content and metadata, then advances the version. A caller can add or change an
+              office code while the draft is open. The response includes the new version, and a
+              subsequent GET reads the saved draft from its event history.
+            </p>
+          </li>
+          <li class="flow-card">
+            <h3>3. Resolve a stale update</h3>
+            <p>
+              If another update already advanced the version, the old
+              <code>draftVersion</code> does not match. The service returns
+              <code>409 Conflict</code> and does not replace the draft. The caller must read the
+              latest version before sending another update.
+            </p>
+          </li>
+          <li class="flow-card">
+            <h3>4. Submit the last-read version</h3>
+            <p>
+              The caller sends <code>POST /api/v1/applications/{applicationId}/submit</code>
+              with the current <code>draftVersion</code>. The service validates
+              <code>applicationContent</code>, checks required submission fields, and checks the
+              final office code against the caller's permissions. A validation error returns
+              <code>400</code>; an office-access failure returns <code>403</code>. Both leave the
+              draft open and unchanged. A stale version returns <code>409 Conflict</code>.
+            </p>
+          </li>
+          <li class="flow-card">
+            <h3>5. Commit and read the submitted Application</h3>
+            <p>
+              On success, the service carries recorded document filenames forward, excludes draft
+              metadata from the submitted Application, and records the submission. The response is
+              <code>200 OK</code> when the submitted Application projection is ready, or
+              <code>202 Accepted</code> when the command committed but that projection is not ready.
+              The <code>Location</code> points to the Application GET route. A repeat submission of
+              the same successful version returns success without a second submission. A different
+              stale version is not a successful retry.
+            </p>
+          </li>
+        </ol>
+
+        <h2>Rules that apply to every path</h2>
+        <ul class="rules">
+          <li>
+            <strong>Draft access:</strong> Providers and caseworkers with an allowed delegated
+            scope can read and edit an open draft, even when its office code belongs to another
+            provider. The service checks the final office at submission.
+          </li>
+          <li>
+            <strong>Concurrent writes:</strong> Updates and submission require the last-read
+            version. Competing commands cannot both change the same version successfully.
+          </li>
+          <li>
+            <strong>Metadata:</strong> The consumer owns draft metadata. The service returns it
+            while the draft is open. It is not part of the submitted Application.
+          </li>
+          <li>
+            <strong>Event content:</strong> Draft content and metadata are stored as erasable event
+            content. Retained event facts support event replay and routing. A read copy does not
+            restore erased content.
+          </li>
+          <li>
+            <strong>Create retry:</strong> Create has no HTTP idempotency key. A repeated create
+            request can create another draft with a different service-generated ID.
+          </li>
+          <li>
+            <strong>Projection boundary:</strong> After create, the readiness query checks for an
+            <code>ApplicationReadModel</code> row. An open-draft GET reads from the aggregate event
+            stream instead, so it can return the draft even when create returned
+            <code>202</code>. After submit, the readiness query checks that the submitted
+            Application is in the projection. A <code>202</code> means the command committed, but
+            its relevant projection check was not confirmed before timeout.
+          </li>
+          <li>
+            <strong>Submission transaction:</strong> The submitted data and submission event commit
+            together. If the event append fails, the database rolls back the submitted data and
+            keeps the draft unchanged.
+          </li>
+        </ul>
+
+        <section class="sources" aria-labelledby="sources-title">
+          <h2 id="sources-title">Sources in this repository</h2>
+          <ul class="source-list">
+            <li>
+              <a href="../../data-access-api/open-api-applications/resources.yml">
+                OpenAPI draft routes and response codes
+              </a>
+            </li>
+            <li>
+              <a href="../src/main/java/uk/gov/justice/laa/dstew/access/controller/application/ApplicationDraftV1CommandController.java">
+                V1 HTTP controller
+              </a>
+            </li>
+            <li>
+              <a href="../src/main/java/uk/gov/justice/laa/dstew/access/command/application/handler/CreateApplicationDraftV1CommandHandler.java">
+                Draft creation handler
+              </a>
+            </li>
+            <li>
+              <a href="../src/main/java/uk/gov/justice/laa/dstew/access/command/application/handler/UpdateApplicationDraftCommandHandler.java">
+                Versioned update handler
+              </a>
+            </li>
+            <li>
+              <a href="../src/main/java/uk/gov/justice/laa/dstew/access/command/application/handler/SubmitApplicationDraftV1CommandHandler.java">
+                Submission handler
+              </a>
+            </li>
+            <li>
+              <a href="../src/main/java/uk/gov/justice/laa/dstew/access/command/application/handler/ApplicationDraftQueryHandler.java">
+                Draft event-stream read handler
+              </a>
+            </li>
+            <li>
+              <a href="../src/main/java/uk/gov/justice/laa/dstew/access/controller/application/ApplicationQueryController.java">
+                Application GET routing
+              </a>
+            </li>
+            <li>
+              <a href="../src/main/java/uk/gov/justice/laa/dstew/access/query/application/ApplicationProjection.java">
+                Projection readiness queries
+              </a>
+            </li>
+            <li>
+              <a href="../src/main/java/uk/gov/justice/laa/dstew/access/security/ApplicationDraftAccess.java">
+                Draft access rule
+              </a>
+            </li>
+            <li>
+              <a href="../src/main/java/uk/gov/justice/laa/dstew/access/security/OfficeCodeWriteAccessPolicy.java">
+                Final office authorization policy
+              </a>
+            </li>
+            <li>
+              <a href="../src/main/java/uk/gov/justice/laa/dstew/access/query/ProjectionReadinessGateway.java">
+                Projection readiness and timeout behavior
+              </a>
+            </li>
+            <li>
+              <a href="../src/integrationTest/java/uk/gov/justice/laa/dstew/access/ApplicationDraftV1IntegrationTest.java">
+                V1 HTTP and database integration tests
+              </a>
+            </li>
+          </ul>
+        </section>
+
+        <p class="qualification">
+          This page describes the current implementation and its tested outcomes. The description
+          uses ASD-STE100-style English. Formal compliance is not certified.
+        </p>
+      </section>
+    </main>
+
+    <script>
+      "use strict";
+
+      const scenarios = [
+        {
+          id: "create-update-submit",
+          name: "Create, read, update and submit",
+          note: "The service generates the ID. The draft begins at version 0. Each accepted update advances it.",
+          steps: [
+            {
+              id: "create-request",
+              lane: "consumer",
+              actor: "Caller",
+              title: "Create an incomplete draft",
+              description:
+                "Send POST /api/v1/applications with applicationContent. The service accepts incomplete content and generates the Application ID.",
+            },
+            {
+              id: "start-event",
+              lane: "event",
+              actor: "Axon service",
+              title: "Store the draft at version 0",
+              description:
+                "The service records the draft start. Draft content and metadata are erasable event content. The event retains facts needed for replay.",
+            },
+            {
+              id: "create-response",
+              lane: "service",
+              actor: "API",
+              title: "Return the ID and read location",
+              description:
+                "After commit, the service checks for the ApplicationReadModel projection row. It returns 201 if the row exists or 202 if readiness times out. The open-draft GET reads from the aggregate event stream, so it can still return this draft.",
+            },
+            {
+              id: "read-draft",
+              lane: "consumer",
+              actor: "Caller",
+              title: "Read the open draft",
+              description:
+                "GET /api/v0/applications/{id} returns applicationContent, metadata and draftVersion 0 while the draft is open.",
+            },
+            {
+              id: "update-draft",
+              lane: "consumer",
+              actor: "Caller",
+              title: "Replace the draft using version 0",
+              description:
+                "PUT /api/v1/applications/{applicationId} replaces the content and metadata when draftVersion matches the last read version.",
+            },
+            {
+              id: "advance-version",
+              lane: "event",
+              actor: "Axon service",
+              title: "Save version 1",
+              description:
+                "The service appends the replacement and advances draftVersion to 1. A following GET returns the saved content and metadata.",
+            },
+            {
+              id: "submit-draft",
+              lane: "consumer",
+              actor: "Caller",
+              title: "Submit version 1",
+              description:
+                "POST /api/v1/applications/{applicationId}/submit supplies draftVersion 1 for validation and authorization.",
+            },
+            {
+              id: "commit-submission",
+              lane: "service",
+              actor: "Axon service",
+              title: "Commit the Application",
+              description:
+                "The service validates the current content and final office. It carries recorded document filenames forward and excludes metadata from the submitted Application.",
+            },
+            {
+              id: "submitted-read",
+              lane: "consumer",
+              actor: "Caller",
+              title: "Read the submitted Application",
+              description:
+                "The service returns 200 when the submitted Application projection is ready, or 202 when the write committed but projection readiness timed out. Location points to the Application GET route.",
+            },
+          ],
+          branches: [
+            {
+              id: "stale-version",
+              title: "Version does not match",
+              description:
+                "The service returns 409 Conflict. It does not replace or submit the draft.",
+            },
+            {
+              id: "repeat-create",
+              title: "Caller repeats create",
+              description:
+                "Create has no idempotency key. A new request can create another draft and ID.",
+            },
+          ],
+        },
+        {
+          id: "stale-update",
+          name: "Stale update is rejected",
+          note: "The losing caller must read the latest draft version before it can save again.",
+          steps: [
+            {
+              id: "read-version-zero",
+              lane: "consumer",
+              actor: "Caller A",
+              title: "Read version 0",
+              description:
+                "Caller A reads the open draft and records draftVersion 0.",
+            },
+            {
+              id: "other-update",
+              lane: "consumer",
+              actor: "Caller B",
+              title: "Caller B saves version 0",
+              description:
+                "Caller B sends a replacement with draftVersion 0. The service accepts it and advances the draft to version 1.",
+            },
+            {
+              id: "stale-put",
+              lane: "consumer",
+              actor: "Caller A",
+              title: "Caller A sends the old version",
+              description:
+                "Caller A sends a replacement with draftVersion 0. The service compares it with the current version 1.",
+            },
+            {
+              id: "conflict-response",
+              lane: "policy",
+              actor: "API",
+              title: "Return 409 Conflict",
+              description:
+                "The service rejects the stale write. Version 1 and Caller B's content remain unchanged.",
+            },
+          ],
+          branches: [
+            {
+              id: "matching-version",
+              title: "Version matches",
+              description:
+                "The service accepts the replacement and advances the version by one.",
+            },
+          ],
+        },
+        {
+          id: "validation-recovery",
+          name: "Validation failure, correction and submit",
+          note: "A failed validation does not change the draft or its metadata. The caller corrects the draft before trying again.",
+          steps: [
+            {
+              id: "submit-invalid",
+              lane: "consumer",
+              actor: "Caller",
+              title: "Submit the current version",
+              description:
+                "The caller sends the last-read draftVersion. The service checks applicationContent and required submission fields.",
+            },
+            {
+              id: "validation-error",
+              lane: "policy",
+              actor: "Validator",
+              title: "Reject invalid content",
+              description:
+                "The service returns 400 with validation errors. The draft remains open. Its content, version and consumer-owned metadata do not change.",
+            },
+            {
+              id: "correct-draft",
+              lane: "consumer",
+              actor: "Caller",
+              title: "Correct the draft",
+              description:
+                "The caller replaces the content using the unchanged last-read version. The service accepts the update and advances the version.",
+            },
+            {
+              id: "retry-submit",
+              lane: "consumer",
+              actor: "Caller",
+              title: "Submit the corrected version",
+              description:
+                "The caller submits the new version. The service validates the corrected content and checks the final office code.",
+            },
+            {
+              id: "submission-success",
+              lane: "service",
+              actor: "Axon service",
+              title: "Commit the submission",
+              description:
+                "The service records the submitted Application. Draft metadata is not copied into the submitted business content.",
+            },
+          ],
+          branches: [
+            {
+              id: "validation-pass",
+              title: "Validation passes",
+              description:
+                "The service continues to the final office authorization check.",
+            },
+            {
+              id: "stale-correction",
+              title: "Correction uses a stale version",
+              description:
+                "The service returns 409 Conflict. The caller must read the current draft again.",
+            },
+          ],
+        },
+        {
+          id: "office-access",
+          name: "Final office access is denied",
+          note: "A provider can work on an open draft before the office check. Submission checks the final office code.",
+          steps: [
+            {
+              id: "cross-provider-read",
+              lane: "consumer",
+              actor: "Provider",
+              title: "Read or edit an open draft",
+              description:
+                "An authorized provider or caseworker can read and update an open draft, even when another provider owns its office code.",
+            },
+            {
+              id: "final-office",
+              lane: "policy",
+              actor: "Axon service",
+              title: "Check the final office",
+              description:
+                "At submission, the service checks the office code in the current draft against the submitter's permissions.",
+            },
+            {
+              id: "office-denied",
+              lane: "policy",
+              actor: "API",
+              title: "Return 403 Forbidden",
+              description:
+                "If the caller cannot write for the final office, the service rejects submission. The draft remains open and unchanged.",
+            },
+          ],
+          branches: [
+            {
+              id: "office-allowed",
+              title: "Final office is permitted",
+              description:
+                "The service continues with submission. It still requires a matching draftVersion and valid business content.",
+            },
+          ],
+        },
+        {
+          id: "submission-retry",
+          name: "Repeat a successful submission",
+          note: "A repeated request with the same submitted version is safe. A different stale version is not treated as a retry.",
+          steps: [
+            {
+              id: "first-submit",
+              lane: "consumer",
+              actor: "Caller",
+              title: "Submit version N",
+              description:
+                "The caller submits the current draftVersion. The service validates and authorizes the draft, then records the Application.",
+            },
+            {
+              id: "response-lost",
+              lane: "service",
+              actor: "Network",
+              title: "Caller does not receive the response",
+              description:
+                "The Application is already submitted. The caller cannot know whether the first response arrived.",
+            },
+            {
+              id: "same-version-retry",
+              lane: "consumer",
+              actor: "Caller",
+              title: "Retry version N",
+              description:
+                "The caller sends the same successfully submitted draftVersion again.",
+            },
+            {
+              id: "retry-success",
+              lane: "service",
+              actor: "Axon service",
+              title: "Return success without a second submission",
+              description:
+                "The service recognizes the submitted version and returns success. It does not append another Application submission.",
+            },
+          ],
+          branches: [
+            {
+              id: "old-version-retry",
+              title: "Retry uses another version",
+              description:
+                "The service returns 409 Conflict. The request does not match the successful submission version.",
+            },
+          ],
+        },
+      ];
+
+      const interactive = document.querySelector("#interactive");
+      const scenarioSelect = document.querySelector("#scenario");
+      const previousButton = document.querySelector("#previous");
+      const playButton = document.querySelector("#play");
+      const nextButton = document.querySelector("#next");
+      const resetButton = document.querySelector("#reset");
+      const processList = document.querySelector("#process-list");
+      const branchList = document.querySelector("#branch-list");
+      const stepCount = document.querySelector("#step-count");
+      const currentTitle = document.querySelector("#current-title");
+      const currentDescription = document.querySelector("#current-description");
+      const announcement = document.querySelector("#announcement");
+      const scenarioNote = document.querySelector("#scenario-note");
+
+      let activeScenario = scenarios[0];
+      let activeIndex = 0;
+      let playbackTimer = null;
+
+      function stopPlayback() {
+        if (playbackTimer !== null) {
+          window.clearInterval(playbackTimer);
+          playbackTimer = null;
+        }
+        playButton.textContent = "▶ Play";
+        playButton.setAttribute("aria-label", "Play flow");
+      }
+
+      function renderSteps() {
+        processList.replaceChildren();
+
+        activeScenario.steps.forEach((step, index) => {
+          const item = document.createElement("li");
+          item.className = "process-item";
+
+          const card = document.createElement("article");
+          card.className = "step-card";
+
+          const state = document.createElement("span");
+          state.className = "step-state";
+          if (index < activeIndex) {
+            card.classList.add("is-complete");
+            state.textContent = "Completed";
+          } else if (index === activeIndex) {
+            card.classList.add("is-current");
+            state.textContent = "Current step";
+            item.setAttribute("aria-current", "step");
+          } else {
+            card.classList.add("is-pending");
+            state.textContent = "Pending";
+          }
+
+          const actor = document.createElement("span");
+          actor.className = `lane-tag ${step.lane}`;
+          actor.textContent = step.actor;
+
+          const title = document.createElement("h3");
+          title.textContent = step.title;
+
+          const description = document.createElement("p");
+          description.textContent = step.description;
+
+          const marker = document.createElement("span");
+          marker.className = "step-marker";
+          marker.setAttribute("aria-hidden", "true");
+          marker.textContent = String(index + 1);
+
+          card.append(state, actor, title, description);
+          item.append(marker, card);
+          processList.append(item);
+        });
+
+        branchList.replaceChildren();
+        activeScenario.branches.forEach((branch) => {
+          const item = document.createElement("li");
+          item.className = "branch-card";
+          const state = document.createElement("span");
+          state.className = "branch-state";
+          state.textContent = "Unused on this path";
+          const title = document.createElement("h3");
+          title.textContent = branch.title;
+          const description = document.createElement("p");
+          description.textContent = branch.description;
+          item.append(state, title, description);
+          branchList.append(item);
+        });
+      }
+
+      function render() {
+        const step = activeScenario.steps[activeIndex];
+        const progress = `Step ${activeIndex + 1} of ${activeScenario.steps.length}`;
+        stepCount.textContent = progress;
+        currentTitle.textContent = step.title;
+        currentDescription.textContent = step.description;
+        scenarioNote.textContent = activeScenario.note;
+        previousButton.disabled = activeIndex === 0;
+        nextButton.disabled = activeIndex === activeScenario.steps.length - 1;
+        renderSteps();
+        announcement.textContent = `${progress}. ${step.title}`;
+      }
+
+      scenarios.forEach((scenario) => {
+        const option = document.createElement("option");
+        option.value = scenario.id;
+        option.textContent = scenario.name;
+        scenarioSelect.append(option);
+      });
+
+      scenarioSelect.addEventListener("change", () => {
+        stopPlayback();
+        activeScenario = scenarios.find((scenario) => scenario.id === scenarioSelect.value);
+        activeIndex = 0;
+        render();
+      });
+
+      previousButton.addEventListener("click", () => {
+        stopPlayback();
+        if (activeIndex > 0) {
+          activeIndex -= 1;
+          render();
+        }
+      });
+
+      nextButton.addEventListener("click", () => {
+        stopPlayback();
+        if (activeIndex < activeScenario.steps.length - 1) {
+          activeIndex += 1;
+          render();
+        }
+      });
+
+      playButton.addEventListener("click", () => {
+        if (playbackTimer !== null) {
+          stopPlayback();
+          return;
+        }
+        if (activeIndex === activeScenario.steps.length - 1) {
+          activeIndex = 0;
+          render();
+        }
+        playButton.textContent = "Ⅱ Pause";
+        playButton.setAttribute("aria-label", "Pause flow");
+        playbackTimer = window.setInterval(() => {
+          if (activeIndex >= activeScenario.steps.length - 1) {
+            stopPlayback();
+            return;
+          }
+          activeIndex += 1;
+          render();
+          if (activeIndex === activeScenario.steps.length - 1) {
+            stopPlayback();
+          }
+        }, 1700);
+      });
+
+      resetButton.addEventListener("click", () => {
+        stopPlayback();
+        activeIndex = 0;
+        render();
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          stopPlayback();
+        }
+      });
+
+      interactive.hidden = false;
+      render();
+    </script>
+  </body>
+</html>

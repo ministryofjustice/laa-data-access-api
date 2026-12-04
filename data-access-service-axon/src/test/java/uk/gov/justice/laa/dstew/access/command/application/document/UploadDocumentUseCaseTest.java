@@ -2,31 +2,50 @@ package uk.gov.justice.laa.dstew.access.command.application.document;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.multipart.MultipartFile;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadCommand;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
 import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
+import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
+import uk.gov.justice.laa.dstew.access.service.sds.SdsDeleteResult;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 
@@ -36,8 +55,71 @@ class UploadDocumentUseCaseTest {
   @Mock private SdsService sdsService;
   @Mock private RetryingCommandDispatcher dispatcher;
   @Mock private QueryGateway queryGateway;
+  @Spy private ErrorReporter errorReporter = new ErrorReporter();
 
   @InjectMocks private UploadDocumentUseCase uploadDocumentUseCase;
+
+  @BeforeEach
+  void authenticateProvider() {
+    authenticate("access_as_provider");
+  }
+
+  private void authenticate(String scope) {
+    var jwt =
+        Jwt.withTokenValue("token")
+            .header("alg", "none")
+            .claim("scp", scope)
+            .claim("sub", "user")
+            .build();
+    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+  }
+
+  @AfterEach
+  void clearAuthentication() {
+    SecurityContextHolder.clearContext();
+  }
+
+  @Test
+  void givenRoleWithoutDelegatedScope_whenUploading_thenRejectsBeforeSds() {
+    var jwt =
+        Jwt.withTokenValue("token")
+            .header("alg", "none")
+            .claim("roles", List.of("LAA_CASEWORKER"))
+            .claim("sub", "user")
+            .build();
+    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+    UUID applicationId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
+
+    assertThatThrownBy(
+            () ->
+                uploadDocumentUseCase.execute(
+                    applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY"))
+        .isInstanceOf(AccessDeniedException.class);
+    verifyNoInteractions(sdsService, dispatcher, queryGateway);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"access_as_provider", "access_as_user"})
+  void givenDelegatedScope_whenUploadingOpenDraft_thenSucceeds(String scope) {
+    authenticate(scope);
+    UUID applicationId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
+    givenDraftExists(applicationId, true);
+    when(sdsService.saveEvidenceFile(
+            ArgumentMatchers.eq(applicationId),
+            ArgumentMatchers.any(UUID.class),
+            ArgumentMatchers.eq(file)))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+
+    assertThat(
+            uploadDocumentUseCase
+                .execute(applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY")
+                .documentId())
+        .isNotNull();
+  }
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
@@ -141,6 +223,138 @@ class UploadDocumentUseCaseTest {
             12L,
             "CIVIL_APPLY",
             "checksum");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"evidence.PDF", "evidence"})
+  void givenPersistenceFailure_whenUploaded_thenDeletesOnlyUploadedObject(String filename) {
+    UUID applicationId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", filename, "application/pdf", new byte[12]);
+    var failure = new IllegalStateException("event append failed");
+    givenDraftExists(applicationId, true);
+    when(sdsService.saveEvidenceFile(
+            ArgumentMatchers.eq(applicationId),
+            ArgumentMatchers.any(UUID.class),
+            ArgumentMatchers.eq(file)))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    doThrow(failure)
+        .when(dispatcher)
+        .dispatch(ArgumentMatchers.any(ApplicationDocumentUploadCommand.class));
+
+    assertThatThrownBy(
+            () ->
+                uploadDocumentUseCase.execute(
+                    applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY"))
+        .isSameAs(failure);
+
+    ArgumentCaptor<ApplicationDocumentUploadCommand> command =
+        ArgumentCaptor.forClass(ApplicationDocumentUploadCommand.class);
+    verify(dispatcher).dispatch(command.capture());
+    verify(sdsService).saveEvidenceFile(applicationId, command.getValue().documentId(), file);
+    verify(sdsService).deleteEvidenceFile(applicationId, command.getValue().documentId(), filename);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void givenSdsDeletionFailure_whenPersistenceFails_thenLogsAndPreservesFailure(
+      boolean throwsException) {
+    UUID applicationId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
+    var failure = new IllegalStateException("event commit failed");
+    givenDraftExists(applicationId, true);
+    when(sdsService.saveEvidenceFile(
+            ArgumentMatchers.eq(applicationId),
+            ArgumentMatchers.any(UUID.class),
+            ArgumentMatchers.eq(file)))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    doThrow(failure)
+        .when(dispatcher)
+        .dispatch(ArgumentMatchers.any(ApplicationDocumentUploadCommand.class));
+    var deletion =
+        when(
+            sdsService.deleteEvidenceFile(
+                ArgumentMatchers.eq(applicationId),
+                ArgumentMatchers.any(UUID.class),
+                ArgumentMatchers.eq("evidence.pdf")));
+    if (throwsException) {
+      deletion.thenThrow(new IllegalStateException("SDS unavailable"));
+    } else {
+      deletion.thenReturn(
+          new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 500))));
+    }
+    Logger logger = (Logger) LoggerFactory.getLogger(ErrorReporter.class);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      assertThatThrownBy(
+              () ->
+                  uploadDocumentUseCase.execute(
+                      applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY"))
+          .isSameAs(failure);
+      ArgumentCaptor<ApplicationDocumentUploadCommand> command =
+          ArgumentCaptor.forClass(ApplicationDocumentUploadCommand.class);
+      verify(dispatcher).dispatch(command.capture());
+      assertThat(appender.list)
+          .anySatisfy(
+              event ->
+                  assertThat(event.getFormattedMessage())
+                      .contains(
+                          applicationId.toString(), command.getValue().documentId().toString()));
+    } finally {
+      logger.detachAppender(appender);
+      appender.stop();
+    }
+  }
+
+  @ParameterizedTest
+  @MethodSource("deletionResponses")
+  void givenDeletionResponse_whenPersistenceFails_thenReportsUnconfirmedCleanup(
+      SdsDeleteResult deletion, boolean reported) {
+    UUID applicationId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
+    var failure = new IllegalStateException("event commit failed");
+    givenDraftExists(applicationId, true);
+    when(sdsService.saveEvidenceFile(
+            ArgumentMatchers.eq(applicationId),
+            ArgumentMatchers.any(UUID.class),
+            ArgumentMatchers.eq(file)))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    doThrow(failure)
+        .when(dispatcher)
+        .dispatch(ArgumentMatchers.any(ApplicationDocumentUploadCommand.class));
+    when(sdsService.deleteEvidenceFile(
+            ArgumentMatchers.eq(applicationId),
+            ArgumentMatchers.any(UUID.class),
+            ArgumentMatchers.eq("evidence.pdf")))
+        .thenReturn(deletion);
+
+    assertThatThrownBy(
+            () ->
+                uploadDocumentUseCase.execute(
+                    applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY"))
+        .isSameAs(failure);
+    verify(errorReporter, reported ? org.mockito.Mockito.times(1) : never())
+        .report(ArgumentMatchers.contains(applicationId.toString()), ArgumentMatchers.any());
+  }
+
+  private static Stream<Arguments> deletionResponses() {
+    var deleted = new SdsDeleteResult.DocumentDeletion("key", 204);
+    return Stream.of(
+        Arguments.of(null, true),
+        Arguments.of(new SdsDeleteResult(null), true),
+        Arguments.of(new SdsDeleteResult(List.of()), true),
+        Arguments.of(new SdsDeleteResult(List.of(deleted, deleted)), true),
+        Arguments.of(
+            new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", null))), true),
+        Arguments.of(
+            new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 199))), true),
+        Arguments.of(
+            new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 300))), true),
+        Arguments.of(new SdsDeleteResult(List.of(deleted)), false));
   }
 
   @Test
