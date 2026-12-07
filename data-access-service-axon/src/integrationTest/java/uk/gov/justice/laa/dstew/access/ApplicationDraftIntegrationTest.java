@@ -30,6 +30,7 @@ import java.util.function.Supplier;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
@@ -56,11 +57,13 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.handler.ApplicationDocumentUploadCommandHandler;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
+import uk.gov.justice.laa.dstew.access.model.AutoGrantedOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest;
 import uk.gov.justice.laa.dstew.access.model.DecisionStatus;
 import uk.gov.justice.laa.dstew.access.model.EventHistoryRequest;
@@ -75,6 +78,7 @@ import uk.gov.justice.laa.dstew.access.model.SaveApplicationDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.UploadApplicationDocumentResponse;
 import uk.gov.justice.laa.dstew.access.model.WorkListAssignRequest;
+import uk.gov.justice.laa.dstew.access.model.WorkListResponse;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationProjection;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
@@ -255,7 +259,7 @@ class ApplicationDraftIntegrationTest {
   }
 
   @ParameterizedTest
-  @org.junit.jupiter.params.provider.ValueSource(
+  @ValueSource(
       strings = {
         "OMITTED",
         "NULL",
@@ -264,7 +268,8 @@ class ApplicationDraftIntegrationTest {
         "APPLICATION_GRANTED",
         "APPLICATION_REFUSED"
       })
-  void givenRequestStatus_whenCreatingAndSubmitting_thenServiceOwnsStatus(String status) {
+  void givenRequestStatus_whenSubmittingAndAutomaticallyGranting_thenOnlyDecisionGrants(
+      String status) {
     UUID applicationId = UUID.randomUUID();
     Map<String, Object> request = creationRequest(applicationId, status);
     ResponseEntity<String> created =
@@ -275,12 +280,34 @@ class ApplicationDraftIntegrationTest {
         restTemplate.postForEntity(
             submitUrl(applicationId), new HttpEntity<>(null, headers()), String.class);
     assertThat(submitted.getStatusCode()).isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
-    assertThat(projectionAwaiter.awaitApplication(applicationId).getStatus())
-        .isEqualTo("APPLICATION_SUBMITTED");
+    var pending = projectionAwaiter.awaitApplication(applicationId);
+    assertThat(pending.getStatus()).isEqualTo("APPLICATION_SUBMITTED");
+    assertThat(pending.getDecisionStatus()).isNull();
+    assertThat(pending.getAutoGranted()).isEqualTo(AutoGrantedState.PENDING);
+    assertThat(pending.getCertificate()).isNullOrEmpty();
+
+    Map<String, Object> certificate = Map.of("certificateNumber", "CERT-STATUS");
+    assertThat(
+            restTemplate
+                .exchange(
+                    applicationUrl(applicationId) + "/auto-grant-outcome",
+                    HttpMethod.PATCH,
+                    new HttpEntity<>(
+                        new AutoGrantedOutcomeRequest(AutoGrantOutcome.AUTOGRANTED, certificate),
+                        headers()),
+                    Void.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+
+    var granted = projectionAwaiter.awaitApplicationVersion(applicationId, 1L);
+    assertThat(granted.getStatus()).isEqualTo("APPLICATION_GRANTED");
+    assertThat(granted.getDecisionStatus()).isEqualTo("GRANTED");
+    assertThat(granted.getAutoGranted()).isEqualTo(AutoGrantedState.AUTOGRANTED);
+    assertThat(granted.getCertificate()).isEqualTo(certificate);
   }
 
   @ParameterizedTest
-  @org.junit.jupiter.params.provider.ValueSource(
+  @ValueSource(
       strings = {
         "OMITTED",
         "NULL",
@@ -297,13 +324,15 @@ class ApplicationDraftIntegrationTest {
             new HttpEntity<>(creationRequest(applicationId, status), headers()),
             String.class);
     assertThat(created.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
-    assertThat(projectionAwaiter.awaitApplication(applicationId).getStatus())
-        .isEqualTo("APPLICATION_SUBMITTED");
+    var pending = projectionAwaiter.awaitApplication(applicationId);
+    assertThat(pending.getStatus()).isEqualTo("APPLICATION_SUBMITTED");
+    assertThat(pending.getDecisionStatus()).isNull();
+    assertThat(pending.getAutoGranted()).isEqualTo(AutoGrantedState.PENDING);
+    assertThat(pending.getCertificate()).isNullOrEmpty();
   }
 
   @ParameterizedTest
-  @org.junit.jupiter.params.provider.ValueSource(
-      strings = {"/api/v0/applications", "/api/v0/application-drafts"})
+  @ValueSource(strings = {"/api/v0/applications", "/api/v0/application-drafts"})
   void givenInvalidStatus_whenCreating_thenReturnsBadRequest(String path) {
     UUID applicationId = UUID.randomUUID();
     ResponseEntity<String> response =
@@ -314,15 +343,16 @@ class ApplicationDraftIntegrationTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
   }
 
-  @Test
-  void givenDraftWithInProgressStatus_whenSubmittedAndMarkedManual_thenAppearsOnWorkList() {
+  @ParameterizedTest
+  @ValueSource(strings = {"APPLICATION_IN_PROGRESS", "APPLICATION_GRANTED", "APPLICATION_REFUSED"})
+  void givenDraftWithRequestStatus_whenSubmittedAndMarkedManual_thenAppearsOnWorkList(
+      String status) {
     UUID applicationId = UUID.randomUUID();
     assertThat(
             restTemplate
                 .postForEntity(
                     saveDraftUrl(),
-                    new HttpEntity<>(
-                        creationRequest(applicationId, "APPLICATION_IN_PROGRESS"), headers()),
+                    new HttpEntity<>(creationRequest(applicationId, status), headers()),
                     String.class)
                 .getStatusCode())
         .isEqualTo(HttpStatus.CREATED);
@@ -346,12 +376,12 @@ class ApplicationDraftIntegrationTest {
         .atMost(Duration.ofSeconds(15))
         .untilAsserted(
             () -> {
-              ResponseEntity<uk.gov.justice.laa.dstew.access.model.WorkListResponse> response =
+              ResponseEntity<WorkListResponse> response =
                   restTemplate.exchange(
                       "http://localhost:" + port + "/api/v0/work-list",
                       HttpMethod.GET,
                       new HttpEntity<>(headers()),
-                      uk.gov.justice.laa.dstew.access.model.WorkListResponse.class);
+                      WorkListResponse.class);
               assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
               assertThat(response.getBody().getItems())
                   .anySatisfy(item -> assertThat(item.getItemId()).isEqualTo(applicationId));
