@@ -392,6 +392,7 @@ paths:
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '404': { description: Not found }
+        '409': { description: The resource was changed by a concurrent request; retry the request }
         '500': { description: Internal server error }
 
   /api/v0/applications/{id}/decision:
@@ -484,6 +485,7 @@ paths:
         '400': { description: Bad request }
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
+        '409': { description: The resource was changed by a concurrent request; retry the request }
         '500': { description: Internal server error }
 
   /api/v0/application-drafts/{applicationId}/submit:
@@ -528,6 +530,7 @@ paths:
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '404': { description: Application draft not found }
+        '409': { description: The resource was changed by a concurrent request; retry the request }
         '500': { description: Internal server error }
 
   /api/v0/applications/{id}/certificate:
@@ -561,6 +564,7 @@ paths:
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '404': { description: Application not found }
+        '409': { description: The resource was changed by a concurrent request; retry the request }
         '500': { description: Internal server error }
     get:
       tags:
@@ -630,6 +634,7 @@ paths:
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '404': { description: Application not found }
+        '409': { description: The resource was changed by a concurrent request; retry the request }
         '500': { description: Internal server error }
 
   /api/v0/applications/{applicationId}/documents/{documentId}:

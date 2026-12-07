@@ -16,6 +16,7 @@ import ch.qos.logback.core.read.ListAppender;
 import java.net.URI;
 import java.util.List;
 import java.util.UUID;
+import org.axonframework.modelling.ConcurrencyException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,7 @@ import uk.gov.justice.laa.dstew.access.config.jackson.DecisionTimeRequestedMixin
 import uk.gov.justice.laa.dstew.access.exception.ApplicationAutoGrantOutcomeConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ApplicationCreationConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ApplicationVersionConflictException;
+import uk.gov.justice.laa.dstew.access.exception.ConcurrentWriteConflictException;
 import uk.gov.justice.laa.dstew.access.exception.FileConflictException;
 import uk.gov.justice.laa.dstew.access.exception.FileLengthRequiredException;
 import uk.gov.justice.laa.dstew.access.exception.InvalidApplicationStateException;
@@ -270,6 +272,19 @@ class ApplicationExceptionHandlerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     assertLoggedAtWarnForClientError();
+  }
+
+  @Test
+  void givenConcurrentWriteConflict_whenHandled_thenReturnsRetryableConflictWithoutReporting() {
+    var response =
+        handler.handleConcurrentWriteConflictException(
+            new ConcurrentWriteConflictException(new ConcurrencyException("concurrent write")));
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(response.getBody().getDetail())
+        .isEqualTo("The resource was changed by a concurrent request; retry the request");
+    assertLoggedAtWarnForClientError();
+    verifyNoInteractions(errorReporter);
   }
 
   @Test
