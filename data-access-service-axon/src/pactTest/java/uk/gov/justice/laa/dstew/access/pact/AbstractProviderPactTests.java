@@ -21,9 +21,9 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import uk.gov.justice.laa.dstew.access.DataAccessServiceAxonApplication;
-import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftUseCase;
+import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkApplicationUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.note.CreateNoteUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.CreatePriorAuthorityDraftUseCase;
@@ -33,7 +33,6 @@ import uk.gov.justice.laa.dstew.access.command.application.priorauthority.docume
 import uk.gov.justice.laa.dstew.access.command.application.ready.RecordAutoGrantOutcomeUseCase;
 import uk.gov.justice.laa.dstew.access.command.worklist.assign.AssignWorkItemUseCase;
 import uk.gov.justice.laa.dstew.access.controller.application.AutoGrantOutcomeCommandMapper;
-import uk.gov.justice.laa.dstew.access.controller.application.CreateApplicationCommandMapper;
 import uk.gov.justice.laa.dstew.access.controller.application.CreateNoteCommandMapper;
 import uk.gov.justice.laa.dstew.access.controller.application.MakeDecisionCommandMapper;
 import uk.gov.justice.laa.dstew.access.controller.application.SaveApplicationDraftCommandMapper;
@@ -78,18 +77,17 @@ public abstract class AbstractProviderPactTests {
   @Autowired private QueryGateway queryGateway;
   @Autowired private AxonConfiguration axonConfiguration;
   @Autowired private WorkListItemReadRepository workListItemReadRepository;
-  @Autowired private CreateApplicationUseCase createApplicationUseCase;
   @Autowired private RecordAutoGrantOutcomeUseCase recordAutoGrantOutcomeUseCase;
   @Autowired private AssignWorkItemUseCase assignWorkItemUseCase;
   @Autowired private MakeApplicationDecisionUseCase makeApplicationDecisionUseCase;
   @Autowired private CreateNoteUseCase createNoteUseCase;
   @Autowired private CreateApplicationDraftUseCase createApplicationDraftUseCase;
+  @Autowired private SubmitApplicationDraftUseCase submitApplicationDraftUseCase;
   @Autowired private LinkApplicationUseCase linkApplicationUseCase;
   @Autowired private CreatePriorAuthorityDraftUseCase createPriorAuthorityDraftUseCase;
   @Autowired private SubmitPriorAuthorityDraftUseCase submitPriorAuthorityDraftUseCase;
   @Autowired private MakePriorAuthorityDecisionUseCase makePriorAuthorityDecisionUseCase;
   @Autowired private UploadPriorAuthorityDocumentUseCase uploadPriorAuthorityDocumentUseCase;
-  @Autowired private CreateApplicationCommandMapper createApplicationCommandMapper;
   @Autowired private AutoGrantOutcomeCommandMapper autoGrantOutcomeCommandMapper;
   @Autowired private MakeDecisionCommandMapper makeDecisionCommandMapper;
   @Autowired private CreateNoteCommandMapper createNoteCommandMapper;
@@ -119,17 +117,16 @@ public abstract class AbstractProviderPactTests {
         new ApplicationStateSeeder(
             queryGateway,
             workListItemReadRepository,
-            createApplicationUseCase,
             recordAutoGrantOutcomeUseCase,
             assignWorkItemUseCase,
             makeApplicationDecisionUseCase,
             createNoteUseCase,
             linkApplicationUseCase,
-            createApplicationCommandMapper,
             autoGrantOutcomeCommandMapper,
             makeDecisionCommandMapper,
             createNoteCommandMapper,
             createApplicationDraftUseCase,
+            submitApplicationDraftUseCase,
             saveApplicationDraftCommandMapper);
     PriorAuthorityStateSeeder priorAuthorities =
         new PriorAuthorityStateSeeder(

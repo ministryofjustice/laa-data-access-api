@@ -322,7 +322,7 @@ jacocoTestReport {
 }
 
 jacocoTestCoverageVerification {
-    dependsOn integrationTest
+    dependsOn test, integrationTest
 
     executionData(
             layout.buildDirectory.file("jacoco/test.exec"),

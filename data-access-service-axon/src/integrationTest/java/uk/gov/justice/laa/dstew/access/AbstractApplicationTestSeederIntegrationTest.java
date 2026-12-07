@@ -7,12 +7,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionUseCase;
+import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftUseCase;
+import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.ready.RecordAutoGrantOutcomeUseCase;
 import uk.gov.justice.laa.dstew.access.controller.application.AutoGrantOutcomeCommandMapper;
-import uk.gov.justice.laa.dstew.access.controller.application.CreateApplicationCommandMapper;
 import uk.gov.justice.laa.dstew.access.controller.application.MakeDecisionCommandMapper;
+import uk.gov.justice.laa.dstew.access.controller.application.SaveApplicationDraftCommandMapper;
 import uk.gov.justice.laa.dstew.access.testutils.ApplicationTestDataSeeder;
 
 abstract class AbstractApplicationTestSeederIntegrationTest {
@@ -20,10 +21,11 @@ abstract class AbstractApplicationTestSeederIntegrationTest {
   private static final String TEST_USER = "integration-test-caseworker";
 
   @Autowired protected QueryGateway queryGateway;
-  @Autowired protected CreateApplicationUseCase createApplicationUseCase;
+  @Autowired protected CreateApplicationDraftUseCase createDraftUseCase;
+  @Autowired protected SubmitApplicationDraftUseCase submitDraftUseCase;
   @Autowired protected MakeApplicationDecisionUseCase makeApplicationDecisionUseCase;
   @Autowired protected RecordAutoGrantOutcomeUseCase recordAutoGrantOutcomeUseCase;
-  @Autowired protected CreateApplicationCommandMapper createApplicationCommandMapper;
+  @Autowired protected SaveApplicationDraftCommandMapper saveDraftCommandMapper;
   @Autowired protected MakeDecisionCommandMapper makeDecisionCommandMapper;
   @Autowired protected AutoGrantOutcomeCommandMapper autoGrantOutcomeCommandMapper;
 
@@ -47,10 +49,11 @@ abstract class AbstractApplicationTestSeederIntegrationTest {
   protected ApplicationTestDataSeeder newSeeder() {
     return new ApplicationTestDataSeeder(
         queryGateway,
-        createApplicationUseCase,
+        createDraftUseCase,
+        submitDraftUseCase,
         makeApplicationDecisionUseCase,
         recordAutoGrantOutcomeUseCase,
-        createApplicationCommandMapper,
+        saveDraftCommandMapper,
         makeDecisionCommandMapper,
         autoGrantOutcomeCommandMapper);
   }

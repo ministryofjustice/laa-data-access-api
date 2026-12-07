@@ -13,10 +13,10 @@ import java.util.Set;
 import java.util.UUID;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
-import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftUseCase;
+import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkApplicationCommand;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkApplicationUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkType;
@@ -26,7 +26,6 @@ import uk.gov.justice.laa.dstew.access.command.application.ready.RecordAutoGrant
 import uk.gov.justice.laa.dstew.access.command.worklist.assign.AssignWorkItemCommand;
 import uk.gov.justice.laa.dstew.access.command.worklist.assign.AssignWorkItemUseCase;
 import uk.gov.justice.laa.dstew.access.controller.application.AutoGrantOutcomeCommandMapper;
-import uk.gov.justice.laa.dstew.access.controller.application.CreateApplicationCommandMapper;
 import uk.gov.justice.laa.dstew.access.controller.application.CreateNoteCommandMapper;
 import uk.gov.justice.laa.dstew.access.controller.application.MakeDecisionCommandMapper;
 import uk.gov.justice.laa.dstew.access.controller.application.SaveApplicationDraftCommandMapper;
@@ -47,6 +46,7 @@ import uk.gov.justice.laa.dstew.access.query.worklist.WorkListItemReadModel;
 import uk.gov.justice.laa.dstew.access.query.worklist.WorkListItemReadRepository;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
 import uk.gov.justice.laa.dstew.access.testutils.GeneratedRequestFactory;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /**
  * Puts applications into known lifecycle states by dispatching real commands through the real use
@@ -69,48 +69,45 @@ class ApplicationStateSeeder {
 
   private final QueryGateway queryGateway;
   private final WorkListItemReadRepository workListItemReadRepository;
-  private final CreateApplicationUseCase createApplicationUseCase;
   private final RecordAutoGrantOutcomeUseCase recordAutoGrantOutcomeUseCase;
   private final AssignWorkItemUseCase assignWorkItemUseCase;
   private final MakeApplicationDecisionUseCase makeApplicationDecisionUseCase;
   private final CreateNoteUseCase createNoteUseCase;
   private final LinkApplicationUseCase linkApplicationUseCase;
-  private final CreateApplicationCommandMapper createApplicationCommandMapper;
   private final AutoGrantOutcomeCommandMapper autoGrantOutcomeCommandMapper;
   private final MakeDecisionCommandMapper makeDecisionCommandMapper;
   private final CreateNoteCommandMapper createNoteCommandMapper;
   private final CreateApplicationDraftUseCase createApplicationDraftUseCase;
+  private final SubmitApplicationDraftUseCase submitApplicationDraftUseCase;
   private final SaveApplicationDraftCommandMapper saveApplicationDraftCommandMapper;
   private final GeneratedRequestFactory requestFactory = new GeneratedRequestFactory("pact");
 
   ApplicationStateSeeder(
       QueryGateway queryGateway,
       WorkListItemReadRepository workListItemReadRepository,
-      CreateApplicationUseCase createApplicationUseCase,
       RecordAutoGrantOutcomeUseCase recordAutoGrantOutcomeUseCase,
       AssignWorkItemUseCase assignWorkItemUseCase,
       MakeApplicationDecisionUseCase makeApplicationDecisionUseCase,
       CreateNoteUseCase createNoteUseCase,
       LinkApplicationUseCase linkApplicationUseCase,
-      CreateApplicationCommandMapper createApplicationCommandMapper,
       AutoGrantOutcomeCommandMapper autoGrantOutcomeCommandMapper,
       MakeDecisionCommandMapper makeDecisionCommandMapper,
       CreateNoteCommandMapper createNoteCommandMapper,
       CreateApplicationDraftUseCase createApplicationDraftUseCase,
+      SubmitApplicationDraftUseCase submitApplicationDraftUseCase,
       SaveApplicationDraftCommandMapper saveApplicationDraftCommandMapper) {
     this.queryGateway = queryGateway;
     this.workListItemReadRepository = workListItemReadRepository;
-    this.createApplicationUseCase = createApplicationUseCase;
     this.recordAutoGrantOutcomeUseCase = recordAutoGrantOutcomeUseCase;
     this.assignWorkItemUseCase = assignWorkItemUseCase;
     this.makeApplicationDecisionUseCase = makeApplicationDecisionUseCase;
     this.createNoteUseCase = createNoteUseCase;
     this.linkApplicationUseCase = linkApplicationUseCase;
-    this.createApplicationCommandMapper = createApplicationCommandMapper;
     this.autoGrantOutcomeCommandMapper = autoGrantOutcomeCommandMapper;
     this.makeDecisionCommandMapper = makeDecisionCommandMapper;
     this.createNoteCommandMapper = createNoteCommandMapper;
     this.createApplicationDraftUseCase = createApplicationDraftUseCase;
+    this.submitApplicationDraftUseCase = submitApplicationDraftUseCase;
     this.saveApplicationDraftCommandMapper = saveApplicationDraftCommandMapper;
   }
 
@@ -162,12 +159,11 @@ class ApplicationStateSeeder {
     if (existing != null) {
       return existing;
     }
-    boolean projected =
-        createApplicationUseCase.execute(createApplicationCommandMapper.toCommand(request, 1));
-    if (!projected) {
-      throw new IllegalStateException(
-          "Projection for application " + request.getId() + " did not become readable in time");
-    }
+    SubmittedApplicationFixture.create(
+        createApplicationDraftUseCase,
+        submitApplicationDraftUseCase,
+        saveApplicationDraftCommandMapper,
+        request);
     return awaitApplication(request.getId(), Objects::nonNull);
   }
 
