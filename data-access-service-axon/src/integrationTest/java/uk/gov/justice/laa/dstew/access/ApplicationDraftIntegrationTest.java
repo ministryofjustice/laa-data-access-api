@@ -885,7 +885,7 @@ class ApplicationDraftIntegrationTest {
   }
 
   @Test
-  void givenUploadConcurrencyRetriesExhausted_whenPosted_thenReturnsServerErrorAndRollsBack() {
+  void givenUploadConcurrencyRetriesExhausted_whenPosted_thenReturnsConflictAndRollsBack() {
     UUID applicationId = saveValidDraft();
     when(sdsService.saveEvidenceFile(any(), any(), any()))
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
@@ -926,7 +926,7 @@ class ApplicationDraftIntegrationTest {
               uploadRequest("retry.pdf"),
               String.class);
 
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
       assertThat(registrationAttempts.get()).isEqualTo(2);
       assertThat(eventCount(applicationId)).isEqualTo(eventsBefore);
       assertThat(
