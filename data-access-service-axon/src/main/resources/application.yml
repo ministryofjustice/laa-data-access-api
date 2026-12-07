@@ -214,6 +214,62 @@ feature:
   enable-dev-token: ${FEATURE_ENABLE_DEV_TOKEN:false}
   disable-security: ${FEATURE_DISABLE_SECURITY:false}
 
+# Which operations each role may call. A role is the calling app plus the access type. Off by default.
+# Apps: CA Civil Apply, CD Civil Decide, CM Civil Manage. Access: AAU access_as_user,
+# AAP access_as_provider. The Scope Roles sheet gives the same operations for AAU and AAP.
+# Sheet names that differ from the spec: createApplicationDocument is uploadApplicationDocument,
+# getApplicationDocument is downloadApplicationDocument. getIndividuals and getLinkCandidates are
+# listed in the sheet but have no endpoint yet.
+endpoint-permissions:
+  enabled: ${ENDPOINT_PERMISSIONS_ENABLED:false}
+  unrestricted-operations:
+    - getSdsHealth
+  roles:
+    CA_AAU: &civil-apply
+      - linkApplication
+      - makeApplicationLead
+      - getApplicationById
+      - saveApplicationDraft
+      - submitApplicationDraft
+      - createApplication
+      - recordAutoGrantOutcome
+      - uploadApplicationDocument
+    CA_AAP: *civil-apply
+    CD_AAU: &civil-decide
+      - getPriorAuthority
+      - makePriorAuthorityDecision
+      - downloadPriorAuthorityDocument
+      - linkApplication
+      - unlinkApplication
+      - makeApplicationLead
+      - getApplicationById
+      - getLinkCandidates
+      - createApplicationNotes
+      - getApplications
+      - getApplicationNotes
+      - getApplicationHistory
+      - getCertificate
+      - makeDecision
+      - recordAutoGrantOutcome
+      - assignWorkListItem
+      - unassignWorkListItem
+      - getWorkListItems
+      - getIndividuals
+      - downloadApplicationDocument
+    CD_AAP: *civil-decide
+    CM_AAU: &civil-manage
+      - savePriorAuthorityDraft
+      - submitPriorAuthorityDraft
+      - getPriorAuthority
+      - updatePriorAuthorityDraft
+      - uploadPriorAuthorityDocument
+      - updatePriorAuthorityDocumentType
+      - deletePriorAuthorityDocument
+      - getApplicationById
+      - getApplications
+      - recordAutoGrantOutcome
+    CM_AAP: *civil-manage
+
 app:
   sds-api:
     url: ${SDS_API_URL}
