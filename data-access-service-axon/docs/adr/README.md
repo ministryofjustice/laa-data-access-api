@@ -12,6 +12,7 @@ context in which they were made, and the conditions that should cause them to be
 | [0006](0006-every-event-names-its-genesis.md) | Proposed | Every domain event identifies the genesis IDs used to build read-only lifecycle streams |
 | [0007](0007-event-content-is-stored-beside-its-event.md) | Proposed | Keep only `@RetainedField` fields on stored events and store erasable content beside them |
 | [0008](0008-read-after-write-for-single-resource-queries.md) | Proposed | Read a single resource from its owning aggregate when callers need read-after-write consistency; keep collection queries projected |
+| [0009](0009-service-owns-application-status.md) | Accepted | Derive Application status from service-owned lifecycle actions and decisions |
 
 ADRs describe why a decision was made. The developer guides describe how the resulting
 implementation works today.

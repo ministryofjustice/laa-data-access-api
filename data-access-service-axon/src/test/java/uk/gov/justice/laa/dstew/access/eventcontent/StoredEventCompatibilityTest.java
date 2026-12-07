@@ -288,6 +288,23 @@ class StoredEventCompatibilityTest {
   }
 
   @Test
+  void givenHistoricalCreationAndUpdateStatuses_whenReplayed_thenRecordedStatusesArePreserved() {
+    Fixture created = fixture("access.ApplicationCreated");
+    created.kept().put("status", "APPLICATION_IN_PROGRESS");
+    Fixture updated = fixture("access.ApplicationUpdated");
+    updated.kept().put("previousStatus", "APPLICATION_IN_PROGRESS");
+    updated.kept().put("status", "APPLICATION_REFUSED");
+    ApplicationState state = new ApplicationState();
+
+    ApplicationEvolve.apply(
+        state, mapper.treeToValue(whole(created), ApplicationCreatedEvent.class));
+    assertThat(state.getStatus()).isEqualTo("APPLICATION_IN_PROGRESS");
+    ApplicationEvolve.apply(
+        state, mapper.treeToValue(whole(updated), ApplicationUpdatedEvent.class));
+    assertThat(state.getStatus()).isEqualTo("APPLICATION_REFUSED");
+  }
+
+  @Test
   void givenStoredApplicationHistory_whenFolded_thenGrantedAggregateIsComplete() {
     ApplicationState state = new ApplicationState();
     ApplicationEvolve.apply(state, load(ApplicationDraftStartedEvent.class));

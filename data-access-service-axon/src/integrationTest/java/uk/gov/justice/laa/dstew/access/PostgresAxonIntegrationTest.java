@@ -696,7 +696,125 @@ class PostgresAxonIntegrationTest {
   }
 
   @Test
-  void givenApplicationInProgress_whenUpdatedToSubmitted_thenPersistsThinEventAndDataAtomically() {
+  void givenSubmittedApplication_whenUpdatedWithAnyRequestStatus_thenStatusIsPreserved() {
+    UUID id = UUID.randomUUID();
+    ApplicationCreateRequest created = validCreateApplicationRequest(id, UUID.randomUUID());
+    applicationId(post(created, headers()));
+    projectionAwaiter.awaitApplication(id);
+    Map<String, Object> body = new HashMap<>();
+    body.put("applicationContent", created.getApplicationContent());
+
+    long version = 0L;
+    for (String value :
+        Arrays.asList(
+            "omitted",
+            null,
+            "APPLICATION_IN_PROGRESS",
+            "APPLICATION_SUBMITTED",
+            "APPLICATION_GRANTED",
+            "APPLICATION_REFUSED")) {
+      if (!"omitted".equals(value)) {
+        body.put("status", value);
+      }
+      ResponseEntity<Void> response =
+          restTemplate.exchange(
+              "http://localhost:" + port + "/api/v0/applications/" + id,
+              HttpMethod.PATCH,
+              new HttpEntity<>(body, headers()),
+              Void.class);
+      assertThat(response.getStatusCode()).as("status %s", value).isEqualTo(HttpStatus.NO_CONTENT);
+      var application = projectionAwaiter.awaitApplicationVersion(id, ++version);
+      assertThat(application.getStatus()).as("status %s", value).isEqualTo("APPLICATION_SUBMITTED");
+      assertThat(application.getDecisionStatus()).as("status %s", value).isNull();
+      assertThat(application.getAutoGranted())
+          .as("status %s", value)
+          .isEqualTo(AutoGrantedState.PENDING);
+      assertThat(application.getCertificate()).as("status %s", value).isNullOrEmpty();
+    }
+
+    projectionAwaiter.awaitApplicationVersion(id, 6L);
+    assertThat(awaitGetApplication(id).getBody().getStatus())
+        .isEqualTo(ApplicationStatus.APPLICATION_SUBMITTED);
+
+    body.put("status", "NOT_A_STATUS");
+    ResponseEntity<String> invalid =
+        restTemplate.exchange(
+            "http://localhost:" + port + "/api/v0/applications/" + id,
+            HttpMethod.PATCH,
+            new HttpEntity<>(body, headers()),
+            String.class);
+    assertThat(invalid.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(awaitGetApplication(id).getBody().getVersion()).isEqualTo(6L);
+  }
+
+  @Test
+  void
+      givenDecidedApplication_whenUpdatedWithConflictingStatus_thenDecisionAndContentRemainEditable() {
+    for (DecisionStatus outcome : List.of(DecisionStatus.GRANTED, DecisionStatus.REFUSED)) {
+      UUID id = UUID.randomUUID();
+      ApplicationCreateRequest created = validCreateApplicationRequest(id, UUID.randomUUID());
+      applicationId(post(created, headers()));
+      UUID proceedingId =
+          projectionAwaiter.awaitApplication(id).getProceedings().getFirst().getId();
+      markReadyForManualDecision(id);
+      assignForManualDecision(id);
+      MakeDecisionRequest decision =
+          MakeDecisionRequest.builder()
+              .applicationVersion(1L)
+              .overallDecision(outcome)
+              .certificate(
+                  outcome == DecisionStatus.GRANTED ? Map.of("certificateNumber", "CERT-1") : null)
+              .eventHistory(EventHistoryRequest.builder().eventDescription("Decision").build())
+              .proceedings(
+                  List.of(
+                      MakeDecisionProceedingRequest.builder()
+                          .proceedingId(proceedingId)
+                          .meritsDecision(
+                              MeritsDecisionDetailsRequest.builder()
+                                  .decision(MeritsDecisionStatus.valueOf(outcome.name()))
+                                  .justification("Decision reason")
+                                  .build())
+                          .build()))
+              .build();
+      ResponseEntity<Void> decisionResponse =
+          restTemplate.exchange(
+              "http://localhost:" + port + "/api/v0/applications/" + id + "/decision",
+              HttpMethod.PATCH,
+              new HttpEntity<>(decision, headers()),
+              Void.class);
+      assertThat(decisionResponse.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+      projectionAwaiter.awaitApplicationVersion(id, 2L);
+
+      Map<String, Object> content = new HashMap<>(created.getApplicationContent());
+      Map<String, Object> client = new HashMap<>((Map<String, Object>) content.get("client"));
+      client.put("firstName", "Updated");
+      content.put("client", client);
+      Map<String, Object> update =
+          Map.of("status", "APPLICATION_SUBMITTED", "applicationContent", content);
+      ResponseEntity<Void> response =
+          restTemplate.exchange(
+              "http://localhost:" + port + "/api/v0/applications/" + id,
+              HttpMethod.PATCH,
+              new HttpEntity<>(update, headers()),
+              Void.class);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+      var updated = projectionAwaiter.awaitApplicationVersion(id, 3L);
+      assertThat(updated.getCertificate())
+          .isEqualTo(
+              outcome == DecisionStatus.GRANTED ? Map.of("certificateNumber", "CERT-1") : null);
+      ApplicationResponse application = awaitGetApplication(id).getBody();
+      assertThat(application.getStatus())
+          .isEqualTo(ApplicationStatus.valueOf("APPLICATION_" + outcome.name()));
+      assertThat(application.getDecisionStatus())
+          .isEqualTo(DecisionStatusResponse.valueOf(outcome.name()));
+      assertThat(application.getClient().getFirstName()).isEqualTo("Updated");
+      assertThat(application.getProceedings().getFirst().getMeritsDecision())
+          .isEqualTo(MeritsDecisionStatusResponse.valueOf(outcome.name()));
+    }
+  }
+
+  @Test
+  void givenInProgressStatusOnCreate_whenUpdated_thenPreservesSubmittedStatusAndPersistsData() {
     UUID applicationId = UUID.randomUUID();
     ApplicationCreateRequest submitted =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
@@ -827,6 +945,7 @@ class PostgresAxonIntegrationTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     ApplicationReadModel decided = projectionAwaiter.awaitApplicationVersion(applicationId, 2L);
+    assertThat(decided.getStatus()).isEqualTo("APPLICATION_REFUSED");
     assertThat(decided.getDecisionStatus()).isEqualTo("REFUSED");
     assertThat(decided.getAutoGranted()).isEqualTo(AutoGrantedState.MANUAL);
     assertThat(decided.getMeritsDecisions().get(proceedingId).justification())
@@ -925,6 +1044,7 @@ class PostgresAxonIntegrationTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     ApplicationReadModel granted = projectionAwaiter.awaitApplicationVersion(applicationId, 1L);
+    assertThat(granted.getStatus()).isEqualTo("APPLICATION_GRANTED");
     assertThat(granted.getAutoGranted()).isEqualTo(AutoGrantedState.AUTOGRANTED);
     assertThat(granted.getDecisionStatus()).isEqualTo("GRANTED");
     assertThat(granted.getMeritsDecisions()).containsKey(proceedingId);
