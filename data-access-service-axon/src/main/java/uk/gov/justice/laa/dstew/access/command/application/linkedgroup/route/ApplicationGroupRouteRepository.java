@@ -11,7 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 
 /** Repository for locking and retrieving durable application membership routes. */
 public interface ApplicationGroupRouteRepository
-    extends JpaRepository<ApplicationGroupRoute, UUID> {
+    extends JpaRepository<ApplicationGroupRoute, UUID>, ApplicationGroupMembershipLookup {
 
   /** Locks the supplied application routes in ascending identifier order before classification. */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -72,7 +72,4 @@ public interface ApplicationGroupRouteRepository
       where route.applicationId = :applicationId
       """)
   Optional<ApplicationGroupRoute> findByApplicationIdForUpdate(UUID applicationId);
-
-  /** Reads membership without attaching the route entity to the persistence context. */
-  Optional<ApplicationGroupRouteMembership> findMembershipByApplicationId(UUID applicationId);
 }
