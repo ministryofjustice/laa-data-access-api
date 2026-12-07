@@ -76,6 +76,22 @@ class ApplicationQueryHandlerTest {
   }
 
   @Test
+  void givenNanosecondEventTimes_whenDetailQueried_thenRoundsToStoredMicroseconds() {
+    Instant submittedAt = Instant.parse("2026-12-07T16:18:53.587809234Z");
+    Instant notedAt = Instant.parse("2026-12-07T16:19:53.644537500Z");
+    when(applicationReadRepository.findById(APPLICATION_ID)).thenReturn(Optional.empty());
+
+    ApplicationReadModel application =
+        handler.handle(
+            new FindApplicationByIdQuery(APPLICATION_ID, ALL),
+            aggregateOf(occurredAt(created, submittedAt), note(notedAt)));
+
+    assertThat(application.getCreatedAt()).isEqualTo("2026-12-07T16:18:53.587809Z");
+    assertThat(application.getSubmittedAt()).isEqualTo("2026-12-07T16:18:53.587809Z");
+    assertThat(application.getModifiedAt()).isEqualTo("2026-12-07T16:19:53.644538Z");
+  }
+
+  @Test
   void givenProjectedGroupLink_whenDetailQueried_thenTakesLinkAndLaterChangeFromProjection() {
     UUID groupId = UUID.randomUUID();
     UUID leadId = UUID.randomUUID();
@@ -209,6 +225,21 @@ class ApplicationQueryHandlerTest {
 
   private static NoteCreatedEvent note(Instant at) {
     return new NoteCreatedEvent(APPLICATION_ID, 1L, at, "note");
+  }
+
+  private static ApplicationCreatedEvent occurredAt(ApplicationCreatedEvent event, Instant at) {
+    return new ApplicationCreatedEvent(
+        event.applicationId(),
+        event.applicationDataVersion(),
+        event.requestFingerprint(),
+        event.status(),
+        event.schemaVersion(),
+        at,
+        event.potentialDuplicates(),
+        event.officeCode(),
+        event.laaReference(),
+        event.proceedingIds(),
+        event.content());
   }
 
   private static ApplicationCreatedEvent withoutContent(ApplicationCreatedEvent event) {
