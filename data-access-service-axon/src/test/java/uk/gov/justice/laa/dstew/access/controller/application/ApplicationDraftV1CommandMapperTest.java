@@ -23,7 +23,7 @@ class ApplicationDraftV1CommandMapperTest {
       new ApplicationDraftV1CommandMapper(objectMapper);
 
   @Test
-  void createCommandCarriesMetadataButSerialisedRequestExcludesIt() {
+  void givenCreateRequestWithMetadata_whenMappingToCommand_thenMetadataIsRetainedAndExcludedFromSerialisedRequest() {
     UUID applicationId = UUID.randomUUID();
     var request =
         new CreateApplicationDraftV1Request()
@@ -43,7 +43,7 @@ class ApplicationDraftV1CommandMapperTest {
   }
 
   @Test
-  void updateCommandCarriesMetadataButSerialisedRequestExcludesIt() {
+  void givenUpdateRequestWithMetadata_whenMappingToCommand_thenMetadataIsRetainedAndExcludedFromSerialisedRequest() {
     UUID applicationId = UUID.randomUUID();
     var request =
         new UpdateApplicationDraftV1Request()
@@ -60,7 +60,7 @@ class ApplicationDraftV1CommandMapperTest {
   }
 
   @Test
-  void updateCommandSerialisesRequestWithoutTopLevelStatus() {
+  void givenUpdateRequest_whenMappingToCommand_thenSerialisedRequestOmitsTopLevelStatus() {
     var request =
         new UpdateApplicationDraftV1Request()
             .laaReference("2-123456")
@@ -73,7 +73,7 @@ class ApplicationDraftV1CommandMapperTest {
   }
 
   @Test
-  void createCommandSerialisesRequestWithoutTopLevelStatus() {
+  void givenCreateRequest_whenMappingToCommand_thenSerialisedRequestOmitsTopLevelStatus() {
     var request =
         new CreateApplicationDraftV1Request()
             .id(UUID.randomUUID())
@@ -86,7 +86,7 @@ class ApplicationDraftV1CommandMapperTest {
   }
 
   @Test
-  void draftCommandsAndResultDoNotLogContentOrMetadata() {
+  void givenDraftCommandsAndResult_whenConvertingToString_thenSensitiveContentAndMetadataAreExcluded() {
     UUID id = UUID.randomUUID();
     Map<String, Object> content = Map.of("name", "private-content");
     Map<String, Object> metadata = Map.of("note", "private-metadata");
