@@ -24,6 +24,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
+import uk.gov.justice.laa.dstew.access.model.ApplicationLinkRequest;
+import uk.gov.justice.laa.dstew.access.model.ApplicationLinkType;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
 import uk.gov.justice.laa.dstew.access.model.DecisionStatus;
@@ -67,6 +69,76 @@ class ProjectionTimeoutInMemoryTest {
   @Autowired private AxonConfiguration axonConfiguration;
 
   @Autowired private JdbcTemplate jdbcTemplate;
+
+  @Test
+  void givenNoProjectedMembers_whenApplicationsAreLinked_thenDetailReturnsCurrentGroupAndLabels() {
+    var processors = axonConfiguration.getComponents(StreamingEventProcessor.class);
+    for (String name :
+        List.of(
+            "application-projection",
+            "application-list-index-projection",
+            "linked-application-group-projection",
+            "lifecycle-stream")) {
+      processors.get(name).shutdown().join();
+    }
+    UUID source = UUID.randomUUID();
+    UUID target = UUID.randomUUID();
+    var headers = headers();
+    for (UUID id : List.of(source, target)) {
+      assertThat(
+              restTemplate
+                  .postForEntity(
+                      "/api/v0/applications",
+                      new HttpEntity<>(
+                          validCreateApplicationRequest(id, UUID.randomUUID()), headers),
+                      Void.class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.CREATED);
+    }
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    "/api/v0/applications/" + source + "/link",
+                    new HttpEntity<>(
+                        new ApplicationLinkRequest()
+                            .applicationId(target)
+                            .linkType(ApplicationLinkType.FAMILY),
+                        headers),
+                    Void.class)
+                .getStatusCode()
+                .is2xxSuccessful())
+        .isTrue();
+    var sourceDetail = readLinkedDetail(source, headers);
+    var targetDetail = readLinkedDetail(target, headers);
+    assertThat(sourceDetail.getLinkedGroupVersion())
+        .isNotNull()
+        .isEqualTo(targetDetail.getLinkedGroupVersion());
+    assertThat(sourceDetail.getIsLead()).isNotEqualTo(targetDetail.getIsLead());
+    assertThat(sourceDetail.getLinkedApplications())
+        .singleElement()
+        .satisfies(
+            member -> {
+              assertThat(member.getApplicationId()).isEqualTo(target);
+              assertThat(member.getClientFirstName())
+                  .isEqualTo(targetDetail.getClient().getFirstName());
+              assertThat(member.getLaaReference()).isEqualTo(targetDetail.getLaaReference());
+              assertThat(member.getStatus()).isEqualTo(targetDetail.getStatus());
+            });
+    assertThat(targetDetail.getLinkedApplications())
+        .singleElement()
+        .satisfies(member -> assertThat(member.getApplicationId()).isEqualTo(source));
+  }
+
+  private ApplicationResponse readLinkedDetail(UUID id, HttpHeaders headers) {
+    var response =
+        restTemplate.exchange(
+            "/api/v0/applications/" + id,
+            HttpMethod.GET,
+            new HttpEntity<>(headers),
+            ApplicationResponse.class);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    return response.getBody();
+  }
 
   @Test
   void givenStoppedProjectionProcessor_whenPostApplication_thenReturnsCreatedAndIsReadable() {

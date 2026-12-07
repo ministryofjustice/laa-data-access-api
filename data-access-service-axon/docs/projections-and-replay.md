@@ -102,6 +102,14 @@ A query-owned membership model can store a nullable group ID, removal tombstone,
 then hydrate group details from the group read model. It remains eventually consistent and is
 separate from `application_group_route`, the write-side routing table for link commands.
 
+**Group-route spike:** single Application detail reuses the non-locking membership lookup on
+`application_group_route` after checking access to the Application. The group aggregate supplies
+the lead, member IDs and version; each other member's Application aggregate supplies its summary.
+An unlink or move between route and group reads triggers one fresh lookup rather than returning a
+group that no longer contains the requested Application. This is not a snapshot across aggregates.
+Read cost grows with group size, not lifecycle history length. List/search, PA summaries and the
+projected contribution to `lastUpdated` are unchanged. No new writer or backfill is required.
+
 `ApplicationListIndexProjection` has its own bare class-level `@SequencingPolicy` on its pooled
 processor. This serializes its application-row handlers across aggregate IDs; real-Axon/PostgreSQL
 race tests verify that creation/group-event and G1-to-G2 membership races are ordered within the
