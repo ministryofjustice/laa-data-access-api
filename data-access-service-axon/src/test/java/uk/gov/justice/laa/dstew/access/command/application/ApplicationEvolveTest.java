@@ -278,6 +278,27 @@ class ApplicationEvolveTest {
   }
 
   @Test
+  void givenHistoricalStatusChangingUpdate_whenReplayed_thenRecordedStatusIsApplied() {
+    UUID applicationId = UUID.randomUUID();
+    ApplicationState state = new ApplicationState();
+    state.status = "APPLICATION_IN_PROGRESS";
+    state.autoGranted = AutoGrantedState.MANUAL;
+
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationUpdatedEvent(
+            applicationId,
+            1L,
+            1L,
+            "APPLICATION_IN_PROGRESS",
+            "APPLICATION_SUBMITTED",
+            Instant.EPOCH));
+
+    assertThat(state.getStatus()).isEqualTo("APPLICATION_SUBMITTED");
+    assertThat(state.getAutoGranted()).isEqualTo(AutoGrantedState.PENDING);
+  }
+
+  @Test
   void givenAnyPartOfTheContentErased_whenFolded_thenContentIsErased() {
     UUID applicationId = UUID.randomUUID();
     Instant at = Instant.parse("2026-11-02T10:00:00Z");

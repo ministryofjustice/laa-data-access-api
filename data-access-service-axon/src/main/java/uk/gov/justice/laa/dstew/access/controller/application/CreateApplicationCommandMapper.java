@@ -32,7 +32,7 @@ public class CreateApplicationCommandMapper {
 
   private String serialise(ApplicationCreateRequest request) {
     try {
-      return objectMapper.writeValueAsString(request);
+      return objectMapper.writeValueAsString(request.toBuilder().status(null).build());
     } catch (JacksonException exception) {
       throw new IllegalStateException("Unable to serialise ApplicationCreateRequest", exception);
     }

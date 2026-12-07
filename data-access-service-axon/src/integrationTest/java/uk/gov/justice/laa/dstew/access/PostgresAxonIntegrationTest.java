@@ -63,6 +63,7 @@ import uk.gov.justice.laa.dstew.access.model.ApplicationHistoryResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationProceedingResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
+import uk.gov.justice.laa.dstew.access.model.ApplicationUpdateRequest;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
 import uk.gov.justice.laa.dstew.access.model.AutoGranted;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantedOutcomeRequest;
@@ -686,6 +687,169 @@ class PostgresAxonIntegrationTest {
   }
 
   @Test
+  void givenSubmittedApplication_whenUpdatedWithAnyRequestStatus_thenStatusIsPreserved() {
+    UUID id = UUID.randomUUID();
+    ApplicationCreateRequest created = validCreateApplicationRequest(id, UUID.randomUUID());
+    restTemplate.postForEntity(
+        "http://localhost:" + port + "/api/v0/applications",
+        new HttpEntity<>(created, headers()),
+        Void.class);
+    projectionAwaiter.awaitApplication(id);
+    Map<String, Object> body = new HashMap<>();
+    body.put("applicationContent", created.getApplicationContent());
+
+    for (String value :
+        Arrays.asList(
+            "omitted",
+            null,
+            "APPLICATION_IN_PROGRESS",
+            "APPLICATION_SUBMITTED",
+            "APPLICATION_GRANTED",
+            "APPLICATION_REFUSED")) {
+      if (!"omitted".equals(value)) {
+        body.put("status", value);
+      }
+      ResponseEntity<Void> response =
+          restTemplate.exchange(
+              "http://localhost:" + port + "/api/v0/applications/" + id,
+              HttpMethod.PATCH,
+              new HttpEntity<>(body, headers()),
+              Void.class);
+      assertThat(response.getStatusCode()).as("status %s", value).isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
+    projectionAwaiter.awaitApplicationVersion(id, 6L);
+    assertThat(awaitGetApplication(id).getBody().getStatus())
+        .isEqualTo(ApplicationStatus.APPLICATION_SUBMITTED);
+
+    body.put("status", "NOT_A_STATUS");
+    ResponseEntity<String> invalid =
+        restTemplate.exchange(
+            "http://localhost:" + port + "/api/v0/applications/" + id,
+            HttpMethod.PATCH,
+            new HttpEntity<>(body, headers()),
+            String.class);
+    assertThat(invalid.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(awaitGetApplication(id).getBody().getVersion()).isEqualTo(6L);
+  }
+
+  @Test
+  void
+      givenDecidedApplication_whenUpdatedWithConflictingStatus_thenDecisionAndContentRemainEditable() {
+    for (DecisionStatus outcome : List.of(DecisionStatus.GRANTED, DecisionStatus.REFUSED)) {
+      UUID id = UUID.randomUUID();
+      ApplicationCreateRequest created = validCreateApplicationRequest(id, UUID.randomUUID());
+      restTemplate.postForEntity(
+          "http://localhost:" + port + "/api/v0/applications",
+          new HttpEntity<>(created, headers()),
+          Void.class);
+      UUID proceedingId =
+          projectionAwaiter.awaitApplication(id).getProceedings().getFirst().getId();
+      markReadyForManualDecision(id);
+      assignForManualDecision(id);
+      MakeDecisionRequest decision =
+          MakeDecisionRequest.builder()
+              .applicationVersion(1L)
+              .overallDecision(outcome)
+              .certificate(
+                  outcome == DecisionStatus.GRANTED ? Map.of("certificateNumber", "CERT-1") : null)
+              .eventHistory(EventHistoryRequest.builder().eventDescription("Decision").build())
+              .proceedings(
+                  List.of(
+                      MakeDecisionProceedingRequest.builder()
+                          .proceedingId(proceedingId)
+                          .meritsDecision(
+                              MeritsDecisionDetailsRequest.builder()
+                                  .decision(MeritsDecisionStatus.valueOf(outcome.name()))
+                                  .justification("Decision reason")
+                                  .build())
+                          .build()))
+              .build();
+      ResponseEntity<Void> decisionResponse =
+          restTemplate.exchange(
+              "http://localhost:" + port + "/api/v0/applications/" + id + "/decision",
+              HttpMethod.PATCH,
+              new HttpEntity<>(decision, headers()),
+              Void.class);
+      assertThat(decisionResponse.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+      projectionAwaiter.awaitApplicationVersion(id, 2L);
+
+      Map<String, Object> content = new HashMap<>(created.getApplicationContent());
+      Map<String, Object> client = new HashMap<>((Map<String, Object>) content.get("client"));
+      client.put("firstName", "Updated");
+      content.put("client", client);
+      Map<String, Object> update =
+          Map.of("status", "APPLICATION_SUBMITTED", "applicationContent", content);
+      ResponseEntity<Void> response =
+          restTemplate.exchange(
+              "http://localhost:" + port + "/api/v0/applications/" + id,
+              HttpMethod.PATCH,
+              new HttpEntity<>(update, headers()),
+              Void.class);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+      projectionAwaiter.awaitApplicationVersion(id, 3L);
+      ApplicationResponse application = awaitGetApplication(id).getBody();
+      assertThat(application.getStatus())
+          .isEqualTo(ApplicationStatus.valueOf("APPLICATION_" + outcome.name()));
+      assertThat(application.getDecisionStatus())
+          .isEqualTo(DecisionStatusResponse.valueOf(outcome.name()));
+      assertThat(application.getClient().getFirstName()).isEqualTo("Updated");
+      assertThat(application.getProceedings().getFirst().getMeritsDecision())
+          .isEqualTo(MeritsDecisionStatusResponse.valueOf(outcome.name()));
+    }
+  }
+
+  @Test
+  void givenInProgressStatusOnCreate_whenUpdated_thenPreservesSubmittedStatusAndPersistsData() {
+    UUID applicationId = UUID.randomUUID();
+    ApplicationCreateRequest submitted =
+        validCreateApplicationRequest(applicationId, UUID.randomUUID());
+    ApplicationCreateRequest inProgress =
+        submitted.toBuilder().status(ApplicationStatus.APPLICATION_IN_PROGRESS).build();
+    restTemplate.postForEntity(
+        "http://localhost:" + port + "/api/v0/applications",
+        new HttpEntity<>(inProgress, headers()),
+        Void.class);
+    projectionAwaiter.awaitApplication(applicationId);
+
+    ApplicationUpdateRequest update =
+        new ApplicationUpdateRequest()
+            .status(ApplicationStatus.APPLICATION_SUBMITTED)
+            .applicationContent(submitted.getApplicationContent());
+    ResponseEntity<Void> response =
+        restTemplate.exchange(
+            "http://localhost:" + port + "/api/v0/applications/" + applicationId,
+            HttpMethod.PATCH,
+            new HttpEntity<>(update, headers()),
+            Void.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    ApplicationReadModel projected = projectionAwaiter.awaitApplicationVersion(applicationId, 1L);
+    assertThat(projected.getStatus()).isEqualTo("APPLICATION_SUBMITTED");
+    assertThat(projected.getAutoGranted()).isEqualTo(AutoGrantedState.PENDING);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM axon.application_data WHERE application_id = ?",
+                Integer.class,
+                applicationId))
+        .isEqualTo(2);
+    assertThat(
+            jdbcTemplate.queryForMap(
+                "SELECT payload_type, convert_from(payload, 'UTF8') AS payload "
+                    + "FROM axon.domain_event_entry "
+                    + "WHERE aggregate_identifier = ? AND sequence_number = 1",
+                applicationId.toString()))
+        .satisfies(
+            event -> {
+              assertThat(event.get("payload_type").toString()).endsWith("ApplicationUpdated");
+              assertThat(event.get("payload").toString())
+                  .contains("applicationDataVersion", "APPLICATION_SUBMITTED")
+                  .doesNotContain(
+                      "applicationContent", "proceedings", "individuals", "LAA-123", "Ada");
+            });
+  }
+
+  @Test
   void givenEventAppendFails_whenDraftSubmitted_thenImmutableDataAppendRollsBack() {
     UUID applicationId = UUID.randomUUID();
     ApplicationCreateRequest submitted =
@@ -750,6 +914,72 @@ class PostgresAxonIntegrationTest {
                     String.class)
                 .getStatusCode())
         .isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  void givenEventAppendFails_whenApplicationUpdated_thenImmutableDataAppendRollsBack() {
+    UUID applicationId = UUID.randomUUID();
+    ApplicationCreateRequest submitted =
+        validCreateApplicationRequest(applicationId, UUID.randomUUID());
+    ApplicationCreateRequest inProgress =
+        submitted.toBuilder().status(ApplicationStatus.APPLICATION_IN_PROGRESS).build();
+    restTemplate.postForEntity(
+        "http://localhost:" + port + "/api/v0/applications",
+        new HttpEntity<>(inProgress, headers()),
+        Void.class);
+    projectionAwaiter.awaitApplication(applicationId);
+    jdbcTemplate.execute(
+        """
+        CREATE OR REPLACE FUNCTION axon.reject_test_application_update()
+        RETURNS trigger AS $$
+        BEGIN
+          IF NEW.aggregate_identifier = '%s' AND NEW.sequence_number = 1 THEN
+            RAISE EXCEPTION 'forced ApplicationUpdatedEvent append failure';
+          END IF;
+          RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql
+        """
+            .formatted(applicationId));
+    jdbcTemplate.execute(
+        """
+        CREATE TRIGGER reject_test_application_update
+        BEFORE INSERT ON axon.domain_event_entry
+        FOR EACH ROW EXECUTE FUNCTION axon.reject_test_application_update()
+        """);
+
+    ResponseEntity<String> response;
+    try {
+      ApplicationUpdateRequest update =
+          new ApplicationUpdateRequest()
+              .status(ApplicationStatus.APPLICATION_SUBMITTED)
+              .applicationContent(submitted.getApplicationContent());
+      response =
+          restTemplate.exchange(
+              "http://localhost:" + port + "/api/v0/applications/" + applicationId,
+              HttpMethod.PATCH,
+              new HttpEntity<>(update, headers()),
+              String.class);
+    } finally {
+      jdbcTemplate.execute(
+          "DROP TRIGGER IF EXISTS reject_test_application_update ON axon.domain_event_entry");
+      jdbcTemplate.execute("DROP FUNCTION IF EXISTS axon.reject_test_application_update()");
+    }
+
+    assertThat(response.getStatusCode().is5xxServerError()).isTrue();
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM axon.application_data WHERE application_id = ?",
+                Integer.class,
+                applicationId))
+        .isEqualTo(1);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+                Integer.class,
+                applicationId.toString()))
+        .isEqualTo(1);
+    assertThat(projectionAwaiter.awaitApplication(applicationId).getApplicationVersion()).isZero();
   }
 
   @Test

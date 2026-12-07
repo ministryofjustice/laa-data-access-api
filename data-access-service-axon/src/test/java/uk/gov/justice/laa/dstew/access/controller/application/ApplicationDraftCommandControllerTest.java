@@ -56,11 +56,8 @@ class ApplicationDraftCommandControllerTest {
   void givenProjectedResult_whenSaveApplicationDraft_thenReturnsCreatedResponse() {
     UUID applicationId = UUID.randomUUID();
     CreateApplicationDraftRequest request =
-        new CreateApplicationDraftRequest(
-            ApplicationStatus.APPLICATION_SUBMITTED,
-            Map.of("key", "value"),
-            "LAA-123",
-            applicationId);
+        new CreateApplicationDraftRequest(Map.of("key", "value"), "LAA-123", applicationId)
+            .status(ApplicationStatus.APPLICATION_SUBMITTED);
     CreateApplicationDraftCommand command =
         new CreateApplicationDraftCommand(
             applicationId,

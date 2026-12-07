@@ -71,20 +71,20 @@ class UpdateApplicationCommandHandlerTest {
   }
 
   @Test
-  void givenSubmittedStatusFromInProgress_whenHandled_thenMarksEnteringSubmitted() {
+  void givenSubmittedStatusFromInProgress_whenHandled_thenPreservesInProgress() {
     UUID applicationId = UUID.randomUUID();
     ApplicationState state = state(applicationId, current, "APPLICATION_IN_PROGRESS", 4L, 7L);
     UpdateApplicationCommand command =
         new UpdateApplicationCommand(applicationId, "APPLICATION_SUBMITTED", Map.of(), OCCURRED_AT);
 
     when(detailsFactory.parse(command)).thenReturn(PARSED);
-    when(detailsFactory.prepare(PARSED, command, current, true)).thenReturn(updated);
+    when(detailsFactory.prepare(PARSED, command, current, false)).thenReturn(updated);
     when(application.getState()).thenReturn(state);
 
     new UpdateApplicationCommandHandler()
         .handle(command, application, applicationDataStore, detailsFactory, eventAppender);
 
-    verify(detailsFactory).prepare(PARSED, command, current, true);
+    verify(detailsFactory).prepare(PARSED, command, current, false);
     verify(applicationDataStore).append(eq(applicationId), eq(8L), eq(updated), eq(OCCURRED_AT));
     verify(eventAppender)
         .append(
@@ -93,7 +93,7 @@ class UpdateApplicationCommandHandlerTest {
                 5L,
                 8L,
                 "APPLICATION_IN_PROGRESS",
-                "APPLICATION_SUBMITTED",
+                "APPLICATION_IN_PROGRESS",
                 OCCURRED_AT,
                 List.of(PROCEEDING_ID),
                 PARSED));
@@ -122,7 +122,7 @@ class UpdateApplicationCommandHandlerTest {
                 2L,
                 3L,
                 "APPLICATION_IN_PROGRESS",
-                "APPLICATION_GRANTED",
+                "APPLICATION_IN_PROGRESS",
                 OCCURRED_AT,
                 List.of(PROCEEDING_ID),
                 PARSED));

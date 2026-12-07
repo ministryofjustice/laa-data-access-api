@@ -10,6 +10,19 @@ Source code for LAA Digital's Access Data Stewardship API, owned by the Access D
 This API will provide a trusted API source of truth for the Civil Applications and Civil Decide projects for data
 related to applications, proceedings, delegated functions, scope limitations, cost limitations and level of service.
 
+### Application creation status
+
+The top-level `status` in direct Application creation and draft creation requests is deprecated.
+Consumers may omit it or send a valid existing value, which the service ignores:
+direct creation and draft submission always produce `APPLICATION_SUBMITTED`. Invalid values are
+still rejected. Create retries that differ only in this field are equivalent; the nested
+`applicationContent.status` is unchanged.
+
+Civil Apply and other affected Pact consumers still need to be notified and coordinated with about
+the deprecation. Remove the field in a separate change after Civil Apply stops sending it. This
+change assumes pre-production data is cleared before deployment because existing create
+fingerprints included the status; it does not schedule that clear-down.
+
 ### Monitoring (Prometheus & Grafana)
 
 See `docs/monitoring.md` for details on how application metrics are collected, scraped by Prometheus, and visualised in Grafana dashboards.
