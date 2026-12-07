@@ -45,7 +45,7 @@ class ApplicationDraftV1CommandHandlersTest {
     var events = mock(EventAppender.class);
     var command =
         new CreateApplicationDraftV1Command(
-            ID, officeCode, null, null, CONTENT, "{}", 1, NOW, List.of(), Map.of(), null);
+            ID, officeCode, null, CONTENT, "{}", 1, NOW, List.of(), Map.of(), null);
 
     assertThatThrownBy(
             () ->
