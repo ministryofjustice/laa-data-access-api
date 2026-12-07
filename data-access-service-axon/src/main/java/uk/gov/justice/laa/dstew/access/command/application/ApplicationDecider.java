@@ -374,13 +374,12 @@ public final class ApplicationDecider {
   /** Returns the next replayable state transition for an Application update. */
   public static ApplicationUpdatedEvent decideUpdate(
       ApplicationState state, UpdateApplicationCommand command, ParsedAppContentDetails content) {
-    String nextStatus = command.status() == null ? state.status : command.status();
     return new ApplicationUpdatedEvent(
         state.applicationId,
         state.applicationVersion + 1,
         state.applicationDataVersion + 1,
         state.status,
-        nextStatus,
+        state.status,
         command.occurredAt(),
         proceedingIds(content.proceedings()),
         content);
@@ -430,7 +429,7 @@ public final class ApplicationDecider {
         applicationId,
         applicationDataVersion,
         fingerprint,
-        details.status(),
+        "APPLICATION_SUBMITTED",
         details.schemaVersion(),
         details.occurredAt(),
         details.potentialDuplicates(),

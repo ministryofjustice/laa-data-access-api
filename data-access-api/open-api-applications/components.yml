@@ -313,7 +313,6 @@ components:
       type: object
       required:
         - id
-        - status
         - applicationContent
         - laaReference
       properties:
@@ -322,7 +321,10 @@ components:
           format: uuid
           description: The unique reference used to identify the application.
         status:
-          $ref: "../open-api-common/components.yml#/components/schemas/ApplicationStatus"
+          allOf:
+            - $ref: "../open-api-common/components.yml#/components/schemas/ApplicationStatus"
+          deprecated: true
+          description: Ignored. The service sets the Application status to APPLICATION_SUBMITTED.
         applicationContent:
           type: object
           description: Application data to create
@@ -343,7 +345,10 @@ components:
         - applicationContent
       properties:
         status:
-          $ref: "../open-api-common/components.yml#/components/schemas/ApplicationStatus"
+          deprecated: true
+          description: Ignored. The service preserves the Application's existing status.
+          allOf:
+            - $ref: "../open-api-common/components.yml#/components/schemas/ApplicationStatus"
         applicationContent:
           type: object
           description: Application data to update
@@ -353,12 +358,14 @@ components:
     SaveApplicationDraftRequest:
       type: object
       required:
-        - status
         - applicationContent
         - laaReference
       properties:
         status:
-          $ref: "../open-api-common/components.yml#/components/schemas/ApplicationStatus"
+          allOf:
+            - $ref: "../open-api-common/components.yml#/components/schemas/ApplicationStatus"
+          deprecated: true
+          description: Ignored. The service sets the Application status to APPLICATION_SUBMITTED on submission.
         applicationContent:
           type: object
           description: Application data accumulated so far on the draft

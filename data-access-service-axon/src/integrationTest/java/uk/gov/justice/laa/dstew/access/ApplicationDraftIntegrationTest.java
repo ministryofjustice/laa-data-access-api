@@ -171,6 +171,205 @@ class ApplicationDraftIntegrationTest {
   }
 
   @Test
+  void givenStatusOnlyChanged_whenRetryingDraftCreation_thenRequestIsIdempotent() {
+    UUID applicationId = UUID.randomUUID();
+    CreateApplicationDraftRequest request =
+        CreateApplicationDraftRequest.builder()
+            .id(applicationId)
+            .status(ApplicationStatus.APPLICATION_IN_PROGRESS)
+            .laaReference("LAA-123")
+            .applicationContent(validApplicationContent(applicationId, UUID.randomUUID()))
+            .build();
+    CreateApplicationDraftRequest retry =
+        request.toBuilder().status(ApplicationStatus.APPLICATION_GRANTED).build();
+
+    assertThat(
+            restTemplate
+                .postForEntity(saveDraftUrl(), new HttpEntity<>(request, headers()), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+    assertThat(
+            restTemplate
+                .postForEntity(saveDraftUrl(), new HttpEntity<>(retry, headers()), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    saveDraftUrl(),
+                    new HttpEntity<>(request.toBuilder().status(null).build(), headers()),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+
+    Map<String, Object> changedContent = new HashMap<>(request.getApplicationContent());
+    changedContent.put("status", "APPLICATION_IN_PROGRESS");
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    saveDraftUrl(),
+                    new HttpEntity<>(
+                        request.toBuilder().applicationContent(changedContent).build(), headers()),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+  }
+
+  @Test
+  void givenStatusOnlyChanged_whenRetryingDirectCreation_thenRequestIsIdempotent() {
+    UUID applicationId = UUID.randomUUID();
+    Map<String, Object> request = creationRequest(applicationId, "APPLICATION_GRANTED");
+    String url = "http://localhost:" + port + "/api/v0/applications";
+    assertThat(
+            restTemplate
+                .postForEntity(url, new HttpEntity<>(request, headers()), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+    request.remove("status");
+    assertThat(
+            restTemplate
+                .postForEntity(url, new HttpEntity<>(request, headers()), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+    request.put("status", null);
+    assertThat(
+            restTemplate
+                .postForEntity(url, new HttpEntity<>(request, headers()), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+    request.put("status", "APPLICATION_REFUSED");
+    assertThat(
+            restTemplate
+                .postForEntity(url, new HttpEntity<>(request, headers()), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+    Map<String, Object> changedContent =
+        new HashMap<>((Map<String, Object>) request.get("applicationContent"));
+    changedContent.put("status", "APPLICATION_IN_PROGRESS");
+    request.put("applicationContent", changedContent);
+    assertThat(
+            restTemplate
+                .postForEntity(url, new HttpEntity<>(request, headers()), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+  }
+
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(
+      strings = {
+        "OMITTED",
+        "NULL",
+        "APPLICATION_IN_PROGRESS",
+        "APPLICATION_SUBMITTED",
+        "APPLICATION_GRANTED",
+        "APPLICATION_REFUSED"
+      })
+  void givenRequestStatus_whenCreatingAndSubmitting_thenServiceOwnsStatus(String status) {
+    UUID applicationId = UUID.randomUUID();
+    Map<String, Object> request = creationRequest(applicationId, status);
+    ResponseEntity<String> created =
+        restTemplate.postForEntity(
+            saveDraftUrl(), new HttpEntity<>(request, headers()), String.class);
+    assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    ResponseEntity<String> submitted =
+        restTemplate.postForEntity(
+            submitUrl(applicationId), new HttpEntity<>(null, headers()), String.class);
+    assertThat(submitted.getStatusCode()).isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(projectionAwaiter.awaitApplication(applicationId).getStatus())
+        .isEqualTo("APPLICATION_SUBMITTED");
+  }
+
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(
+      strings = {
+        "OMITTED",
+        "NULL",
+        "APPLICATION_IN_PROGRESS",
+        "APPLICATION_SUBMITTED",
+        "APPLICATION_GRANTED",
+        "APPLICATION_REFUSED"
+      })
+  void givenRequestStatus_whenCreatingDirectly_thenServiceOwnsStatus(String status) {
+    UUID applicationId = UUID.randomUUID();
+    ResponseEntity<String> created =
+        restTemplate.postForEntity(
+            "http://localhost:" + port + "/api/v0/applications",
+            new HttpEntity<>(creationRequest(applicationId, status), headers()),
+            String.class);
+    assertThat(created.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    assertThat(projectionAwaiter.awaitApplication(applicationId).getStatus())
+        .isEqualTo("APPLICATION_SUBMITTED");
+  }
+
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(
+      strings = {"/api/v0/applications", "/api/v0/application-drafts"})
+  void givenInvalidStatus_whenCreating_thenReturnsBadRequest(String path) {
+    UUID applicationId = UUID.randomUUID();
+    ResponseEntity<String> response =
+        restTemplate.postForEntity(
+            "http://localhost:" + port + path,
+            new HttpEntity<>(creationRequest(applicationId, "NOT_A_STATUS"), headers()),
+            String.class);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+  }
+
+  @Test
+  void givenDraftWithInProgressStatus_whenSubmittedAndMarkedManual_thenAppearsOnWorkList() {
+    UUID applicationId = UUID.randomUUID();
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    saveDraftUrl(),
+                    new HttpEntity<>(
+                        creationRequest(applicationId, "APPLICATION_IN_PROGRESS"), headers()),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    submitUrl(applicationId), new HttpEntity<>(null, headers()), String.class)
+                .getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(
+            restTemplate
+                .exchange(
+                    applicationUrl(applicationId) + "/auto-grant-outcome",
+                    HttpMethod.PATCH,
+                    new HttpEntity<>(new ManualOutcomeRequest(AutoGrantOutcome.MANUAL), headers()),
+                    Void.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+
+    await()
+        .atMost(Duration.ofSeconds(15))
+        .untilAsserted(
+            () -> {
+              ResponseEntity<uk.gov.justice.laa.dstew.access.model.WorkListResponse> response =
+                  restTemplate.exchange(
+                      "http://localhost:" + port + "/api/v0/work-list",
+                      HttpMethod.GET,
+                      new HttpEntity<>(headers()),
+                      uk.gov.justice.laa.dstew.access.model.WorkListResponse.class);
+              assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+              assertThat(response.getBody().getItems())
+                  .anySatisfy(item -> assertThat(item.getItemId()).isEqualTo(applicationId));
+            });
+  }
+
+  private Map<String, Object> creationRequest(UUID applicationId, String status) {
+    Map<String, Object> request = new HashMap<>();
+    request.put("id", applicationId);
+    request.put("laaReference", "LAA-123");
+    request.put("applicationContent", validApplicationContent(applicationId, UUID.randomUUID()));
+    if (!status.equals("OMITTED")) {
+      request.put("status", status.equals("NULL") ? null : status);
+    }
+    return request;
+  }
+
+  @Test
   void givenIdenticalRetry_whenSaveApplicationDraft_thenSucceedsIdempotently() {
     UUID applicationId = UUID.randomUUID();
     CreateApplicationDraftRequest request =
@@ -215,21 +414,20 @@ class ApplicationDraftIntegrationTest {
   }
 
   @Test
-  void givenNullStatus_whenSaveApplicationDraft_thenReturnsBadRequestAndPersistsNothing() {
+  void givenNullStatus_whenSaveApplicationDraft_thenSucceeds() {
     UUID applicationId = UUID.randomUUID();
     CreateApplicationDraftRequest request =
         CreateApplicationDraftRequest.builder()
             .id(applicationId)
             .laaReference("LAA-123")
-            .applicationContent(Map.of("key", "value"))
+            .applicationContent(validApplicationContent(applicationId, UUID.randomUUID()))
             .build();
 
     ResponseEntity<String> response =
         restTemplate.postForEntity(
             saveDraftUrl(), new HttpEntity<>(request, headers()), String.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-    assertThat(draftContentCount(applicationId)).isZero();
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
   }
 
   @Test

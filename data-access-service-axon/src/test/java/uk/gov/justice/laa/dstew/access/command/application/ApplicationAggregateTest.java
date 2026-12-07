@@ -1090,7 +1090,7 @@ class ApplicationAggregateTest {
   }
 
   @Test
-  void givenExistingApplication_whenUpdated_thenStoresNewDataAndEmitsEvent() {
+  void givenSubmittedApplication_whenUpdateRequestsGrant_thenStatusRemainsSubmitted() {
     UUID applicationId = UUID.randomUUID();
     Instant occurredAt = Instant.parse("2026-07-22T10:00:00Z");
     ApplicationDataPayload currentPayload =
@@ -1103,7 +1103,7 @@ class ApplicationAggregateTest {
         .when()
         .command(
             new UpdateApplicationCommand(
-                applicationId, "APPLICATION_SUBMITTED", Map.of(), occurredAt))
+                applicationId, "APPLICATION_GRANTED", Map.of(), occurredAt))
         .then()
         .success()
         .events(
@@ -1361,13 +1361,13 @@ class ApplicationAggregateTest {
   }
 
   @Test
-  void givenUpdateToSubmittedFromInProgress_whenUpdated_thenEnteringSubmittedIsTrue() {
+  void givenUpdateToSubmittedFromInProgress_whenUpdated_thenDoesNotEnterSubmitted() {
     UUID applicationId = UUID.randomUUID();
     Instant occurredAt = Instant.parse("2026-07-20T10:00:00Z");
     ApplicationCreationDetails details = applicationCreationDetails(applicationId);
     ApplicationDataPayload currentPayload = ApplicationDataPayload.from(details);
     ApplicationDataPayload updatedPayload = ApplicationDataPayload.from(details);
-    when(updateDetailsFactory.prepare(any(), any(), any(), eq(true))).thenReturn(updatedPayload);
+    when(updateDetailsFactory.prepare(any(), any(), any(), eq(false))).thenReturn(updatedPayload);
 
     fixture
         .given()

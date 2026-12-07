@@ -51,6 +51,7 @@ import software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.model.ApplicationUpdateRequest;
+import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest;
 import uk.gov.justice.laa.dstew.access.model.CreateNoteRequest;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 
@@ -161,7 +162,7 @@ class ApplicationSubmittedLocalStackIntegrationTest {
   }
 
   @Test
-  void givenInProgressCreate_whenUpdatedToSubmitted_thenOnlyUpdatePublishes() {
+  void givenInProgressCreate_whenCreatedAndUpdated_thenOnlyCreationPublishes() {
     UUID applicationId = UUID.randomUUID();
     ApplicationCreateRequest submitted =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
@@ -173,21 +174,55 @@ class ApplicationSubmittedLocalStackIntegrationTest {
             new HttpEntity<>(inProgress, headers("corr-create-in-progress")),
             Void.class);
     assertThat(createResponse.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
-    assertThat(receiveOnce()).isEmpty();
+    assertThinEvent(receiveEvent(applicationId), applicationId, 0L, "corr-create-in-progress");
 
     ApplicationUpdateRequest update =
         new ApplicationUpdateRequest()
-            .status(ApplicationStatus.APPLICATION_SUBMITTED)
+            .status(ApplicationStatus.APPLICATION_GRANTED)
             .applicationContent(submitted.getApplicationContent());
     ResponseEntity<Void> updateResponse =
         restTemplate.exchange(
             applicationUrl() + "/" + applicationId,
             HttpMethod.PATCH,
-            new HttpEntity<>(update, headers("corr-update-submitted")),
+            new HttpEntity<>(update, headers("corr-update")),
             Void.class);
-
     assertThat(updateResponse.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-    assertThinEvent(receiveEvent(applicationId), applicationId, 1L, "corr-update-submitted");
+    assertThat(receiveOnce()).isEmpty();
+  }
+
+  @Test
+  void givenDraft_whenSubmittedAndRetried_thenOnlySuccessfulSubmissionPublishes() {
+    UUID applicationId = UUID.randomUUID();
+    ApplicationCreateRequest source =
+        validCreateApplicationRequest(applicationId, UUID.randomUUID());
+    CreateApplicationDraftRequest draft =
+        CreateApplicationDraftRequest.builder()
+            .id(applicationId)
+            .status(ApplicationStatus.APPLICATION_GRANTED)
+            .laaReference(source.getLaaReference())
+            .applicationContent(source.getApplicationContent())
+            .build();
+    String draftUrl = "http://localhost:" + port + "/api/v0/application-drafts";
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    draftUrl, new HttpEntity<>(draft, headers("corr-draft")), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+    String submitUrl = draftUrl + "/" + applicationId + "/submit";
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    submitUrl, new HttpEntity<>(null, headers("corr-submit")), String.class)
+                .getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThinEvent(receiveEvent(applicationId), applicationId, 0L, "corr-submit");
+
+    ResponseEntity<String> retry =
+        restTemplate.postForEntity(
+            submitUrl, new HttpEntity<>(null, headers("corr-retry")), String.class);
+    assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(receiveOnce()).isEmpty();
   }
 
   @Test

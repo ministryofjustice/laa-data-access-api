@@ -35,7 +35,7 @@ public class SaveApplicationDraftCommandMapper {
 
   private String serialise(CreateApplicationDraftRequest request) {
     try {
-      return objectMapper.writeValueAsString(request);
+      return objectMapper.writeValueAsString(request.toBuilder().status(null).build());
     } catch (JacksonException exception) {
       throw new IllegalStateException(
           "Unable to serialise CreateApplicationDraftRequest", exception);

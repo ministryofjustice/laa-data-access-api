@@ -59,12 +59,16 @@ projection is readable, or `202 Accepted` (same header) if the projection has no
 Verified against a running instance: `HTTP/1.1 201` with
 `Location: http://localhost:8082/api/v0/applications/8c9e6c2e-4f1a-4e3a-9c2b-1a2b3c4d5e6f`.
 
-### Update an application and trigger submission
+### Update an application
 
 `PATCH /api/v0/applications/{id}` replaces `applicationContent` as a new immutable data version.
-The following transition from in progress to submitted returns `204 No Content`, advances the
-public Application version, keeps `autoGranted=PENDING`, and publishes one `ApplicationSubmitted` event
-after commit:
+It returns `204 No Content` and advances the public Application version without changing status.
+The top-level `status` is deprecated and ignored: omit it or send an existing valid
+status value. Invalid values are rejected. The nested `applicationContent.status` is
+unchanged. An update cannot grant, refuse, submit, or repair an Application's status.
+
+Civil Apply and other affected Pact consumers must be notified and migrate away from the top-level
+field. Its removal is a separate change after Civil Apply stops sending it.
 
 ```bash
 curl -i -X PATCH \
@@ -73,7 +77,6 @@ curl -i -X PATCH \
   -H "X-Service-Name: CIVIL_APPLY" \
   -H "X-Correlation-Id: manual-dstew-2096" \
   -d '{
-    "status": "APPLICATION_SUBMITTED",
     "applicationContent": {
       "id": "8c9e6c2e-4f1a-4e3a-9c2b-1a2b3c4d5e6f",
       "submittedAt": "2026-08-03T09:30:00Z",
@@ -88,7 +91,7 @@ curl -i -X PATCH \
   }'
 ```
 
-When this repository's Axon and LocalStack Compose files are running, inspect the SNS-wrapped event
+For a submission, when this repository's Axon and LocalStack Compose files are running, inspect the SNS-wrapped event
 on its private producer verification queue:
 
 ```bash
@@ -107,8 +110,8 @@ aws --region eu-west-2 --endpoint-url http://localhost:4566 sqs receive-message 
   --message-attribute-names All
 ```
 
-Creating directly in `APPLICATION_SUBMITTED` also publishes. Creating in progress, an update that
-remains submitted, a Decision write, or a ready write does not.
+Creating directly in `APPLICATION_SUBMITTED` also publishes. An ordinary update, a Decision write,
+or a ready write does not.
 
 ### Get applications (list, filtered and paginated)
 
