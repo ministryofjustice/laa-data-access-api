@@ -224,6 +224,13 @@ endpoint-permissions:
   enabled: ${ENDPOINT_PERMISSIONS_ENABLED:false}
   unrestricted-operations:
     - getSdsHealth
+  # The calling app is taken from this token claim, matched against the client ids below.
+  # A caller whose client id is not listed is denied. Comma-separate ids to list several.
+  client-id-claim: azp
+  client-ids:
+    CIVIL_APPLY: ${CIVIL_APPLY_CLIENT_ID:}
+    CIVIL_DECIDE: ${CIVIL_DECIDE_CLIENT_ID:}
+    CIVIL_MANAGE: ${CIVIL_MANAGE_CLIENT_ID:}
   roles:
     CA_AAU: &civil-apply
       - linkApplication

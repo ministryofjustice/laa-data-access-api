@@ -17,6 +17,7 @@ import org.springframework.context.annotation.ClassPathScanningCandidateComponen
 import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
+import uk.gov.justice.laa.dstew.access.model.ServiceName;
 
 /** Checks the shipped role-to-operations mapping against application.yml and the API spec. */
 class EndpointPermissionMappingTest {
@@ -50,6 +51,14 @@ class EndpointPermissionMappingTest {
     assertThat(mapping.roles().get("CA_AAP")).isEqualTo(mapping.roles().get("CA_AAU")).hasSize(8);
     assertThat(mapping.roles().get("CD_AAP")).isEqualTo(mapping.roles().get("CD_AAU")).hasSize(20);
     assertThat(mapping.roles().get("CM_AAP")).isEqualTo(mapping.roles().get("CM_AAU")).hasSize(10);
+  }
+
+  @Test
+  void givenShippedMapping_whenLoaded_thenEveryAppHasClientIds() {
+    assertThat(mapping.clientIds())
+        .containsOnlyKeys(
+            ServiceName.CIVIL_APPLY, ServiceName.CIVIL_DECIDE, ServiceName.CIVIL_MANAGE);
+    assertThat(mapping.clientIdClaim()).isEqualTo("azp");
   }
 
   @Test

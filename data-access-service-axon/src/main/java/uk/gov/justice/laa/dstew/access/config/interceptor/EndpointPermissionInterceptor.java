@@ -19,7 +19,9 @@ import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
  * Rejects a request when the calling application is not allowed to call the endpoint.
  *
  * <p>The endpoint is identified by its OpenAPI {@code operationId}, read from the generated API
- * interface, so no per-endpoint annotation is needed.
+ * interface, so no per-endpoint annotation is needed. The calling application is resolved from the
+ * token's client id. A {@code X-Service-Name} header that names a different application is
+ * rejected.
  */
 public class EndpointPermissionInterceptor implements HandlerInterceptor {
 
@@ -45,9 +47,16 @@ public class EndpointPermissionInterceptor implements HandlerInterceptor {
     String operationId =
         operationId(handlerMethod)
             .orElseThrow(() -> new AccessDeniedException("Endpoint has no operation id"));
-    ServiceName callingApp = serviceNameContext.getServiceName();
-    if (callingApp == null) {
-      throw new AccessDeniedException("The calling application could not be identified");
+    ServiceName callingApp =
+        SecurityHelper.getClaimAsString(policy.clientIdClaim())
+            .flatMap(policy::callingApp)
+            .orElseThrow(
+                () ->
+                    new AccessDeniedException(
+                        "The calling application could not be identified from the token"));
+    ServiceName declaredApp = serviceNameContext.getServiceName();
+    if (declaredApp != null && declaredApp != callingApp) {
+      throw new AccessDeniedException("X-Service-Name does not match the calling application");
     }
     if (!policy.isAllowed(operationId, callingApp, scopes)) {
       throw new AccessDeniedException("Caller is not permitted to call " + operationId);

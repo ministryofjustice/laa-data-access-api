@@ -1,6 +1,7 @@
 package uk.gov.justice.laa.dstew.access.security;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import uk.gov.justice.laa.dstew.access.model.ServiceName;
 
@@ -8,9 +9,8 @@ import uk.gov.justice.laa.dstew.access.model.ServiceName;
  * Decides whether a caller may call an endpoint, using a mapping of role to operation ids.
  *
  * <p>The caller's role is the calling application plus the access type, for example {@code CM_AAU}
- * for Civil Manage using {@code access_as_user}. The calling application comes from {@code
- * X-Service-Name}, which the caller sets itself. It is not yet bound to the token, so this policy
- * is not safe to rely on until it is.
+ * for Civil Manage using {@code access_as_user}. The calling application is resolved from the
+ * client id in the validated token, never from a header the caller sets.
  */
 public class EndpointPermissionPolicy {
 
@@ -29,6 +29,22 @@ public class EndpointPermissionPolicy {
 
   public EndpointPermissionPolicy(EndpointPermissionProperties properties) {
     this.properties = properties;
+  }
+
+  /** The calling application whose configured client ids include the given one, if any. */
+  public Optional<ServiceName> callingApp(String clientId) {
+    if (clientId == null || clientId.isBlank()) {
+      return Optional.empty();
+    }
+    return properties.clientIds().entrySet().stream()
+        .filter(entry -> entry.getValue().contains(clientId))
+        .map(Map.Entry::getKey)
+        .findFirst();
+  }
+
+  /** The token claim that holds the calling application's client id. */
+  public String clientIdClaim() {
+    return properties.clientIdClaim();
   }
 
   /**

@@ -16,7 +16,26 @@ class EndpointPermissionPolicyTest {
                   "CM_AAU", Set.of("getPriorAuthority", "getApplications"),
                   "CM_AAP", Set.of("getPriorAuthority"),
                   "CD_AAU", Set.of("makeDecision")),
-              Set.of("getSdsHealth")));
+              Set.of("getSdsHealth"),
+              null,
+              Map.of(ServiceName.CIVIL_MANAGE, Set.of("manage-client", "manage-client-2"))));
+
+  @Test
+  void givenConfiguredClientId_whenResolved_thenReturnsApp() {
+    assertThat(policy.callingApp("manage-client-2")).contains(ServiceName.CIVIL_MANAGE);
+  }
+
+  @Test
+  void givenUnknownBlankOrMissingClientId_whenResolved_thenReturnsEmpty() {
+    assertThat(policy.callingApp("other")).isEmpty();
+    assertThat(policy.callingApp(" ")).isEmpty();
+    assertThat(policy.callingApp(null)).isEmpty();
+  }
+
+  @Test
+  void givenNoClaimConfigured_whenRead_thenDefaultsToAzp() {
+    assertThat(policy.clientIdClaim()).isEqualTo("azp");
+  }
 
   @Test
   void givenRoleListsOperation_whenChecked_thenAllowed() {
@@ -87,7 +106,7 @@ class EndpointPermissionPolicyTest {
   @Test
   void givenNoMappingConfigured_whenBuilt_thenDeniesEverything() {
     EndpointPermissionPolicy empty =
-        new EndpointPermissionPolicy(new EndpointPermissionProperties(null, null));
+        new EndpointPermissionPolicy(new EndpointPermissionProperties(null, null, null, null));
 
     assertThat(
             empty.isAllowed(

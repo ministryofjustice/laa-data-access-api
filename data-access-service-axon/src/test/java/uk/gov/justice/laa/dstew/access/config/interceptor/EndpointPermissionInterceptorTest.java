@@ -29,12 +29,20 @@ import uk.gov.justice.laa.dstew.access.security.EndpointPermissionProperties;
 
 class EndpointPermissionInterceptorTest {
 
+  private static final String MANAGE_CLIENT = "manage-client";
+  private static final String DECIDE_CLIENT = "decide-client";
+
   private final ServiceNameContext serviceNameContext = mock(ServiceNameContext.class);
   private final EndpointPermissionInterceptor interceptor =
       new EndpointPermissionInterceptor(
           new EndpointPermissionPolicy(
               new EndpointPermissionProperties(
-                  Map.of("CM_AAU", Set.of("recordAutoGrantOutcome")), Set.of())),
+                  Map.of("CM_AAU", Set.of("recordAutoGrantOutcome")),
+                  Set.of(),
+                  "azp",
+                  Map.of(
+                      ServiceName.CIVIL_MANAGE, Set.of(MANAGE_CLIENT),
+                      ServiceName.CIVIL_DECIDE, Set.of(DECIDE_CLIENT)))),
           serviceNameContext);
   private HandlerMethod recordAutoGrantOutcome;
 
@@ -54,16 +62,22 @@ class EndpointPermissionInterceptorTest {
 
   @Test
   void givenCallerRoleListsOperation_whenHandled_thenContinues() {
-    authenticateWithScope("access_as_user");
+    authenticate("access_as_user", MANAGE_CLIENT);
     when(serviceNameContext.getServiceName()).thenReturn(ServiceName.CIVIL_MANAGE);
 
     assertThat(preHandle(recordAutoGrantOutcome)).isTrue();
   }
 
   @Test
+  void givenNoServiceNameHeader_whenHandled_thenUsesAppFromToken() {
+    authenticate("access_as_user", MANAGE_CLIENT);
+
+    assertThat(preHandle(recordAutoGrantOutcome)).isTrue();
+  }
+
+  @Test
   void givenCallerRoleDoesNotListOperation_whenHandled_thenDenied() {
-    authenticateWithScope("access_as_user");
-    when(serviceNameContext.getServiceName()).thenReturn(ServiceName.CIVIL_DECIDE);
+    authenticate("access_as_user", DECIDE_CLIENT);
 
     assertThatThrownBy(() -> preHandle(recordAutoGrantOutcome))
         .isInstanceOf(AccessDeniedException.class)
@@ -71,8 +85,29 @@ class EndpointPermissionInterceptorTest {
   }
 
   @Test
-  void givenNoServiceName_whenHandled_thenDenied() {
-    authenticateWithScope("access_as_user");
+  void givenHeaderNamesAnotherApp_whenHandled_thenDenied() {
+    authenticate("access_as_user", DECIDE_CLIENT);
+    when(serviceNameContext.getServiceName()).thenReturn(ServiceName.CIVIL_MANAGE);
+
+    assertThatThrownBy(() -> preHandle(recordAutoGrantOutcome))
+        .isInstanceOf(AccessDeniedException.class)
+        .hasMessageContaining("does not match");
+  }
+
+  @Test
+  void givenUnknownClientId_whenHandled_thenDenied() {
+    authenticate("access_as_user", "someone-else");
+    when(serviceNameContext.getServiceName()).thenReturn(ServiceName.CIVIL_MANAGE);
+
+    assertThatThrownBy(() -> preHandle(recordAutoGrantOutcome))
+        .isInstanceOf(AccessDeniedException.class)
+        .hasMessageContaining("calling application");
+  }
+
+  @Test
+  void givenTokenWithoutClientId_whenHandled_thenDenied() {
+    authenticate("access_as_user", null);
+    when(serviceNameContext.getServiceName()).thenReturn(ServiceName.CIVIL_MANAGE);
 
     assertThatThrownBy(() -> preHandle(recordAutoGrantOutcome))
         .isInstanceOf(AccessDeniedException.class)
@@ -81,7 +116,7 @@ class EndpointPermissionInterceptorTest {
 
   @Test
   void givenHandlerWithoutOperationId_whenHandled_thenDenied() throws NoSuchMethodException {
-    authenticateWithScope("access_as_user");
+    authenticate("access_as_user", MANAGE_CLIENT);
     HandlerMethod undocumented =
         new HandlerMethod(this, EndpointPermissionInterceptorTest.class.getDeclaredMethod("setUp"));
 
@@ -92,7 +127,7 @@ class EndpointPermissionInterceptorTest {
 
   @Test
   void givenTokenWithoutAccessScope_whenHandled_thenLeavesDecisionToExistingRules() {
-    authenticateWithScope("something_else");
+    authenticate("something_else", null);
 
     assertThat(preHandle(recordAutoGrantOutcome)).isTrue();
   }
@@ -107,15 +142,17 @@ class EndpointPermissionInterceptorTest {
         new MockHttpServletRequest(), new MockHttpServletResponse(), handler);
   }
 
-  private void authenticateWithScope(String scope) {
-    Jwt jwt =
+  private void authenticate(String scope, String clientId) {
+    Jwt.Builder jwt =
         Jwt.withTokenValue("token")
             .header("alg", "none")
             .subject("user")
             .issuedAt(Instant.now())
             .expiresAt(Instant.now().plusSeconds(60))
-            .claim("scp", scope)
-            .build();
-    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+            .claim("scp", scope);
+    if (clientId != null) {
+      jwt.claim("azp", clientId);
+    }
+    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt.build()));
   }
 }
