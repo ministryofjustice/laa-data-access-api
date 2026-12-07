@@ -16,8 +16,13 @@ Waiting for the projection on the write path adds latency and can still time out
 When a caller needs to read a committed change by resource ID and the owning aggregate has
 all the required facts, prefer reading that aggregate in the query handler. PA detail and
 document metadata are the first use: they read the PA's events and the associated content
-described in [ADR 0007](0007-event-content-is-stored-beside-its-event.md). Successful create
-and submit can return once the write commits, without waiting for a projection.
+described in [ADR 0007](0007-event-content-is-stored-beside-its-event.md).
+
+PA create returns `201 Created` and submit returns `200 OK` once the write commits. Both keep
+the same response body and `Location` header as before: a GET at that URI can immediately see
+the committed change. Submit no longer waits for the PA projection or returns `202 Accepted`
+on a projection timeout. A `200` therefore does not guarantee that the parent Application's
+PA summary already shows `SUBMITTED`; it may still show `DRAFT`.
 
 Keep list, search and work-list queries on indexed, eventually consistent projections. A new
 PA can be readable by ID before it appears in a list. This decision does not change how
