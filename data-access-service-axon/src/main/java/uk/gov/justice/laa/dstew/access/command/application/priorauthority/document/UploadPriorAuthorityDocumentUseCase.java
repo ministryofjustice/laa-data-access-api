@@ -36,17 +36,17 @@ public class UploadPriorAuthorityDocumentUseCase {
   @AllowApiCaseworker
   public DocumentUploadResult execute(
       UUID priorAuthorityId, MultipartFile file, String sourceService, AuthenticatedCaller caller) {
-    PriorAuthorityDocumentFormat format = PriorAuthorityDocumentFormat.validate(file);
+    final PriorAuthorityDocumentFormat format = PriorAuthorityDocumentFormat.validate(file);
     PriorAuthorityDraftSummary draft =
         queryGateway
             .query(
                 new FindPriorAuthorityDraftQuery(priorAuthorityId),
                 PriorAuthorityDraftSummary.class)
             .join();
+    if (draft != null) {
+      draft.requireDocumentsChangeable();
+    }
     if (draft == null || !draft.exists()) {
-      if (draft != null) {
-        draft.requireDocumentsChangeable();
-      }
       throw new ResourceNotFoundException(
           "Prior Authority %s not found".formatted(priorAuthorityId));
     }

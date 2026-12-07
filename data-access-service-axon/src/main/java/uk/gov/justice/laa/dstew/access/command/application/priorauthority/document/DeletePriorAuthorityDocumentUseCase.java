@@ -36,10 +36,10 @@ public class DeletePriorAuthorityDocumentUseCase {
                 new FindPriorAuthorityDraftQuery(priorAuthorityId, documentId),
                 PriorAuthorityDraftSummary.class)
             .join();
+    if (draft != null) {
+      draft.requireDocumentsChangeable();
+    }
     if (draft == null || !draft.exists()) {
-      if (draft != null) {
-        draft.requireDocumentsChangeable();
-      }
       throw new ResourceNotFoundException(
           "Prior Authority %s not found".formatted(priorAuthorityId));
     }
