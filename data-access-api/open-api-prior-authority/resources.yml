@@ -105,17 +105,9 @@ paths:
             format: uuid
       responses:
         '200':
-          description: Prior Authority draft submitted and projection readable
-          headers:
-            Location:
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: "./components.yml#/components/schemas/SubmitPriorAuthorityDraftResponse"
-        '202':
-          description: Prior Authority draft submitted but projection not yet readable
+          description: |
+            Submission has committed. GET the Prior Authority at `Location` to see the change
+            immediately. Its summary on the parent Application may still show `DRAFT`.
           headers:
             Location:
               schema:
@@ -294,17 +286,9 @@ paths:
               $ref: "./components.yml#/components/schemas/CreatePriorAuthorityDraftRequest"
       responses:
         '201':
-          description: Prior Authority draft created and projection readable
-          headers:
-            Location:
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: "./components.yml#/components/schemas/SavePriorAuthorityDraftResponse"
-        '202':
-          description: Prior Authority draft submitted but projection not yet readable
+          description: |
+            The draft has been created and can be read immediately by issuing a GET to `Location`.
+            It may not yet appear in the parent Application's Prior Authority summaries.
           headers:
             Location:
               schema:
