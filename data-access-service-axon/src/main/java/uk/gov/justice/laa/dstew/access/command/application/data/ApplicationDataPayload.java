@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import uk.gov.justice.laa.dstew.access.ExcludeFromGeneratedCodeCoverage;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationClient;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationProvider;
@@ -16,6 +17,7 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.ParsedAppContentDetail
 import uk.gov.justice.laa.dstew.access.applicationcontent.Proceeding;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDetails;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.CertificateMapCopy;
 
 /**
  * Sensitive application data stored outside the Axon event stream. Unknown properties are ignored
@@ -300,6 +302,30 @@ public record ApplicationDataPayload(
         decisionEventDescription,
         assignmentEventDescription,
         List.copyOf(updated),
+        documentFilenames);
+  }
+
+  /** Returns a complete new data version with the supplied certificate object. */
+  public ApplicationDataPayload withCertificate(@Nullable Map<String, Object> newCertificate) {
+    return new ApplicationDataPayload(
+        laaReference,
+        client,
+        provider,
+        opponents,
+        submittedAt,
+        usedDelegatedFunctions,
+        categoryOfLaw,
+        matterType,
+        categoryOfLawCode,
+        matterTypeCode,
+        proceedings,
+        overallDecision,
+        autoGranted,
+        meritsDecisions,
+        newCertificate == null ? null : CertificateMapCopy.copyOf(newCertificate),
+        decisionEventDescription,
+        assignmentEventDescription,
+        notes,
         documentFilenames);
   }
 

@@ -38,6 +38,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationCommand;
 import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationUseCase;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ReplaceApplicationCertificateUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.document.UploadDocumentUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.ExpectedLinkedGroup;
@@ -85,6 +86,7 @@ class ApplicationCommandControllerSecurityTest {
   @Autowired private TestRestTemplate restTemplate;
 
   @MockitoBean private RetryingCommandDispatcher dispatcher;
+  @MockitoBean private ReplaceApplicationCertificateUseCase replaceCertificateUseCase;
   @MockitoBean private ProjectionReadinessGateway projectionGateway;
   @MockitoBean private MakeApplicationDecisionUseCase makeDecisionUseCase;
   @MockitoBean private CreateNoteUseCase createNoteUseCase;

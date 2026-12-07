@@ -23,6 +23,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationCommand;
 import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationUseCase;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ReplaceApplicationCertificateUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionCommand;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.ExpectedLinkedGroup;
@@ -86,6 +87,7 @@ class ApplicationCommandControllerTest {
     controller =
         new ApplicationCommandController(
             createApplicationUseCase,
+            mock(ReplaceApplicationCertificateUseCase.class),
             makeDecisionUseCase,
             createNoteUseCase,
             updateApplicationUseCase,
