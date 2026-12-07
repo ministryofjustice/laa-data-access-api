@@ -10,7 +10,6 @@ import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreatedEventF
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -105,49 +104,27 @@ class ApplicationReadModelAssemblerTest {
     UUID applicationId = UUID.randomUUID();
     UUID linkedApplicationId = UUID.randomUUID();
     UUID groupId = UUID.randomUUID();
-    var application =
-        ApplicationReadModel.builder().applicationId(applicationId).linkedGroupId(groupId).build();
+    var application = ApplicationReadModel.builder().applicationId(applicationId).build();
     var group =
         LinkedApplicationGroupReadModel.builder()
             .groupId(groupId)
             .leadApplicationId(applicationId)
             .memberIds(List.of(applicationId, linkedApplicationId))
             .build();
-    when(groupReadRepository.findById(groupId)).thenReturn(Optional.of(group));
     when(priorAuthorityReadRepository.findAllByApplicationIdIn(List.of(applicationId)))
         .thenReturn(List.of());
-    when(listIndexRepository.findAllById(List.of(applicationId, linkedApplicationId)))
-        .thenReturn(
-            List.of(
-                ApplicationListIndexReadModel.builder()
-                    .applicationId(applicationId)
-                    .laaReference("LAA-APPLICATION")
-                    .status("APPLICATION_SUBMITTED")
-                    .clientFirstName("Ada")
-                    .clientLastName("Lovelace")
-                    .build(),
-                ApplicationListIndexReadModel.builder()
-                    .applicationId(linkedApplicationId)
-                    .laaReference("LAA-LINKED")
-                    .status("APPLICATION_SUBMITTED")
-                    .clientFirstName("Grace")
-                    .clientLastName("Hopper")
-                    .build()));
-
-    var result = assembler.assembleDetail(application);
+    var summaries =
+        Map.of(
+            linkedApplicationId,
+            new LinkedApplicationMemberDetails(
+                "LAA-LINKED", "APPLICATION_SUBMITTED", "Grace", "Hopper"));
+    var result = assembler.assembleDetail(application, new RoutedGroupDetail(group, summaries));
 
     assertThat(result.application()).isSameAs(application);
     assertThat(result.linkedGroup()).isSameAs(group);
-    assertThat(result.linkedMemberDetails())
-        .containsOnly(
-            entry(
-                applicationId,
-                new LinkedApplicationMemberDetails(
-                    "LAA-APPLICATION", "APPLICATION_SUBMITTED", "Ada", "Lovelace")),
-            entry(
-                linkedApplicationId,
-                new LinkedApplicationMemberDetails(
-                    "LAA-LINKED", "APPLICATION_SUBMITTED", "Grace", "Hopper")));
+    assertThat(result.application().getLinkedGroupId()).isEqualTo(groupId);
+    assertThat(result.linkedMemberDetails()).isEqualTo(summaries);
+    verifyNoInteractions(groupReadRepository, listIndexRepository);
   }
 
   @Test
@@ -244,7 +221,7 @@ class ApplicationReadModelAssemblerTest {
     when(priorAuthorityReadRepository.findAllByApplicationIdIn(List.of(applicationId)))
         .thenReturn(List.of());
 
-    var result = assembler.assembleDetail(application);
+    var result = assembler.assembleDetail(application, new RoutedGroupDetail(null, Map.of()));
 
     assertThat(result.linkedGroup()).isNull();
     assertThat(result.linkedMemberDetails()).isEmpty();

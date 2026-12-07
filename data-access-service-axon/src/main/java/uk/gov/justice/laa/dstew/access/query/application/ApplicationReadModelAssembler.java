@@ -143,19 +143,20 @@ public class ApplicationReadModelAssembler {
   }
 
   /** Builds the detail result for an already hydrated Application. */
-  public ApplicationDetailResult assembleDetail(ApplicationReadModel application) {
-    LinkedApplicationGroupReadModel linkedGroup =
-        application.getLinkedGroupId() == null
+  ApplicationDetailResult assembleDetail(
+      ApplicationReadModel application, RoutedGroupDetail routed) {
+    var linkedGroup = routed.group();
+    application.setLinkedGroupId(linkedGroup == null ? null : linkedGroup.getGroupId());
+    application.setLeadApplicationId(
+        linkedGroup == null
+                || application.getApplicationId().equals(linkedGroup.getLeadApplicationId())
             ? null
-            : groupReadRepository.findById(application.getLinkedGroupId()).orElse(null);
+            : linkedGroup.getLeadApplicationId());
     List<PriorAuthorityReadModel> priorAuthorities =
         priorAuthorityReadRepository.findAllByApplicationIdIn(
             List.of(application.getApplicationId()));
     return new ApplicationDetailResult(
-        application,
-        linkedGroup,
-        priorAuthorities,
-        linkedGroup == null ? Map.of() : fetchLinkedMemberDetails(List.of(linkedGroup)));
+        application, linkedGroup, priorAuthorities, routed.members());
   }
 
   /** Batch-fetches linked group read models for the given Applications, keyed by group ID. */
