@@ -1,6 +1,5 @@
 package uk.gov.justice.laa.dstew.access.bdd.hooks;
 
-import io.cucumber.java.After;
 import io.cucumber.java.Before;
 import uk.gov.justice.laa.dstew.access.bdd.support.ApiClient;
 
@@ -15,10 +14,5 @@ public final class ScenarioHooks {
   public void startScenario() {
     // Constructing the scenario-scoped client validates environment configuration and
     // authentication.
-  }
-
-  @After
-  public void stopScenario() {
-    apiClient.close();
   }
 }

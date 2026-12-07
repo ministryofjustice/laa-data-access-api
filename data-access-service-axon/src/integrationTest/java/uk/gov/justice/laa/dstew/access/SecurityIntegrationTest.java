@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.validCreateApplicationRequest;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -113,6 +114,10 @@ class SecurityIntegrationTest {
         validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID()));
     assertForbidden(HttpMethod.GET, "/api/v0/applications/" + applicationId, null);
     assertForbidden(HttpMethod.GET, "/api/v0/applications/" + applicationId + "/certificate", null);
+    assertForbidden(
+        HttpMethod.PUT,
+        "/api/v0/applications/" + applicationId + "/certificate",
+        Map.of("certificate", "value"));
     assertForbidden(
         HttpMethod.GET, "/api/v0/applications/" + applicationId + "/history-search", null);
     assertForbidden(HttpMethod.PATCH, "/api/v0/applications/" + applicationId, updateRequest());

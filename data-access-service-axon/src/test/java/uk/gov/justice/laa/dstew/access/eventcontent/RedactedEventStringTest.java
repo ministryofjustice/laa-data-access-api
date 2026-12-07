@@ -17,6 +17,7 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.ParsedAppContentDetail
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
@@ -88,6 +89,8 @@ class RedactedEventStringTest {
             ParsedAppContentDetails.builder().categoryOfLawCode(CONTENT_SECRET).build()),
         new ApplicationDocumentUploadedEvent(
             ID, ID, null, Instant.EPOCH, null, null, "checksum", null, 1L, null, CONTENT_SECRET),
+        new ApplicationCertificateUpdatedEvent(
+            ID, 1, Instant.EPOCH, Map.of("certificateNumber", CONTENT_SECRET)),
         new ApplicationDecisionMadeEvent(
             ID,
             1,

@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.applicationcontent.DecisionValue;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMeritsDecision;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
@@ -123,6 +124,14 @@ public final class ApplicationEvolve {
               mergedMeritsDecisions(state.content, event),
               event.certificate(),
               event.eventDescription());
+    }
+  }
+
+  /** Applies a certificate replacement without changing the Application's decision state. */
+  public static void apply(ApplicationState state, ApplicationCertificateUpdatedEvent event) {
+    state.applicationDataVersion = event.applicationDataVersion();
+    if (state.content != null) {
+      state.content = state.content.withCertificate(event.certificate());
     }
   }
 

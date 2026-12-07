@@ -23,6 +23,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUp
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationEvolve;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMeritsDecision;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionCommand;
@@ -220,6 +221,34 @@ class ErasureReplayTest {
             ApplicationDecider.isSameAutoGrantRequest(
                 state, PayloadFingerprint.compute("{\"other\":1}")));
     assertSameDecision(full, erased, state -> decide(state, 2L, proceedingId));
+  }
+
+  @Test
+  void givenCertificateUpdateHistory_whenContentErased_thenApplicationLoadsAndDecisionsMatch() {
+    ApplicationCertificateUpdatedEvent certificateUpdate =
+        new ApplicationCertificateUpdatedEvent(
+            applicationId, 1L, AT, Map.of("certificateNumber", "CERT-1"));
+    List<Object> history = List.of(created(), certificateUpdate);
+
+    ApplicationState full = fold(new ApplicationState(), ApplicationEvolve.class, history);
+    ApplicationState erased = fold(new ApplicationState(), ApplicationEvolve.class, erase(history));
+    ApplicationState certificateErased =
+        fold(
+            new ApplicationState(),
+            ApplicationEvolve.class,
+            List.of(created(), erase(List.of(certificateUpdate)).getFirst()));
+
+    assertThat(full.content()).isPresent();
+    assertThat(full.content().orElseThrow().certificate())
+        .containsEntry("certificateNumber", "CERT-1");
+    assertThat(certificateErased.content()).isPresent();
+    assertThat(certificateErased.content().orElseThrow().certificate()).isNull();
+    assertThat(erased.content()).isEmpty();
+    assertThat(erased.isSubmissionRecorded()).isTrue();
+    assertThat(erased.getApplicationId()).isEqualTo(applicationId);
+    assertThat(erased.getApplicationDataVersion()).isEqualTo(1L);
+    assertSameDecision(full, certificateErased, state -> decide(state, 0L, proceedingId));
+    assertSameDecision(full, erased, state -> decide(state, 0L, proceedingId));
   }
 
   @Test
