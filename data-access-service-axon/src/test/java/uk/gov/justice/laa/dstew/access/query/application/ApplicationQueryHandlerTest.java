@@ -67,7 +67,7 @@ class ApplicationQueryHandlerTest {
 
   @Test
   void givenSubmittedApplication_whenDetailQueried_thenReturnsContentFromItsEvents() {
-    Instant notedAt = created.occurredAt().plusSeconds(60);
+    Instant notedAt = created.occurredAt().plusSeconds(60).plusNanos(999_999_600);
     when(applicationReadRepository.findById(APPLICATION_ID)).thenReturn(Optional.empty());
     var standalone = mock(ApplicationGroupRouteMembership.class);
     when(standalone.getRouteKind()).thenReturn(ApplicationGroupRouteKind.STANDALONE);
@@ -88,7 +88,7 @@ class ApplicationQueryHandlerTest {
     assertThat(application.getProceedings()).hasSize(1);
     assertThat(application.getCreatedAt()).isEqualTo(startedAt);
     assertThat(application.getSubmittedAt()).isEqualTo(created.occurredAt());
-    assertThat(application.getModifiedAt()).isEqualTo(notedAt);
+    assertThat(application.getModifiedAt()).isEqualTo(created.occurredAt().plusSeconds(61));
     assertThat(application.getLinkedGroupId()).isNull();
     assertThat(detail.linkedGroup()).isNull();
   }

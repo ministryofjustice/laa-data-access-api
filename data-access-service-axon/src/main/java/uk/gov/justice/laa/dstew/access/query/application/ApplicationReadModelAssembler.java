@@ -1,6 +1,7 @@
 package uk.gov.justice.laa.dstew.access.query.application;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -77,10 +78,13 @@ public class ApplicationReadModelAssembler {
             .schemaVersion(state.getSchemaVersion())
             .caseworkerId(state.getCaseworkerId())
             .assignmentVersion(state.getAssignmentVersion())
-            .createdAt(state.getCreatedAt())
-            .submittedAt(state.getSubmittedAt())
+            .createdAt(readTimestamp(state.getCreatedAt()))
+            .submittedAt(readTimestamp(state.getSubmittedAt()))
             .modifiedAt(
-                latest(state.getModifiedAt(), projected == null ? null : projected.getModifiedAt()))
+                readTimestamp(
+                    latest(
+                        state.getModifiedAt(),
+                        projected == null ? null : projected.getModifiedAt())))
             .linkedGroupId(projected == null ? null : projected.getLinkedGroupId())
             .leadApplicationId(projected == null ? null : projected.getLeadApplicationId())
             .uploadedDocuments(List.copyOf(state.getUploadedDocuments()))
@@ -101,7 +105,13 @@ public class ApplicationReadModelAssembler {
     if (first == null) {
       return second;
     }
+
     return second == null || first.isAfter(second) ? first : second;
+  }
+
+  // Match the PostgreSQL timestamps returned by the list and the former detail projection.
+  private static @Nullable Instant readTimestamp(@Nullable Instant value) {
+    return value == null ? null : value.plusNanos(500).truncatedTo(ChronoUnit.MICROS);
   }
 
   /**
