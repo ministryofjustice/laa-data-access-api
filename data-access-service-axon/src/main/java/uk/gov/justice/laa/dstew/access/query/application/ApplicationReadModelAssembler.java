@@ -1,6 +1,7 @@
 package uk.gov.justice.laa.dstew.access.query.application;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -77,10 +78,13 @@ public class ApplicationReadModelAssembler {
             .schemaVersion(state.getSchemaVersion())
             .caseworkerId(state.getCaseworkerId())
             .assignmentVersion(state.getAssignmentVersion())
-            .createdAt(state.getCreatedAt())
-            .submittedAt(state.getSubmittedAt())
+            .createdAt(toStoredPrecision(state.getCreatedAt()))
+            .submittedAt(toStoredPrecision(state.getSubmittedAt()))
             .modifiedAt(
-                latest(state.getModifiedAt(), projected == null ? null : projected.getModifiedAt()))
+                toStoredPrecision(
+                    latest(
+                        state.getModifiedAt(),
+                        projected == null ? null : projected.getModifiedAt())))
             .linkedGroupId(projected == null ? null : projected.getLinkedGroupId())
             .leadApplicationId(projected == null ? null : projected.getLeadApplicationId())
             .uploadedDocuments(List.copyOf(state.getUploadedDocuments()))
@@ -95,6 +99,14 @@ public class ApplicationReadModelAssembler {
     String contentOfficeCode =
         state.content().map(ApplicationReadModelAssembler::officeCode).orElse(null);
     return contentOfficeCode != null ? contentOfficeCode : state.getOfficeCode();
+  }
+
+  /**
+   * Rounds event times to the nearest microsecond, as Postgres does when storing them, so a detail
+   * read from the aggregate reports the same instants as list reads from the projections.
+   */
+  private static @Nullable Instant toStoredPrecision(@Nullable Instant instant) {
+    return instant == null ? null : instant.plusNanos(500).truncatedTo(ChronoUnit.MICROS);
   }
 
   private static @Nullable Instant latest(@Nullable Instant first, @Nullable Instant second) {
