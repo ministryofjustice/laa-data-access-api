@@ -3,6 +3,7 @@ package uk.gov.justice.laa.dstew.access;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -106,6 +107,10 @@ class SecurityIntegrationTest {
         HttpMethod.POST, "/api/v0/application-drafts/" + applicationId + "/submit", null);
     assertForbidden(HttpMethod.GET, "/api/v0/applications/" + applicationId, null);
     assertForbidden(HttpMethod.GET, "/api/v0/applications/" + applicationId + "/certificate", null);
+    assertForbidden(
+        HttpMethod.PUT,
+        "/api/v0/applications/" + applicationId + "/certificate",
+        Map.of("certificate", "value"));
     assertForbidden(
         HttpMethod.GET, "/api/v0/applications/" + applicationId + "/history-search", null);
     assertForbidden(
