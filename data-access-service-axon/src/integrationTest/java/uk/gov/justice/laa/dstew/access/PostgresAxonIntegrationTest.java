@@ -704,6 +704,7 @@ class PostgresAxonIntegrationTest {
     Map<String, Object> body = new HashMap<>();
     body.put("applicationContent", created.getApplicationContent());
 
+    long version = 0L;
     for (String value :
         Arrays.asList(
             "omitted",
@@ -722,6 +723,13 @@ class PostgresAxonIntegrationTest {
               new HttpEntity<>(body, headers()),
               Void.class);
       assertThat(response.getStatusCode()).as("status %s", value).isEqualTo(HttpStatus.NO_CONTENT);
+      var application = projectionAwaiter.awaitApplicationVersion(id, ++version);
+      assertThat(application.getStatus()).as("status %s", value).isEqualTo("APPLICATION_SUBMITTED");
+      assertThat(application.getDecisionStatus()).as("status %s", value).isNull();
+      assertThat(application.getAutoGranted())
+          .as("status %s", value)
+          .isEqualTo(AutoGrantedState.PENDING);
+      assertThat(application.getCertificate()).as("status %s", value).isNullOrEmpty();
     }
 
     projectionAwaiter.awaitApplicationVersion(id, 6L);
@@ -790,7 +798,10 @@ class PostgresAxonIntegrationTest {
               new HttpEntity<>(update, headers()),
               Void.class);
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-      projectionAwaiter.awaitApplicationVersion(id, 3L);
+      var updated = projectionAwaiter.awaitApplicationVersion(id, 3L);
+      assertThat(updated.getCertificate())
+          .isEqualTo(
+              outcome == DecisionStatus.GRANTED ? Map.of("certificateNumber", "CERT-1") : null);
       ApplicationResponse application = awaitGetApplication(id).getBody();
       assertThat(application.getStatus())
           .isEqualTo(ApplicationStatus.valueOf("APPLICATION_" + outcome.name()));
@@ -934,6 +945,7 @@ class PostgresAxonIntegrationTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     ApplicationReadModel decided = projectionAwaiter.awaitApplicationVersion(applicationId, 2L);
+    assertThat(decided.getStatus()).isEqualTo("APPLICATION_REFUSED");
     assertThat(decided.getDecisionStatus()).isEqualTo("REFUSED");
     assertThat(decided.getAutoGranted()).isEqualTo(AutoGrantedState.MANUAL);
     assertThat(decided.getMeritsDecisions().get(proceedingId).justification())
@@ -1032,6 +1044,7 @@ class PostgresAxonIntegrationTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     ApplicationReadModel granted = projectionAwaiter.awaitApplicationVersion(applicationId, 1L);
+    assertThat(granted.getStatus()).isEqualTo("APPLICATION_GRANTED");
     assertThat(granted.getAutoGranted()).isEqualTo(AutoGrantedState.AUTOGRANTED);
     assertThat(granted.getDecisionStatus()).isEqualTo("GRANTED");
     assertThat(granted.getMeritsDecisions()).containsKey(proceedingId);
