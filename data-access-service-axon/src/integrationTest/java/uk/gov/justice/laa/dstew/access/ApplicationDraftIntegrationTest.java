@@ -27,9 +27,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
@@ -1131,9 +1134,9 @@ class ApplicationDraftIntegrationTest {
   }
 
   @ParameterizedTest
-  @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
-  void givenSdsReportsFailure_whenDeleted_thenDeletionRemainsAndFailureIsReported(
-      boolean throwsError) {
+  @MethodSource("deletionResponses")
+  void givenSdsDeletionResponse_whenDeleted_thenDeletionRemainsAndUnconfirmedResultsAreReported(
+      SdsDeleteResult result, boolean throwsError, boolean reported) {
     UUID applicationId = saveValidDraft();
     when(sdsService.saveEvidenceFile(any(), any(), any()))
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
@@ -1152,7 +1155,7 @@ class ApplicationDraftIntegrationTest {
               if (throwsError) {
                 throw new IllegalStateException("SDS unavailable");
               }
-              return new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 500)));
+              return result;
             });
 
     assertThat(
@@ -1164,10 +1167,14 @@ class ApplicationDraftIntegrationTest {
                     Void.class)
                 .getStatusCode())
         .isEqualTo(HttpStatus.NO_CONTENT);
-    verify(errorReporter)
-        .report(
-            org.mockito.ArgumentMatchers.contains("SDS file deletion failed"),
-            any(RuntimeException.class));
+    if (reported) {
+      verify(errorReporter)
+          .report(
+              org.mockito.ArgumentMatchers.contains("SDS file deletion failed"),
+              any(RuntimeException.class));
+    } else {
+      verify(errorReporter, never()).report(any(), any());
+    }
     assertThat(
             restTemplate
                 .exchange(
@@ -1177,6 +1184,33 @@ class ApplicationDraftIntegrationTest {
                     String.class)
                 .getStatusCode())
         .isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  private static Stream<Arguments> deletionResponses() {
+    var deleted = new SdsDeleteResult.DocumentDeletion("key", 204);
+    return Stream.of(
+        Arguments.of(null, true, true),
+        Arguments.of(null, false, true),
+        Arguments.of(new SdsDeleteResult(null), false, true),
+        Arguments.of(new SdsDeleteResult(List.of()), false, true),
+        Arguments.of(new SdsDeleteResult(List.of(deleted, deleted)), false, true),
+        Arguments.of(
+            new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", null))),
+            false,
+            true),
+        Arguments.of(
+            new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 199))),
+            false,
+            true),
+        Arguments.of(
+            new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 300))),
+            false,
+            true),
+        Arguments.of(
+            new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 500))),
+            false,
+            true),
+        Arguments.of(new SdsDeleteResult(List.of(deleted)), false, false));
   }
 
   private UUID uploadDocument(UUID applicationId, String filename) {

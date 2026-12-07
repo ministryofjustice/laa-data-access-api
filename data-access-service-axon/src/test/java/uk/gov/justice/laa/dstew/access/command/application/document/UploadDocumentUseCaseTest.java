@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -26,6 +27,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
@@ -41,9 +43,11 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.multipart.MultipartFile;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentDeleteCommand;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadCommand;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccessQuery;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccessResult;
+import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.model.DocumentType;
@@ -437,6 +441,36 @@ class UploadDocumentUseCaseTest {
         Arguments.of(
             new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 300))), true),
         Arguments.of(new SdsDeleteResult(List.of(deleted)), false));
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", ".PDF"})
+  void givenRecordedSuffixOrHistoricalFilename_whenDeleted_thenUsesCorrectStorageKey(
+      String suffix) {
+    UUID applicationId = UUID.randomUUID();
+    UUID documentId = UUID.randomUUID();
+    var metadata =
+        new DocumentMetadata(documentId, null, Instant.EPOCH, 1L, null, null, null, false, suffix);
+    when(dispatcher.dispatch(
+            ArgumentMatchers.any(ApplicationDocumentDeleteCommand.class),
+            ArgumentMatchers.eq(DeletedApplicationDocument.class)))
+        .thenReturn(new DeletedApplicationDocument(metadata, "original.pdf"));
+    String filename = suffix == null ? "original.pdf" : documentId + suffix;
+    when(sdsService.deleteEvidenceFile(applicationId, documentId, filename))
+        .thenReturn(new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion("key", 204))));
+
+    new DeleteApplicationDocumentUseCase(dispatcher, sdsService, errorReporter)
+        .execute(applicationId, documentId, null);
+
+    var calls = inOrder(dispatcher, sdsService);
+    calls
+        .verify(dispatcher)
+        .dispatch(
+            ArgumentMatchers.any(ApplicationDocumentDeleteCommand.class),
+            ArgumentMatchers.eq(DeletedApplicationDocument.class));
+    calls.verify(sdsService).deleteEvidenceFile(applicationId, documentId, filename);
+    verifyNoInteractions(errorReporter);
   }
 
   @Test

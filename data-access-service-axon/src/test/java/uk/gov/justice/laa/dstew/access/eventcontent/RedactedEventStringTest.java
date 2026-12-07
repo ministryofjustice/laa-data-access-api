@@ -15,6 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ParsedAppContentDetails;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentTypeUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
@@ -92,6 +93,7 @@ class RedactedEventStringTest {
             ID, ID, null, Instant.EPOCH, null, null, "checksum", null, 1L, null, CONTENT_SECRET),
         new ApplicationCertificateUpdatedEvent(
             ID, 1, Instant.EPOCH, Map.of("certificateNumber", CONTENT_SECRET)),
+        new ApplicationDocumentTypeUpdatedEvent(ID, ID, CONTENT_SECRET, Instant.EPOCH),
         new ApplicationDecisionMadeEvent(
             ID,
             1,
