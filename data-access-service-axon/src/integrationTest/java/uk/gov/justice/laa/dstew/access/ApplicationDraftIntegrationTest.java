@@ -820,7 +820,7 @@ class ApplicationDraftIntegrationTest {
   @Test
   void givenUploadProjectionPaused_whenDownloaded_thenReturnsDocumentFromAggregate()
       throws Exception {
-    UUID applicationId = saveValidDraft();
+    UUID applicationId = UUID.randomUUID();
     when(sdsService.saveEvidenceFile(any(), any(), any()))
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
     CountDownLatch projectionStarted = new CountDownLatch(1);
@@ -836,6 +836,9 @@ class ApplicationDraftIntegrationTest {
             })
         .when(applicationProjection)
         .on(any(ApplicationDocumentUploadedEvent.class));
+    // Stub the spy before creating the draft: the event processor may still be invoking it after
+    // the create returns, and Mockito stubbing is not safe against concurrent invocations.
+    saveDraft(applicationId, "LAA-123", validApplicationContent(applicationId, UUID.randomUUID()));
     try {
       UUID documentId = uploadDocument(applicationId, "projected.PDF");
       assertThat(projectionStarted.await(10, TimeUnit.SECONDS)).isTrue();
