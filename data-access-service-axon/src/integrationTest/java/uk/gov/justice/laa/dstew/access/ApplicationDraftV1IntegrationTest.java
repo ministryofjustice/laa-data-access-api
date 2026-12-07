@@ -154,7 +154,8 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(submitted.toString()).doesNotContain("temporary", "metadata");
     assertThat(
             update(
-                    id, Map.of("draftVersion", 1, "applicationContent", Map.of("changed", true)),
+                    id,
+                    Map.of("draftVersion", 1, "applicationContent", Map.of("changed", true)),
                     TestJwtDecoderConfig.BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.CONFLICT);
@@ -288,9 +289,10 @@ class ApplicationDraftV1IntegrationTest {
     ResponseEntity<String> created =
         create(
             Map.of(
-                "laaReference", "LAA-123",
+                "laaReference",
+                "LAA-123",
                 "applicationContent",
-                    validApplicationContent(UUID.randomUUID(), UUID.randomUUID())),
+                validApplicationContent(UUID.randomUUID(), UUID.randomUUID())),
             TestJwtDecoderConfig.BEARER_TOKEN);
     String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
     CountDownLatch loaded = new CountDownLatch(1);

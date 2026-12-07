@@ -1191,8 +1191,7 @@ class ApplicationDraftIntegrationTest {
   }
 
   private UUID saveDraft(UUID applicationId, String laaReference, Map<String, Object> content) {
-    return saveDraft(
-        applicationId, laaReference, content, ApplicationStatus.APPLICATION_SUBMITTED);
+    return saveDraft(applicationId, laaReference, content, ApplicationStatus.APPLICATION_SUBMITTED);
   }
 
   private UUID saveDraft(

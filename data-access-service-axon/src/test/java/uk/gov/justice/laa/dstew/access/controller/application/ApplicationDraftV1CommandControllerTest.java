@@ -28,7 +28,6 @@ import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicati
 import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftV1UseCase;
 import uk.gov.justice.laa.dstew.access.command.application.draft.UpdateApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.command.application.draft.UpdateApplicationDraftUseCase;
-import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftV1Request;
 import uk.gov.justice.laa.dstew.access.model.SaveApplicationDraftV1Response;
 import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftResponse;
@@ -71,14 +70,7 @@ class ApplicationDraftV1CommandControllerTest {
             .applicationContent(Map.of("incomplete", true));
     var command =
         new CreateApplicationDraftV1Command(
-            applicationId,
-            "LAA-1",
-            Map.of(),
-            "{}",
-            1,
-            Instant.now(),
-            List.of(),
-            Map.of());
+            applicationId, "LAA-1", Map.of(), "{}", 1, Instant.now(), List.of(), Map.of());
     when(mapper.toCreateCommand(request, 1)).thenReturn(command);
     when(createUseCase.execute(command)).thenReturn(new ApplicationDraftSaveResult(projected, 0L));
 
@@ -99,15 +91,7 @@ class ApplicationDraftV1CommandControllerTest {
             .applicationContent(Map.of("incomplete", true));
     var command =
         new UpdateApplicationDraftCommand(
-            applicationId,
-            "LAA-1",
-            Map.of(),
-            "{}",
-            Instant.now(),
-            List.of(),
-            Map.of(),
-            null,
-            null);
+            applicationId, "LAA-1", Map.of(), "{}", Instant.now(), List.of(), Map.of(), null, null);
     when(mapper.toUpdateCommand(applicationId, request, null)).thenReturn(command);
     when(updateUseCase.execute(command)).thenReturn(3L);
 

@@ -81,10 +81,7 @@ class ApplicationDraftV1CommandHandlersTest {
   }
 
   @ParameterizedTest
-  @CsvSource({
-    "null, 'laaReference is required'",
-    "' ', 'laaReference is required'"
-  })
+  @CsvSource({"null, 'laaReference is required'", "' ', 'laaReference is required'"})
   void submitRejectsMissingLaaReference(String reference, String expected) {
     var state = mock(ApplicationState.class);
     var aggregate = draft(state);

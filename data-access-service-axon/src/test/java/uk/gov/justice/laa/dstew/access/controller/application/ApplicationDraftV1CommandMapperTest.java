@@ -23,7 +23,8 @@ class ApplicationDraftV1CommandMapperTest {
       new ApplicationDraftV1CommandMapper(objectMapper);
 
   @Test
-  void givenCreateRequestWithMetadata_whenMappingToCommand_thenMetadataIsRetainedAndExcludedFromSerialisedRequest() {
+  void
+      givenCreateRequestWithMetadata_whenMappingToCommand_thenMetadataIsRetainedAndExcludedFromSerialisedRequest() {
     UUID applicationId = UUID.randomUUID();
     var request =
         new CreateApplicationDraftV1Request()
@@ -43,7 +44,8 @@ class ApplicationDraftV1CommandMapperTest {
   }
 
   @Test
-  void givenUpdateRequestWithMetadata_whenMappingToCommand_thenMetadataIsRetainedAndExcludedFromSerialisedRequest() {
+  void
+      givenUpdateRequestWithMetadata_whenMappingToCommand_thenMetadataIsRetainedAndExcludedFromSerialisedRequest() {
     UUID applicationId = UUID.randomUUID();
     var request =
         new UpdateApplicationDraftV1Request()
@@ -86,20 +88,14 @@ class ApplicationDraftV1CommandMapperTest {
   }
 
   @Test
-  void givenDraftCommandsAndResult_whenConvertingToString_thenSensitiveContentAndMetadataAreExcluded() {
+  void
+      givenDraftCommandsAndResult_whenConvertingToString_thenSensitiveContentAndMetadataAreExcluded() {
     UUID id = UUID.randomUUID();
     Map<String, Object> content = Map.of("name", "private-content");
     Map<String, Object> metadata = Map.of("note", "private-metadata");
     var create =
         new CreateApplicationDraftV1Command(
-            id,
-            "reference",
-            content,
-            "private-request",
-            1,
-            Instant.EPOCH,
-            List.of(),
-            metadata);
+            id, "reference", content, "private-request", 1, Instant.EPOCH, List.of(), metadata);
     var update =
         new UpdateApplicationDraftCommand(
             id,
