@@ -13,6 +13,15 @@ import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 /** Records logical deletion before external storage is touched. */
 @Component
 public class ApplicationDocumentDeleteCommandHandler {
+  /**
+   * Records the logical deletion of an application document.
+   *
+   * @param command the requested document deletion
+   * @param application the application containing the document
+   * @param accessPolicy the policy used to check write access
+   * @param events the event appender
+   * @return the deleted document metadata and original filename
+   */
   @CommandHandler
   public DeletedApplicationDocument handle(
       ApplicationDocumentDeleteCommand command,

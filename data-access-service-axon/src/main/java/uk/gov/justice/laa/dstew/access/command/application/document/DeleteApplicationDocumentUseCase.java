@@ -19,6 +19,13 @@ public class DeleteApplicationDocumentUseCase {
   private final SdsService sdsService;
   private final ErrorReporter errorReporter;
 
+  /**
+   * Deletes an application draft document and attempts to remove its stored file.
+   *
+   * @param applicationId the application ID
+   * @param documentId the document ID
+   * @param caller the authenticated caller
+   */
   @AllowApiCaseworker
   public void execute(UUID applicationId, UUID documentId, AuthenticatedCaller caller) {
     DeletedApplicationDocument deleted =

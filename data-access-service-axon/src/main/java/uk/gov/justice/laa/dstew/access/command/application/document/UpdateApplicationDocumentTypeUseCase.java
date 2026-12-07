@@ -15,6 +15,15 @@ import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
 public class UpdateApplicationDocumentTypeUseCase {
   private final RetryingCommandDispatcher dispatcher;
 
+  /**
+   * Updates the classification of an application draft document.
+   *
+   * @param applicationId the application ID
+   * @param documentId the document ID
+   * @param type the new document type
+   * @param caller the authenticated caller
+   * @return the time of the update
+   */
   @AllowApiCaseworker
   public Instant execute(
       UUID applicationId, UUID documentId, String type, AuthenticatedCaller caller) {

@@ -16,6 +16,15 @@ import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 /** Handles document type changes on an Application draft. */
 @Component
 public class ApplicationDocumentTypeUpdateCommandHandler {
+  /**
+   * Validates and records a document type change.
+   *
+   * @param command the requested document type change
+   * @param application the application containing the document
+   * @param accessPolicy the policy used to check write access
+   * @param events the event appender
+   * @return the document ID
+   */
   @CommandHandler
   public UUID handle(
       ApplicationDocumentTypeUpdateCommand command,

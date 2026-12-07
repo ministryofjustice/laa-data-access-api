@@ -13,7 +13,6 @@ import uk.gov.justice.laa.dstew.access.command.application.document.UpdateApplic
 import uk.gov.justice.laa.dstew.access.command.application.document.UploadDocumentUseCase;
 import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.model.ApplicationDocumentTypeUpdateResponse;
-import uk.gov.justice.laa.dstew.access.model.DocumentType;
 import uk.gov.justice.laa.dstew.access.model.ServiceName;
 import uk.gov.justice.laa.dstew.access.model.UpdateApplicationDocumentTypeRequest;
 import uk.gov.justice.laa.dstew.access.model.UploadApplicationDocumentResponse;
