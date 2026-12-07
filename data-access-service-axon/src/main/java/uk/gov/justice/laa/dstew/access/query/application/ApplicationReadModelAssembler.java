@@ -1,5 +1,7 @@
 package uk.gov.justice.laa.dstew.access.query.application;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -9,7 +11,10 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataId;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
@@ -19,6 +24,7 @@ import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationLi
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityReadRepository;
+import uk.gov.justice.laa.dstew.access.query.utils.security.ReadAccessScope;
 
 /**
  * Hydrates current-state rows with their referenced {@code application_data} version and
@@ -29,13 +35,83 @@ import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAut
 public class ApplicationReadModelAssembler {
 
   private final ApplicationDataStore applicationDataStore;
+  private final ApplicationReadRepository applicationReadRepository;
   private final LinkedApplicationGroupReadRepository groupReadRepository;
   private final ApplicationListIndexReadRepository listIndexRepository;
   private final PriorAuthorityReadRepository priorAuthorityReadRepository;
 
-  /** Hydrates a single row, or returns empty if its referenced data version is missing. */
-  public Optional<ApplicationReadModel> hydrate(ApplicationReadModel application) {
-    return hydrate(List.of(application)).stream().findFirst();
+  /**
+   * Builds a detached read model from a submitted Application's aggregate. Returns empty when the
+   * aggregate is absent, still a draft, outside the caller's access, or its content is erased.
+   *
+   * <p>Group events are not sourced by the Application aggregate, so the group link, and the latest
+   * change made only by group events, come from the current-state projection and can lag.
+   */
+  public Optional<ApplicationReadModel> fromAggregate(
+      @Nullable ApplicationAggregate aggregate, ReadAccessScope accessScope) {
+    return visibleState(aggregate, accessScope)
+        .filter(ApplicationState::isSubmissionRecorded)
+        .flatMap(state -> state.content().map(data -> fromState(state, data)));
+  }
+
+  /**
+   * Returns the aggregate's state when the Application exists, as a draft or submitted, and its
+   * office is within the caller's access.
+   */
+  public Optional<ApplicationState> visibleState(
+      @Nullable ApplicationAggregate aggregate, ReadAccessScope accessScope) {
+    return Optional.ofNullable(aggregate)
+        .map(ApplicationAggregate::getState)
+        .filter(state -> state.getApplicationId() != null)
+        .filter(state -> accessScope.permitsOfficeCode(stateOfficeCode(state)));
+  }
+
+  private ApplicationReadModel fromState(ApplicationState state, ApplicationDataPayload data) {
+    ApplicationReadModel projected =
+        applicationReadRepository.findById(state.getApplicationId()).orElse(null);
+    ApplicationReadModel application =
+        ApplicationReadModel.builder()
+            .applicationId(state.getApplicationId())
+            .status(state.getStatus())
+            .applicationDataVersion(state.getApplicationDataVersion())
+            .applicationVersion(state.getApplicationVersion())
+            .schemaVersion(state.getSchemaVersion())
+            .caseworkerId(state.getCaseworkerId())
+            .assignmentVersion(state.getAssignmentVersion())
+            .createdAt(readTimestamp(state.getCreatedAt()))
+            .submittedAt(readTimestamp(state.getSubmittedAt()))
+            .modifiedAt(
+                readTimestamp(
+                    latest(
+                        state.getModifiedAt(),
+                        projected == null ? null : projected.getModifiedAt())))
+            .linkedGroupId(projected == null ? null : projected.getLinkedGroupId())
+            .leadApplicationId(projected == null ? null : projected.getLeadApplicationId())
+            .uploadedDocuments(List.copyOf(state.getUploadedDocuments()))
+            .potentialDuplicates(state.potentialDuplicates().orElse(null))
+            .build();
+    hydrate(application, data);
+    application.setOfficeCode(stateOfficeCode(state));
+    return application;
+  }
+
+  private static String stateOfficeCode(ApplicationState state) {
+    String contentOfficeCode =
+        state.content().map(ApplicationReadModelAssembler::officeCode).orElse(null);
+    return contentOfficeCode != null ? contentOfficeCode : state.getOfficeCode();
+  }
+
+  private static @Nullable Instant latest(@Nullable Instant first, @Nullable Instant second) {
+    if (first == null) {
+      return second;
+    }
+
+    return second == null || first.isAfter(second) ? first : second;
+  }
+
+  // Match the PostgreSQL timestamps returned by the list and the former detail projection.
+  private static @Nullable Instant readTimestamp(@Nullable Instant value) {
+    return value == null ? null : value.plusNanos(500).truncatedTo(ChronoUnit.MICROS);
   }
 
   /**
@@ -77,19 +153,20 @@ public class ApplicationReadModelAssembler {
   }
 
   /** Builds the detail result for an already hydrated Application. */
-  public ApplicationDetailResult assembleDetail(ApplicationReadModel application) {
-    LinkedApplicationGroupReadModel linkedGroup =
-        application.getLinkedGroupId() == null
+  ApplicationDetailResult assembleDetail(
+      ApplicationReadModel application, RoutedGroupDetail routed) {
+    var linkedGroup = routed.group();
+    application.setLinkedGroupId(linkedGroup == null ? null : linkedGroup.getGroupId());
+    application.setLeadApplicationId(
+        linkedGroup == null
+                || application.getApplicationId().equals(linkedGroup.getLeadApplicationId())
             ? null
-            : groupReadRepository.findById(application.getLinkedGroupId()).orElse(null);
+            : linkedGroup.getLeadApplicationId());
     List<PriorAuthorityReadModel> priorAuthorities =
         priorAuthorityReadRepository.findAllByApplicationIdIn(
             List.of(application.getApplicationId()));
     return new ApplicationDetailResult(
-        application,
-        linkedGroup,
-        priorAuthorities,
-        linkedGroup == null ? Map.of() : fetchLinkedMemberDetails(List.of(linkedGroup)));
+        application, linkedGroup, priorAuthorities, routed.members());
   }
 
   /** Batch-fetches linked group read models for the given Applications, keyed by group ID. */

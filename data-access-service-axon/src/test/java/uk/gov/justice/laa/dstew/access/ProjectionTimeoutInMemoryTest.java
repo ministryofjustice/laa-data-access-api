@@ -24,6 +24,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
+import uk.gov.justice.laa.dstew.access.model.ApplicationLinkRequest;
+import uk.gov.justice.laa.dstew.access.model.ApplicationLinkType;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
 import uk.gov.justice.laa.dstew.access.model.DecisionStatus;
@@ -38,13 +40,13 @@ import uk.gov.justice.laa.dstew.access.testsupport.InMemoryEventContentStoreConf
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 
 /**
- * Verifies that when the application-projection tracking processor is stopped the controller
- * returns 202 Accepted with a deterministic Location header after the short configured timeout, and
- * does not block for the full default five-second projection wait.
+ * Verifies behaviour while the application-projection tracking processor is stopped: writes commit
+ * without waiting for the projection, Application reads come from the aggregate so they see the
+ * write at once, and repeated deliveries are still idempotent.
  *
- * <p>Uses a separate Spring context with a 200 ms projection timeout so the test completes in well
- * under one second. {@code @DirtiesContext} discards the stopped processor after the class so it
- * cannot leak into other test contexts.
+ * <p>Uses a separate Spring context with a 200 ms projection timeout so any remaining projection
+ * wait completes in well under one second. {@code @DirtiesContext} discards the stopped processor
+ * after the class so it cannot leak into other test contexts.
  */
 @SpringBootTest(
     classes = DataAccessServiceAxonApplication.class,
@@ -69,7 +71,77 @@ class ProjectionTimeoutInMemoryTest {
   @Autowired private JdbcTemplate jdbcTemplate;
 
   @Test
-  void givenStoppedProjectionProcessor_whenPostApplication_thenReturnsAcceptedWithLocation() {
+  void givenNoProjectedMembers_whenApplicationsAreLinked_thenDetailReturnsCurrentGroupAndLabels() {
+    var processors = axonConfiguration.getComponents(StreamingEventProcessor.class);
+    for (String name :
+        List.of(
+            "application-projection",
+            "application-list-index-projection",
+            "linked-application-group-projection",
+            "lifecycle-stream")) {
+      processors.get(name).shutdown().join();
+    }
+    UUID source = UUID.randomUUID();
+    UUID target = UUID.randomUUID();
+    var headers = headers();
+    for (UUID id : List.of(source, target)) {
+      assertThat(
+              restTemplate
+                  .postForEntity(
+                      "/api/v0/applications",
+                      new HttpEntity<>(
+                          validCreateApplicationRequest(id, UUID.randomUUID()), headers),
+                      Void.class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.CREATED);
+    }
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    "/api/v0/applications/" + source + "/link",
+                    new HttpEntity<>(
+                        new ApplicationLinkRequest()
+                            .applicationId(target)
+                            .linkType(ApplicationLinkType.FAMILY),
+                        headers),
+                    Void.class)
+                .getStatusCode()
+                .is2xxSuccessful())
+        .isTrue();
+    var sourceDetail = readLinkedDetail(source, headers);
+    var targetDetail = readLinkedDetail(target, headers);
+    assertThat(sourceDetail.getLinkedGroupVersion())
+        .isNotNull()
+        .isEqualTo(targetDetail.getLinkedGroupVersion());
+    assertThat(sourceDetail.getIsLead()).isNotEqualTo(targetDetail.getIsLead());
+    assertThat(sourceDetail.getLinkedApplications())
+        .singleElement()
+        .satisfies(
+            member -> {
+              assertThat(member.getApplicationId()).isEqualTo(target);
+              assertThat(member.getClientFirstName())
+                  .isEqualTo(targetDetail.getClient().getFirstName());
+              assertThat(member.getLaaReference()).isEqualTo(targetDetail.getLaaReference());
+              assertThat(member.getStatus()).isEqualTo(targetDetail.getStatus());
+            });
+    assertThat(targetDetail.getLinkedApplications())
+        .singleElement()
+        .satisfies(member -> assertThat(member.getApplicationId()).isEqualTo(source));
+  }
+
+  private ApplicationResponse readLinkedDetail(UUID id, HttpHeaders headers) {
+    var response =
+        restTemplate.exchange(
+            "/api/v0/applications/" + id,
+            HttpMethod.GET,
+            new HttpEntity<>(headers),
+            ApplicationResponse.class);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    return response.getBody();
+  }
+
+  @Test
+  void givenStoppedProjectionProcessor_whenPostApplication_thenReturnsCreatedAndIsReadable() {
     // Stop the projection processor so the command is never reflected in the read model.
     StreamingEventProcessor processor =
         axonConfiguration
@@ -91,8 +163,7 @@ class ProjectionTimeoutInMemoryTest {
             "/api/v0/applications", new HttpEntity<>(request, headers), Void.class);
     long elapsedMs = System.currentTimeMillis() - startMs;
 
-    // Command committed → 202 because projection never appeared within the 200 ms timeout.
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getHeaders().getLocation()).isNotNull();
     assertThat(response.getHeaders().getLocation().getPath())
         .isEqualTo("/api/v0/applications/" + applicationId);
@@ -104,30 +175,18 @@ class ProjectionTimeoutInMemoryTest {
                 applicationId.toString()))
         .isEqualTo(1);
 
-    // The test must complete well below the full 5-second default timeout.
     assertThat(elapsedMs).isLessThan(3_000L);
 
-    ResponseEntity<String> readBeforeProjection =
-        restTemplate.exchange(
-            "/api/v0/applications/" + applicationId,
-            HttpMethod.GET,
-            new HttpEntity<>(headers),
-            String.class);
-
-    assertThat(readBeforeProjection.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-
-    processor.start().join();
-    awaitApplicationProjection(applicationId, headers);
-    ResponseEntity<ApplicationResponse> readAfterProjection =
+    ResponseEntity<ApplicationResponse> readBeforeProjection =
         restTemplate.exchange(
             "/api/v0/applications/" + applicationId,
             HttpMethod.GET,
             new HttpEntity<>(headers),
             ApplicationResponse.class);
 
-    assertThat(readAfterProjection.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(readAfterProjection.getBody()).isNotNull();
-    assertThat(readAfterProjection.getBody().getApplicationId()).isEqualTo(applicationId);
+    assertThat(readBeforeProjection.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(readBeforeProjection.getBody()).isNotNull();
+    assertThat(readBeforeProjection.getBody().getApplicationId()).isEqualTo(applicationId);
   }
 
   @Test
@@ -158,7 +217,7 @@ class ProjectionTimeoutInMemoryTest {
             HttpMethod.PATCH,
             readyEntity,
             Void.class);
-    ResponseEntity<ApplicationResponse> staleRead =
+    ResponseEntity<ApplicationResponse> readDuringLag =
         restTemplate.exchange(
             "/api/v0/applications/" + applicationId,
             HttpMethod.GET,
@@ -172,9 +231,9 @@ class ProjectionTimeoutInMemoryTest {
             Void.class);
 
     assertThat(first.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-    assertThat(staleRead.getBody()).isNotNull();
-    assertThat(staleRead.getBody().getAutoGranted())
-        .isEqualTo(uk.gov.justice.laa.dstew.access.model.AutoGranted.PENDING);
+    assertThat(readDuringLag.getBody()).isNotNull();
+    assertThat(readDuringLag.getBody().getAutoGranted())
+        .isEqualTo(uk.gov.justice.laa.dstew.access.model.AutoGranted.MANUAL);
     assertThat(repeated.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(
             jdbcTemplate.queryForObject(
@@ -294,7 +353,7 @@ class ProjectionTimeoutInMemoryTest {
             HttpMethod.PATCH,
             decisionEntity,
             Void.class);
-    ResponseEntity<ApplicationResponse> staleRead =
+    ResponseEntity<ApplicationResponse> readDuringLag =
         restTemplate.exchange(
             "/api/v0/applications/" + applicationId,
             HttpMethod.GET,
@@ -308,8 +367,8 @@ class ProjectionTimeoutInMemoryTest {
             Void.class);
 
     assertThat(first.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-    assertThat(staleRead.getBody()).isNotNull();
-    assertThat(staleRead.getBody().getAutoGranted())
+    assertThat(readDuringLag.getBody()).isNotNull();
+    assertThat(readDuringLag.getBody().getAutoGranted())
         .isEqualTo(uk.gov.justice.laa.dstew.access.model.AutoGranted.MANUAL);
     assertThat(repeated.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(

@@ -319,6 +319,23 @@ class ApplicationEvolveTest {
         .containsExactlyEntriesOf(Map.of(keptDocumentId, "evidence.pdf"));
   }
 
+  @Test
+  void givenSubmittedWithoutDraft_whenFolded_thenTracksCreationAndLatestChange() {
+    UUID applicationId = UUID.randomUUID();
+    ApplicationCreatedEvent created =
+        ApplicationDecider.decideSubmitDraft(
+            applicationId, 0L, "fingerprint", applicationCreationDetails(applicationId));
+    Instant notedAt = created.occurredAt().plusSeconds(60);
+
+    ApplicationState state =
+        fold(created, new NoteCreatedEvent(applicationId, 1L, notedAt, "note"));
+
+    assertThat(state.createdAt).isEqualTo(created.occurredAt());
+    assertThat(state.submittedAt).isEqualTo(created.occurredAt());
+    assertThat(state.modifiedAt).isEqualTo(notedAt);
+    assertThat(state.potentialDuplicates()).contains(created.potentialDuplicates());
+  }
+
   private static ApplicationState fold(Object... events) {
     ApplicationState state = new ApplicationState();
     for (Object event : events) {

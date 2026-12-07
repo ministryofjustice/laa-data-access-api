@@ -543,7 +543,6 @@ class PostgresAxonIntegrationTest {
             "linked_group_justification",
             "prior_authority_current_state",
             "prior_authority_data",
-            "prior_authority_draft",
             "token_entry",
             "work_item_route",
             "work_list_group_member",
@@ -611,7 +610,8 @@ class PostgresAxonIntegrationTest {
             HttpMethod.GET,
             new HttpEntity<>(headers()),
             String.class);
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    // Detail content comes from the event content store, not application_data.
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
 
     List<String> currentStateColumns =
         jdbcTemplate.queryForList(

@@ -39,6 +39,7 @@ import uk.gov.justice.laa.dstew.access.model.DecisionStatus;
 import uk.gov.justice.laa.dstew.access.model.ManualOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationNotesResult;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModel;
+import uk.gov.justice.laa.dstew.access.query.application.ApplicationSubmissionProjectedQuery;
 import uk.gov.justice.laa.dstew.access.query.application.FindAllApplicationsQuery;
 import uk.gov.justice.laa.dstew.access.query.application.FindAllApplicationsResult;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuery;
@@ -125,13 +126,8 @@ class ApplicationStateSeeder {
     String referenceSuffix = applicationId.toString().substring(0, 4).toUpperCase();
     CreateApplicationDraftRequest request =
         applicationDraft(applicationId, "LAA-REF-D" + referenceSuffix, "Dee", "Draft");
-    boolean projected =
-        createApplicationDraftUseCase.execute(
-            saveApplicationDraftCommandMapper.toCreateCommand(request, 1));
-    if (!projected) {
-      throw new IllegalStateException(
-          "Projection for application draft " + applicationId + " did not become readable in time");
-    }
+    createApplicationDraftUseCase.execute(
+        saveApplicationDraftCommandMapper.toCreateCommand(request, 1));
     await()
         .atMost(PROJECTION_WAIT)
         .pollInterval(POLL_INTERVAL)
@@ -162,13 +158,18 @@ class ApplicationStateSeeder {
     if (existing != null) {
       return existing;
     }
-    boolean projected =
-        createApplicationUseCase.execute(createApplicationCommandMapper.toCommand(request, 1));
-    if (!projected) {
-      throw new IllegalStateException(
-          "Projection for application " + request.getId() + " did not become readable in time");
-    }
-    return awaitApplication(request.getId(), Objects::nonNull);
+    createApplicationUseCase.execute(createApplicationCommandMapper.toCommand(request, 1));
+    // Reads come from the aggregate at once; list states also need the projection to catch up.
+    await()
+        .atMost(PROJECTION_WAIT)
+        .pollInterval(POLL_INTERVAL)
+        .until(
+            () ->
+                queryGateway
+                    .query(new ApplicationSubmissionProjectedQuery(request.getId()), Boolean.class)
+                    .join(),
+            Boolean.TRUE::equals);
+    return find(request.getId());
   }
 
   /** Manual assessment recorded: on the work list, application version 1. */

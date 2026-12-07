@@ -48,10 +48,11 @@ the subscribing route projection updates those routes in the same transaction, a
 
 ## Prior-authority assignment
 
-`prior-authority-projection` owns `prior_authority_current_state`, including the caseworker ID
-returned as `assignedTo` by `GET /prior-authorities/{id}`. `WorkItemAssigned` sets the caseworker ID
-and assignment version; `WorkItemUnassigned` clears the caseworker ID and sets the new assignment
-version. The detail response retains the last assignee after a decision removes the work-list row.
+`prior-authority-projection` owns `prior_authority_current_state`, including the caseworker ID.
+`GET /prior-authorities/{id}` reads `assignedTo` from the aggregate instead. `WorkItemAssigned` sets
+the caseworker ID and assignment version; `WorkItemUnassigned` clears the caseworker ID and sets the
+new assignment version. The detail response retains the last assignee after a decision removes the
+work-list row.
 
 Migration V33 adds the nullable `caseworker_id` column. It does not backfill existing assignments.
 After deploying the migration and projection change, an operator must reset and replay
@@ -100,6 +101,14 @@ establishes a global event order.
 A query-owned membership model can store a nullable group ID, removal tombstone, and event ordering,
 then hydrate group details from the group read model. It remains eventually consistent and is
 separate from `application_group_route`, the write-side routing table for link commands.
+
+**Group-route spike:** single Application detail reuses the non-locking membership lookup on
+`application_group_route` after checking access to the Application. The group aggregate supplies
+the lead, member IDs and version; each other member's Application aggregate supplies its summary.
+An unlink or move between route and group reads triggers one fresh lookup rather than returning a
+group that no longer contains the requested Application. This is not a snapshot across aggregates.
+Read cost grows with group size, not lifecycle history length. List/search, PA summaries and the
+projected contribution to `lastUpdated` are unchanged. No new writer or backfill is required.
 
 `ApplicationListIndexProjection` has its own bare class-level `@SequencingPolicy` on its pooled
 processor. This serializes its application-row handlers across aggregate IDs; real-Axon/PostgreSQL
