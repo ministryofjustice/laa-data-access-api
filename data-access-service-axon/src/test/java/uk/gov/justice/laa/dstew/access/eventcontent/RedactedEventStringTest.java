@@ -119,7 +119,6 @@ class RedactedEventStringTest {
             Instant.EPOCH,
             2,
             "office",
-            "DRAFT",
             "reference",
             Map.of("applicant", CONTENT_SECRET),
             List.of(),

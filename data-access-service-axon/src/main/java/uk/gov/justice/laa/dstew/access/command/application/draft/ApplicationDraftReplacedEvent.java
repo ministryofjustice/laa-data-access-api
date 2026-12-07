@@ -20,7 +20,6 @@ public record ApplicationDraftReplacedEvent(
     @RetainedField Instant occurredAt,
     @RetainedField long draftVersion,
     @RetainedField(nullable = true) String officeCode,
-    @RetainedField(nullable = true) String status,
     @RetainedField(nullable = true) String laaReference,
     @Nullable Map<String, Object> applicationContent,
     @Nullable List<PotentialDuplicate> potentialDuplicates,

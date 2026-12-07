@@ -13,7 +13,6 @@ import tools.jackson.databind.json.JsonMapper;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftResult;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV1Command;
 import uk.gov.justice.laa.dstew.access.command.application.draft.UpdateApplicationDraftCommand;
-import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftV1Request;
 import uk.gov.justice.laa.dstew.access.model.UpdateApplicationDraftV1Request;
 
@@ -29,7 +28,6 @@ class ApplicationDraftV1CommandMapperTest {
     var request =
         new CreateApplicationDraftV1Request()
             .id(applicationId)
-            .status(ApplicationStatus.APPLICATION_IN_PROGRESS)
             .laaReference("2-123456")
             .applicationContent(Map.of("incomplete", true))
             .metadata(Map.of("currentStep", "client"));
@@ -40,6 +38,7 @@ class ApplicationDraftV1CommandMapperTest {
     assertThat(command.schemaVersion()).isEqualTo(2);
     JsonNode business = readJson(command.serialisedRequest());
     assertThat(business.has("metadata")).isFalse();
+    assertThat(business.has("status")).isFalse();
     assertThat(business.get("laaReference").asText()).isEqualTo("2-123456");
   }
 
@@ -48,7 +47,6 @@ class ApplicationDraftV1CommandMapperTest {
     UUID applicationId = UUID.randomUUID();
     var request =
         new UpdateApplicationDraftV1Request()
-            .status(ApplicationStatus.APPLICATION_IN_PROGRESS)
             .laaReference("2-123456")
             .applicationContent(Map.of("incomplete", true))
             .metadata(Map.of("currentStep", "proceedings"));
@@ -58,10 +56,11 @@ class ApplicationDraftV1CommandMapperTest {
     assertThat(command.applicationId()).isEqualTo(applicationId);
     assertThat(command.metadata()).containsEntry("currentStep", "proceedings");
     assertThat(readJson(command.serialisedRequest()).has("metadata")).isFalse();
+    assertThat(readJson(command.serialisedRequest()).has("status")).isFalse();
   }
 
   @Test
-  void updateCommandWithoutStatusHasNullStatus() {
+  void updateCommandSerialisesRequestWithoutTopLevelStatus() {
     var request =
         new UpdateApplicationDraftV1Request()
             .laaReference("2-123456")
@@ -70,11 +69,11 @@ class ApplicationDraftV1CommandMapperTest {
     UpdateApplicationDraftCommand command =
         mapper.toUpdateCommand(UUID.randomUUID(), request, null);
 
-    assertThat(command.status()).isNull();
+    assertThat(readJson(command.serialisedRequest()).has("status")).isFalse();
   }
 
   @Test
-  void createCommandWithoutStatusHasNullStatus() {
+  void createCommandSerialisesRequestWithoutTopLevelStatus() {
     var request =
         new CreateApplicationDraftV1Request()
             .id(UUID.randomUUID())
@@ -83,7 +82,7 @@ class ApplicationDraftV1CommandMapperTest {
 
     CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2);
 
-    assertThat(command.status()).isNull();
+    assertThat(readJson(command.serialisedRequest()).has("status")).isFalse();
   }
 
   @Test
@@ -94,7 +93,6 @@ class ApplicationDraftV1CommandMapperTest {
     var create =
         new CreateApplicationDraftV1Command(
             id,
-            "status",
             "reference",
             content,
             "private-request",
@@ -105,7 +103,6 @@ class ApplicationDraftV1CommandMapperTest {
     var update =
         new UpdateApplicationDraftCommand(
             id,
-            "status",
             "reference",
             content,
             "private-request",

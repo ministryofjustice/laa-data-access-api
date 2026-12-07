@@ -201,7 +201,6 @@ class ErasureReplayTest {
             AT,
             1L,
             "1A234B",
-            "APPLICATION_SUBMITTED",
             "LAA-123",
             Map.of("applicant", "updated private name"),
             List.of(),

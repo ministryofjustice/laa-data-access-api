@@ -87,7 +87,6 @@ class ApplicationCommandHandlerSupportTest {
     assertThat(draft)
         .isEqualTo(
             new ApplicationDraftContent(
-                "APPLICATION_SUBMITTED",
                 "LAA-123",
                 Map.of("a", "b"),
                 List.of(),

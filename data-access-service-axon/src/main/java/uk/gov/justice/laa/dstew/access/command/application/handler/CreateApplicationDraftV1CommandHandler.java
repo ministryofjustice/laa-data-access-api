@@ -30,7 +30,7 @@ public class CreateApplicationDraftV1CommandHandler {
                 PayloadFingerprint.compute(command.serialisedRequest()),
                 command.occurredAt(),
                 ApplicationCommandHandlerSupport.officeCode(command.applicationContent()),
-                command.status(),
+                null,
                 command.laaReference(),
                 command.applicationContent(),
                 command.potentialDuplicates(),

@@ -438,8 +438,6 @@ components:
       required:
         - applicationContent
       properties:
-        status:
-          $ref: "../open-api-common/components.yml#/components/schemas/ApplicationStatus"
         applicationContent:
           type: object
           description: Application data accumulated so far on the draft, not contract-validated

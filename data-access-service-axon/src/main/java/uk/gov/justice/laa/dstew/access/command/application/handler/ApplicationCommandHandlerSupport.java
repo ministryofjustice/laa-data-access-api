@@ -76,7 +76,6 @@ final class ApplicationCommandHandlerSupport {
         .map(
             applicationContent ->
                 new ApplicationDraftContent(
-                    state.getDraftStatus(),
                     state.getLaaReference(),
                     applicationContent,
                     state.draftPotentialDuplicates().orElse(null),

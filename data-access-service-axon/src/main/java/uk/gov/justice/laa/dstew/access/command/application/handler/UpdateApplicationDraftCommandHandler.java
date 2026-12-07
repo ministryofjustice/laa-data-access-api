@@ -37,7 +37,6 @@ public class UpdateApplicationDraftCommandHandler {
             command.occurredAt(),
             nextVersion,
             ApplicationCommandHandlerSupport.officeCode(command.applicationContent()),
-            command.status(),
             command.laaReference(),
             command.applicationContent(),
             command.potentialDuplicates(),

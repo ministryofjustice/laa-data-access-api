@@ -5,6 +5,7 @@ import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.eventhandling.gateway.EventAppender;
 import org.axonframework.modelling.annotation.InjectEntity;
 import org.springframework.stereotype.Component;
+import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDetails;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDetailsFactory;
@@ -34,7 +35,7 @@ public class SubmitApplicationDraftCommandHandler {
         ApplicationCommandHandlerSupport.requireDraft(application, command.applicationId());
     ApplicationCreationDetails details =
         detailsFactory.prepare(
-            draft.status(),
+            ApplicationStatus.APPLICATION_SUBMITTED.getValue(),
             draft.laaReference(),
             draft.applicationContent(),
             application.getState().getSchemaVersion(),

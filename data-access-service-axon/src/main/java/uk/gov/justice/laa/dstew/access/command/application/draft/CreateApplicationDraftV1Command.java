@@ -16,7 +16,6 @@ import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
 @Command(routingKey = "applicationId")
 public record CreateApplicationDraftV1Command(
     @TargetEntityId UUID applicationId,
-    String status,
     String laaReference,
     Map<String, Object> applicationContent,
     String serialisedRequest,

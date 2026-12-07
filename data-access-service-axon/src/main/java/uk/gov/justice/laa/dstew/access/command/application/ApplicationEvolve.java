@@ -43,7 +43,6 @@ public final class ApplicationEvolve {
     state.decisionRequestFingerprint = null;
     state.proceedingDecisions.clear();
     state.content = createdContent(state, event);
-    state.draftStatus = null;
     state.draftMetadata = null;
     state.draftApplicationContent = null;
     state.draftPotentialDuplicates = null;
@@ -57,7 +56,6 @@ public final class ApplicationEvolve {
     state.requestFingerprint = event.requestFingerprint();
     state.officeCode = event.officeCode();
     state.laaReference = event.laaReference();
-    state.draftStatus = event.status();
     state.draftMetadata = event.metadata();
     state.versionedDraft = Boolean.TRUE.equals(event.versionedDraft());
     state.draftApplicationContent = event.applicationContent();
@@ -69,7 +67,6 @@ public final class ApplicationEvolve {
     state.draftVersion = event.draftVersion();
     state.officeCode = event.officeCode();
     state.laaReference = event.laaReference();
-    state.draftStatus = event.status();
     state.draftApplicationContent = event.applicationContent();
     state.draftPotentialDuplicates = event.potentialDuplicates();
     state.draftMetadata = event.metadata();

@@ -43,7 +43,6 @@ class ApplicationDraftV1CommandHandlersTest {
         new UpdateApplicationDraftCommand(
             ID,
             null,
-            null,
             CONTENT,
             "{}",
             NOW,
@@ -83,16 +82,14 @@ class ApplicationDraftV1CommandHandlersTest {
 
   @ParameterizedTest
   @CsvSource({
-    "null, null, 'status is required|laaReference is required'",
-    "SUBMITTED, null, 'laaReference is required'",
-    "SUBMITTED, ' ', 'laaReference is required'"
+    "null, 'laaReference is required'",
+    "' ', 'laaReference is required'"
   })
-  void submitRejectsMissingRequiredDraftFields(String status, String reference, String expected) {
+  void submitRejectsMissingLaaReference(String reference, String expected) {
     var state = mock(ApplicationState.class);
     var aggregate = draft(state);
     when(state.isVersionedDraft()).thenReturn(true);
     when(state.draftApplicationContent()).thenReturn(Optional.of(CONTENT));
-    when(state.getDraftStatus()).thenReturn("null".equals(status) ? null : status);
     when(state.getLaaReference()).thenReturn("null".equals(reference) ? null : reference);
     var events = mock(EventAppender.class);
     var factory = mock(ApplicationCreationDetailsFactory.class);

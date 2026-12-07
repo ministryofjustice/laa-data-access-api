@@ -39,7 +39,7 @@ class CreateApplicationDraftCommandHandlerTest {
     when(aggregate.getState()).thenReturn(new ApplicationState());
     var command =
         new CreateApplicationDraftV1Command(
-            applicationId, null, null, Map.of(), "{}", 1, Instant.EPOCH, List.of(), Map.of());
+            applicationId, null, Map.of(), "{}", 1, Instant.EPOCH, List.of(), Map.of());
 
     assertThat(
             new CreateApplicationDraftV1CommandHandler().handle(command, aggregate, eventAppender))

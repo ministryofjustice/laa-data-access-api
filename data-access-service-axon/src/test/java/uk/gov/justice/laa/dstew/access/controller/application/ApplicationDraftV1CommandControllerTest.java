@@ -67,13 +67,11 @@ class ApplicationDraftV1CommandControllerTest {
     var request =
         new CreateApplicationDraftV1Request()
             .id(applicationId)
-            .status(ApplicationStatus.APPLICATION_IN_PROGRESS)
             .laaReference("LAA-1")
             .applicationContent(Map.of("incomplete", true));
     var command =
         new CreateApplicationDraftV1Command(
             applicationId,
-            "APPLICATION_IN_PROGRESS",
             "LAA-1",
             Map.of(),
             "{}",
@@ -97,13 +95,11 @@ class ApplicationDraftV1CommandControllerTest {
     UUID applicationId = UUID.randomUUID();
     var request =
         new UpdateApplicationDraftV1Request()
-            .status(ApplicationStatus.APPLICATION_IN_PROGRESS)
             .laaReference("LAA-1")
             .applicationContent(Map.of("incomplete", true));
     var command =
         new UpdateApplicationDraftCommand(
             applicationId,
-            "APPLICATION_IN_PROGRESS",
             "LAA-1",
             Map.of(),
             "{}",

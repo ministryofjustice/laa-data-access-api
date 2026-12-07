@@ -443,8 +443,8 @@ class ApplicationDraftIntegrationTest {
   }
 
   @Test
-  void givenValidDraft_whenSubmitApplicationDraft_thenCreatesApplication() {
-    UUID applicationId = saveValidDraft();
+  void givenDraftWithGrantedStatus_whenSubmitApplicationDraft_thenStatusIsSubmitted() {
+    UUID applicationId = saveValidDraft(ApplicationStatus.APPLICATION_GRANTED);
 
     ResponseEntity<String> response =
         restTemplate.postForEntity(
@@ -1191,10 +1191,19 @@ class ApplicationDraftIntegrationTest {
   }
 
   private UUID saveDraft(UUID applicationId, String laaReference, Map<String, Object> content) {
+    return saveDraft(
+        applicationId, laaReference, content, ApplicationStatus.APPLICATION_SUBMITTED);
+  }
+
+  private UUID saveDraft(
+      UUID applicationId,
+      String laaReference,
+      Map<String, Object> content,
+      ApplicationStatus status) {
     CreateApplicationDraftRequest request =
         CreateApplicationDraftRequest.builder()
             .id(applicationId)
-            .status(ApplicationStatus.APPLICATION_SUBMITTED)
+            .status(status)
             .laaReference(laaReference)
             .applicationContent(content)
             .build();
@@ -1208,9 +1217,13 @@ class ApplicationDraftIntegrationTest {
   }
 
   private UUID saveValidDraft() {
+    return saveValidDraft(ApplicationStatus.APPLICATION_SUBMITTED);
+  }
+
+  private UUID saveValidDraft(ApplicationStatus status) {
     UUID applicationId = UUID.randomUUID();
     Map<String, Object> content = validApplicationContent(applicationId, UUID.randomUUID());
-    return saveDraft(applicationId, "LAA-123", content);
+    return saveDraft(applicationId, "LAA-123", content, status);
   }
 
   private String saveDraftUrl() {

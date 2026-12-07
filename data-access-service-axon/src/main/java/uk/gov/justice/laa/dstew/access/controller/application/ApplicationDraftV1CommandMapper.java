@@ -30,7 +30,6 @@ public class ApplicationDraftV1CommandMapper {
       CreateApplicationDraftV1Request request, int schemaVersion) {
     return new CreateApplicationDraftV1Command(
         UUID.randomUUID(),
-        request.getStatus() == null ? null : request.getStatus().name(),
         request.getLaaReference(),
         request.getApplicationContent(),
         serialiseBusinessRequest(request),
@@ -45,7 +44,6 @@ public class ApplicationDraftV1CommandMapper {
       UUID applicationId, UpdateApplicationDraftV1Request request, AuthenticatedCaller caller) {
     return new UpdateApplicationDraftCommand(
         applicationId,
-        request.getStatus() == null ? null : request.getStatus().name(),
         request.getLaaReference(),
         request.getApplicationContent(),
         serialiseBusinessRequest(request),

@@ -116,8 +116,6 @@ class ApplicationDraftV1IntegrationTest {
     ResponseEntity<String> created =
         create(
             Map.of(
-                "status",
-                "APPLICATION_SUBMITTED",
                 "laaReference",
                 "LAA-123",
                 "applicationContent",
@@ -127,25 +125,44 @@ class ApplicationDraftV1IntegrationTest {
             TestJwtDecoderConfig.BEARER_TOKEN);
     assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
-    String url = "http://localhost:" + port + "/api/v1/applications/" + id + "/submit";
-    HttpEntity<Map<String, Object>> request =
-        new HttpEntity<>(Map.of("draftVersion", 0), headers(TestJwtDecoderConfig.BEARER_TOKEN));
-    assertThat(restTemplate.postForEntity(url, request, String.class).getStatusCode())
-        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
-    assertThat(restTemplate.postForEntity(url, request, String.class).getStatusCode())
-        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
-    assertThat(get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody())
-        .doesNotContain("temporary", "metadata");
     assertThat(
             update(
                     id,
-                    Map.of("draftVersion", 0, "applicationContent", Map.of("changed", true)),
+                    Map.of(
+                        "draftVersion",
+                        0,
+                        "laaReference",
+                        "LAA-123",
+                        "applicationContent",
+                        validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
+                        "metadata",
+                        Map.of("errors", "temporary update")),
+                    TestJwtDecoderConfig.BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    String url = "http://localhost:" + port + "/api/v1/applications/" + id + "/submit";
+    HttpEntity<Map<String, Object>> request =
+        new HttpEntity<>(Map.of("draftVersion", 1), headers(TestJwtDecoderConfig.BEARER_TOKEN));
+    assertThat(restTemplate.postForEntity(url, request, String.class).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(restTemplate.postForEntity(url, request, String.class).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    JsonNode submitted =
+        objectMapper.readTree(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+    assertThat(submitted.path("status").asText()).isEqualTo("APPLICATION_SUBMITTED");
+    assertThat(submitted.toString()).doesNotContain("temporary", "metadata");
+    assertThat(
+            update(
+                    id, Map.of("draftVersion", 1, "applicationContent", Map.of("changed", true)),
                     TestJwtDecoderConfig.BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.CONFLICT);
     assertThat(submit(id, 1, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(submit(id, 0, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.CONFLICT);
-    assertThat(submit(id, 0, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN).getStatusCode())
+    assertThat(submit(id, 1, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
   }
 
@@ -154,8 +171,6 @@ class ApplicationDraftV1IntegrationTest {
     ResponseEntity<String> created =
         create(
             Map.of(
-                "status",
-                "APPLICATION_SUBMITTED",
                 "laaReference",
                 "LAA-123",
                 "applicationContent",
@@ -179,8 +194,6 @@ class ApplicationDraftV1IntegrationTest {
                     Map.of(
                         "draftVersion",
                         0,
-                        "status",
-                        "APPLICATION_SUBMITTED",
                         "laaReference",
                         "LAA-123",
                         "applicationContent",
@@ -218,8 +231,6 @@ class ApplicationDraftV1IntegrationTest {
     ResponseEntity<String> created =
         create(
             Map.of(
-                "status",
-                "APPLICATION_SUBMITTED",
                 "laaReference",
                 "LAA-123",
                 "applicationContent",
@@ -277,7 +288,6 @@ class ApplicationDraftV1IntegrationTest {
     ResponseEntity<String> created =
         create(
             Map.of(
-                "status", "APPLICATION_SUBMITTED",
                 "laaReference", "LAA-123",
                 "applicationContent",
                     validApplicationContent(UUID.randomUUID(), UUID.randomUUID())),
@@ -326,8 +336,6 @@ class ApplicationDraftV1IntegrationTest {
     ResponseEntity<String> created =
         create(
             Map.of(
-                "status",
-                "APPLICATION_SUBMITTED",
                 "laaReference",
                 "LAA-123",
                 "applicationContent",
@@ -391,8 +399,6 @@ class ApplicationDraftV1IntegrationTest {
     ResponseEntity<String> created =
         create(
             Map.of(
-                "status",
-                "APPLICATION_SUBMITTED",
                 "laaReference",
                 "LAA-123",
                 "applicationContent",
@@ -622,7 +628,7 @@ class ApplicationDraftV1IntegrationTest {
             id);
     assertThat(row.get("payload").toString())
         .contains(id, "draftVersion")
-        .doesNotContain("newSecret", "errorSecret");
+        .doesNotContain("status", "newSecret", "errorSecret");
     assertThat(row.get("content").toString()).contains("newSecret", "errorSecret");
     eventContentStore.erase(List.of((String) row.get("event_identifier")));
     assertThat(
@@ -731,8 +737,6 @@ class ApplicationDraftV1IntegrationTest {
                     Map.of(
                         "draftVersion",
                         0,
-                        "status",
-                        "APPLICATION_SUBMITTED",
                         "laaReference",
                         "LAA-123",
                         "applicationContent",

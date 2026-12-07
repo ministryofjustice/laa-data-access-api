@@ -6,6 +6,7 @@ import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.eventhandling.gateway.EventAppender;
 import org.axonframework.modelling.annotation.InjectEntity;
 import org.springframework.stereotype.Component;
+import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDetailsFactory;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDecider;
@@ -49,9 +50,6 @@ public class SubmitApplicationDraftV1CommandHandler {
     validator.validate(
         draft.applicationContent(), "BaseCivilApplication.json", state.getSchemaVersion());
     var errors = new ArrayList<String>();
-    if (draft.status() == null) {
-      errors.add("status is required");
-    }
     if (draft.laaReference() == null || draft.laaReference().isBlank()) {
       errors.add("laaReference is required");
     }
@@ -60,7 +58,7 @@ public class SubmitApplicationDraftV1CommandHandler {
     }
     var details =
         detailsFactory.prepare(
-            draft.status(),
+            ApplicationStatus.APPLICATION_SUBMITTED.getValue(),
             draft.laaReference(),
             draft.applicationContent(),
             state.getSchemaVersion(),
