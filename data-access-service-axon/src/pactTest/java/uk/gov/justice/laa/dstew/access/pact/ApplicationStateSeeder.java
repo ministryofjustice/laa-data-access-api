@@ -43,6 +43,7 @@ import uk.gov.justice.laa.dstew.access.query.application.FindAllApplicationsQuer
 import uk.gov.justice.laa.dstew.access.query.application.FindAllApplicationsResult;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuery;
 import uk.gov.justice.laa.dstew.access.query.application.FindNotesForApplicationQuery;
+import uk.gov.justice.laa.dstew.access.query.utils.security.UnrestrictedReadAccessScope;
 import uk.gov.justice.laa.dstew.access.query.worklist.WorkListItemReadModel;
 import uk.gov.justice.laa.dstew.access.query.worklist.WorkListItemReadRepository;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
@@ -312,7 +313,9 @@ class ApplicationStateSeeder {
 
   private ApplicationNotesResult notes(UUID applicationId) {
     return queryGateway
-        .query(new FindNotesForApplicationQuery(applicationId), ApplicationNotesResult.class)
+        .query(
+            new FindNotesForApplicationQuery(applicationId, new UnrestrictedReadAccessScope()),
+            ApplicationNotesResult.class)
         .join();
   }
 }

@@ -21,6 +21,7 @@ import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataS
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
+import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityReadRepository;
@@ -119,6 +120,8 @@ class ApplicationQueryHandlerTest {
     ReadAccessScope otherOffice = new OfficeCodeReadAccessScope(Set.of("9Z999Z"));
 
     assertThat(handler.handle(new FindApplicationDetailQuery(APPLICATION_ID, ALL), null)).isNull();
+    assertThat(handler.handle(new FindApplicationDetailQuery(APPLICATION_ID, ALL), aggregateOf()))
+        .isNull();
     assertThat(
             handler.handle(
                 new FindApplicationDetailQuery(APPLICATION_ID, ALL), aggregateOf(draftStarted())))
@@ -189,9 +192,23 @@ class ApplicationQueryHandlerTest {
         new FindApplicationDocumentQuery(APPLICATION_ID, UUID.randomUUID());
 
     assertThat(handler.handle(query, null)).isNull();
+    assertThat(handler.handle(query, aggregateOf())).isNull();
     assertThat(
             handler.handle(
                 query, aggregateOf(draftStarted(), uploaded(UUID.randomUUID(), "other.pdf"))))
+        .isNull();
+  }
+
+  @Test
+  void givenDeletedDocument_whenDocumentQueried_thenReturnsNull() {
+    UUID documentId = UUID.randomUUID();
+    ApplicationAggregate aggregate =
+        aggregateOf(draftStarted(), uploaded(documentId, "evidence.pdf"));
+    List<DocumentMetadata> documents = aggregate.getState().getUploadedDocuments();
+    documents.set(0, documents.getFirst().withDeleted(true));
+
+    assertThat(
+            handler.handle(new FindApplicationDocumentQuery(APPLICATION_ID, documentId), aggregate))
         .isNull();
   }
 
