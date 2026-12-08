@@ -53,6 +53,7 @@ import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHist
 import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHistoryResult;
 import uk.gov.justice.laa.dstew.access.query.application.history.FindApplicationHistoryQuery;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /** Full HTTP/Postgres/Axon integration tests for delivered work-list behaviour. */
 class WorkListIntegrationTest extends BaseIntegrationTest {
@@ -107,7 +108,7 @@ class WorkListIntegrationTest extends BaseIntegrationTest {
   @Test
   void givenSubmittedApplication_whenManualOutcomeArrives_thenUpdatesItsPendingWorkListRow() {
     UUID applicationId = UUID.randomUUID();
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         "http://localhost:" + port,
         headers(),
@@ -195,7 +196,7 @@ class WorkListIntegrationTest extends BaseIntegrationTest {
     UUID applicationId = UUID.randomUUID();
     UUID proceedingId = UUID.randomUUID();
     UUID caseworkerId = TestJwtDecoderConfig.CASEWORKER_ID;
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         "http://localhost:" + port,
         headers(),
@@ -835,7 +836,7 @@ class WorkListIntegrationTest extends BaseIntegrationTest {
   }
 
   private void createManualApplication(UUID applicationId, UUID proceedingId) {
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         "http://localhost:" + port,
         headers(),
@@ -1071,7 +1072,7 @@ class WorkListIntegrationTest extends BaseIntegrationTest {
   }
 
   private void createSubmittedApplication(ApplicationCreateRequest request) {
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate, "http://localhost:" + port, headers(), request);
   }
 
@@ -1094,7 +1095,7 @@ class WorkListIntegrationTest extends BaseIntegrationTest {
   }
 
   private void createGrantedApplication(ApplicationCreateRequest request) {
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate, "http://localhost:" + port, headers(), request);
 
     markApplicationAutoGranted(request.getId());

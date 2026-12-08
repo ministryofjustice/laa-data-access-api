@@ -74,6 +74,7 @@ import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedAppli
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 import uk.gov.justice.laa.dstew.access.testutils.EventTypeNames;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.version.VersionToken;
 import util.ProjectionAwaiter;
 
@@ -1096,7 +1097,7 @@ public class ApplicationLinkingIntegrationTest {
     applicationContent.put("provider", provider);
     request.setApplicationContent(applicationContent);
 
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate, "http://localhost:" + port, headers(), request);
 
     projectionAwaiter.awaitApplication(applicationId);

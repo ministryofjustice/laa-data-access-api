@@ -33,6 +33,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.usecase.application.ApplicationQueryUseCase;
 
 /**
@@ -110,8 +111,7 @@ class ErrorReportingHttpBoundaryIntegrationTest {
   private void createApplication(UUID applicationId) {
     ApplicationCreateRequest request =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
-        restTemplate, "", headers(), request);
+    SubmittedApplicationFixture.create(restTemplate, "", headers(), request);
   }
 
   private ResponseEntity<String> linkApplicationWithRawJson(UUID sourceId, String requestBody) {

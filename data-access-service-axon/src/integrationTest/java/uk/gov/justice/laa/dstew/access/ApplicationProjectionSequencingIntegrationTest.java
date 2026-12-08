@@ -50,6 +50,7 @@ import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuer
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexProjection;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 
 @Testcontainers
@@ -352,7 +353,7 @@ class ApplicationProjectionSequencingIntegrationTest {
     headers.set("X-Service-Name", "CIVIL_APPLY");
     headers.set("X-Schema-Version", "1");
     headers.setBearerAuth(TestJwtDecoderConfig.BEARER_TOKEN);
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate, "", headers, validCreateApplicationRequest(applicationId, UUID.randomUUID()));
   }
 

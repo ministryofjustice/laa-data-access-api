@@ -53,6 +53,7 @@ import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 import uk.gov.justice.laa.dstew.access.testutils.EventTypeNames;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /**
  * ADR 0006 rollout without a data reset: events stored before their genesis field existed must
@@ -166,7 +167,7 @@ class LegacyGenesisPayloadReplayIntegrationTest extends BaseIntegrationTest {
   }
 
   private void createApplication(UUID applicationId) {
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         url(""),
         headers(),

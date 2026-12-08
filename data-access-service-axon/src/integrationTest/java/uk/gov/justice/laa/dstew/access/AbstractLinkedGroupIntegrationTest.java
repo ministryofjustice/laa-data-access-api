@@ -29,6 +29,7 @@ import uk.gov.justice.laa.dstew.access.model.WorkListAssignRequest;
 import uk.gov.justice.laa.dstew.access.model.WorkListAssignResponse;
 import uk.gov.justice.laa.dstew.access.model.WorkListUnassignRequest;
 import uk.gov.justice.laa.dstew.access.testutils.EventTypeNames;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.version.VersionToken;
 
 /** Shared HTTP and database helpers for linked-group integration tests. */
@@ -61,8 +62,7 @@ public abstract class AbstractLinkedGroupIntegrationTest extends BaseIntegration
     content.put("provider", provider);
     request.setApplicationContent(content);
 
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
-        restTemplate, url(""), headers(), request);
+    SubmittedApplicationFixture.create(restTemplate, url(""), headers(), request);
     awaitRoute(applicationId, ApplicationGroupRouteKind.STANDALONE);
     return applicationId;
   }

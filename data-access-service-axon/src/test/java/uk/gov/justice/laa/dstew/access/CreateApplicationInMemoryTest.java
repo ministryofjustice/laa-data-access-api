@@ -59,6 +59,7 @@ import uk.gov.justice.laa.dstew.access.query.application.history.FindApplication
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
 import uk.gov.justice.laa.dstew.access.testsupport.InMemoryEventContentStoreConfig;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 @SpringBootTest(
     classes = DataAccessServiceAxonApplication.class,
@@ -96,7 +97,7 @@ class CreateApplicationInMemoryTest {
   void givenAutoGrantOrOboCaller_whenReadingAndRecordingOutcome_thenSucceeds(
       String token, String outcome) {
     UUID applicationId = UUID.randomUUID();
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         "",
         headers(),
@@ -348,7 +349,7 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenCreatedApplication_whenGetApplicationHistory_thenReturnsApiVisibleEvents() {
     UUID applicationId = UUID.randomUUID();
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         "",
         headers(),
@@ -378,7 +379,7 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenNonMatchingEventType_whenGetApplicationHistory_thenReturnsEmptyEvents() {
     UUID applicationId = UUID.randomUUID();
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         "",
         headers(),
@@ -425,8 +426,7 @@ class CreateApplicationInMemoryTest {
     headers.setBearerAuth(TestJwtDecoderConfig.BEARER_TOKEN);
 
     UUID createdApplicationId =
-        uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
-            restTemplate, "", headers, request);
+        SubmittedApplicationFixture.create(restTemplate, "", headers, request);
     assertThat(createdApplicationId).isEqualTo(applicationId);
     ApplicationReadModel projected = awaitProjection(createdApplicationId);
 
@@ -467,7 +467,7 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenSubmittedApplication_whenMarkedReady_thenOnlyFalseOutcomeEntersManualList() {
     UUID applicationId = UUID.randomUUID();
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         "",
         headers(),
@@ -563,7 +563,7 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenSubmittedApplication_whenAutomaticallyGranted_thenCompleteDecisionIsRecorded() {
     UUID applicationId = UUID.randomUUID();
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         "",
         headers(),
@@ -626,7 +626,7 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenVersionlessManualOutcome_whenMarkedReady_thenUsesCurrentApplication() {
     UUID applicationId = UUID.randomUUID();
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         "",
         headers(),
@@ -649,8 +649,7 @@ class CreateApplicationInMemoryTest {
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
     ApplicationCreateRequest inProgress =
         submitted.toBuilder().status(ApplicationStatus.APPLICATION_IN_PROGRESS).build();
-    var draft =
-        uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.draft(inProgress);
+    var draft = SubmittedApplicationFixture.draft(inProgress);
     assertThat(
             restTemplate
                 .postForEntity(
@@ -671,7 +670,7 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenAutomaticallyGrantedApplication_whenMarkedReady_thenReturnsConflict() {
     UUID applicationId = UUID.randomUUID();
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         "",
         headers(),
@@ -710,10 +709,7 @@ class CreateApplicationInMemoryTest {
     ResponseEntity<String> response =
         restTemplate.postForEntity(
             "/api/v0/application-drafts",
-            new HttpEntity<>(
-                uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.draft(
-                    validRequest),
-                headers()),
+            new HttpEntity<>(SubmittedApplicationFixture.draft(validRequest), headers()),
             String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -729,8 +725,7 @@ class CreateApplicationInMemoryTest {
         validCreateApplicationRequest(applicationId, applyProceedingId);
 
     UUID createdApplicationId =
-        uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
-            restTemplate, "", headers(), request);
+        SubmittedApplicationFixture.create(restTemplate, "", headers(), request);
     ApplicationReadModel projected = awaitProjection(createdApplicationId);
 
     assertThat(projected.getLeadApplicationId()).isNull();
@@ -772,7 +767,7 @@ class CreateApplicationInMemoryTest {
   void givenCreatedApplication_whenGetApplications_thenReturnsSummary() {
     UUID applicationId = UUID.randomUUID();
     UUID createdApplicationId =
-        uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+        SubmittedApplicationFixture.create(
             restTemplate,
             "",
             headers(),
@@ -826,8 +821,7 @@ class CreateApplicationInMemoryTest {
             .potentialDuplicates(potentialDuplicates)
             .build();
 
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
-        restTemplate, "", headers(), request);
+    SubmittedApplicationFixture.create(restTemplate, "", headers(), request);
     ApplicationReadModel projected = awaitProjection(applicationId);
 
     assertThat(projected.getApplicationId()).isEqualTo(applicationId);

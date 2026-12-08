@@ -51,6 +51,7 @@ import software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
 import uk.gov.justice.laa.dstew.access.model.CreateNoteRequest;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /** Proves the public Axon submission routes against PostgreSQL and a real LocalStack SNS queue. */
 @Testcontainers
@@ -147,7 +148,7 @@ class ApplicationSubmittedLocalStackIntegrationTest {
     UUID applicationId = UUID.randomUUID();
     HttpHeaders headers = headers("corr-create-submitted");
 
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         "http://localhost:" + port,
         headers,
@@ -160,8 +161,7 @@ class ApplicationSubmittedLocalStackIntegrationTest {
     UUID applicationId = UUID.randomUUID();
     ApplicationCreateRequest submitted =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
-    var draft =
-        uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.draft(submitted);
+    var draft = SubmittedApplicationFixture.draft(submitted);
     ResponseEntity<Void> createResponse =
         restTemplate.postForEntity(
             "http://localhost:" + port + "/api/v0/application-drafts",
@@ -185,7 +185,7 @@ class ApplicationSubmittedLocalStackIntegrationTest {
     UUID applicationId = UUID.randomUUID();
     ApplicationCreateRequest submitted =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate, "http://localhost:" + port, headers("corr-reload-create"), submitted);
     assertThat(receiveEvent(applicationId)).contains("corr-reload-create");
 
@@ -208,7 +208,7 @@ class ApplicationSubmittedLocalStackIntegrationTest {
     SNS_CLIENT.deleteTopic(request -> request.topicArn(TOPIC_ARN));
 
     try {
-      uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+      SubmittedApplicationFixture.create(
           restTemplate,
           "http://localhost:" + port,
           headers("corr-publish-failure"),

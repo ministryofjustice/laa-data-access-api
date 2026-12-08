@@ -57,6 +57,7 @@ import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuery;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.FindPriorAuthorityByPriorAuthorityIdQuery;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /** Full HTTP/Postgres/Axon integration tests for the GET /applications (list) endpoint. */
 @Testcontainers
@@ -152,7 +153,7 @@ class GetApplicationsIntegrationTest {
         List.of(Map.of("opponentType", "INDIVIDUAL", "firstName", "Rae", "lastName", "Opponent")));
     request.setApplicationContent(content);
     request.setLaaReference("DETAIL-" + applicationId);
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate, "http://localhost:" + port, headers(), request);
     awaitApplicationProjection(applicationId);
 
@@ -668,7 +669,7 @@ class GetApplicationsIntegrationTest {
   }
 
   private void createApplication(UUID applicationId) {
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         "http://localhost:" + port,
         headers(),
@@ -676,7 +677,7 @@ class GetApplicationsIntegrationTest {
   }
 
   private void create(ApplicationCreateRequest request) {
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate, "http://localhost:" + port, headers(), request);
   }
 
@@ -695,7 +696,7 @@ class GetApplicationsIntegrationTest {
 
   private UUID createApplication(String officeCode, String laaReference) {
     UUID applicationId = UUID.randomUUID();
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    SubmittedApplicationFixture.create(
         restTemplate,
         "http://localhost:" + port,
         headers(),

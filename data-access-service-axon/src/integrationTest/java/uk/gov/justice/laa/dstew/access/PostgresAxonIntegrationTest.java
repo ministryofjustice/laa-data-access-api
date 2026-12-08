@@ -96,6 +96,7 @@ import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHist
 import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHistoryResult;
 import uk.gov.justice.laa.dstew.access.query.application.history.FindApplicationHistoryQuery;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 import util.ProjectionAwaiter;
@@ -1165,7 +1166,7 @@ class PostgresAxonIntegrationTest {
     UUID applicationId = UUID.randomUUID();
     HttpEntity<uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest> request =
         new HttpEntity<>(
-            uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.draft(
+            SubmittedApplicationFixture.draft(
                 validCreateApplicationRequest(applicationId, UUID.randomUUID())),
             headers());
 
@@ -1311,9 +1312,7 @@ class PostgresAxonIntegrationTest {
     ApplicationCreateRequest request =
         validCreateApplicationRequest(applicationId, applyProceedingId);
     HttpEntity<uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest> entity =
-        new HttpEntity<>(
-            uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.draft(request),
-            headers());
+        new HttpEntity<>(SubmittedApplicationFixture.draft(request), headers());
 
     CyclicBarrier barrier = new CyclicBarrier(2);
     ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -1625,9 +1624,7 @@ class PostgresAxonIntegrationTest {
   private ResponseEntity<Void> post(ApplicationCreateRequest request, HttpHeaders headers) {
     return restTemplate.postForEntity(
         "http://localhost:" + port + "/api/v0/application-drafts",
-        new HttpEntity<>(
-            uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.draft(request),
-            headers),
+        new HttpEntity<>(SubmittedApplicationFixture.draft(request), headers),
         Void.class);
   }
 
@@ -1635,14 +1632,12 @@ class PostgresAxonIntegrationTest {
       ApplicationCreateRequest request, HttpHeaders headers, Class<String> responseType) {
     return restTemplate.postForEntity(
         "http://localhost:" + port + "/api/v0/application-drafts",
-        new HttpEntity<>(
-            uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.draft(request),
-            headers),
+        new HttpEntity<>(SubmittedApplicationFixture.draft(request), headers),
         responseType);
   }
 
   private UUID createSubmitted(ApplicationCreateRequest request, HttpHeaders headers) {
-    return uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
+    return SubmittedApplicationFixture.create(
         restTemplate, "http://localhost:" + port, headers, request);
   }
 

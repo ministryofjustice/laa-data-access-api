@@ -36,6 +36,7 @@ import uk.gov.justice.laa.dstew.access.model.WorkListAssignRequest;
 import uk.gov.justice.laa.dstew.access.model.WorkListUnassignRequest;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 import uk.gov.justice.laa.dstew.access.testutils.EventTypeNames;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 class MultiAggregateCommandHandlerIntegrationTest extends BaseIntegrationTest {
 
@@ -196,8 +197,7 @@ class MultiAggregateCommandHandlerIntegrationTest extends BaseIntegrationTest {
     content.put("provider", provider);
     request.setApplicationContent(content);
 
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
-        restTemplate, url(""), headers(), request);
+    SubmittedApplicationFixture.create(restTemplate, url(""), headers(), request);
 
     var ready =
         restTemplate.exchange(

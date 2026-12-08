@@ -36,6 +36,7 @@ import uk.gov.justice.laa.dstew.access.model.MeritsDecisionStatus;
 import uk.gov.justice.laa.dstew.access.model.WorkListAssignRequest;
 import uk.gov.justice.laa.dstew.access.testsupport.InMemoryEventContentStoreConfig;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /**
  * Verifies that when the application-projection tracking processor is stopped the controller
@@ -77,8 +78,7 @@ class ProjectionTimeoutInMemoryTest {
     headers.set("X-Service-Name", "CIVIL_APPLY");
     headers.set("X-Schema-Version", "1");
     headers.setBearerAuth(TestJwtDecoderConfig.BEARER_TOKEN);
-    var draft =
-        uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.draft(request);
+    var draft = SubmittedApplicationFixture.draft(request);
     assertThat(
             restTemplate
                 .postForEntity(
@@ -146,8 +146,7 @@ class ProjectionTimeoutInMemoryTest {
     ApplicationCreateRequest createRequest =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
     HttpHeaders headers = headers();
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
-        restTemplate, "", headers, createRequest);
+    SubmittedApplicationFixture.create(restTemplate, "", headers, createRequest);
     awaitApplicationProjection(applicationId, headers);
 
     StreamingEventProcessor processor =
@@ -213,8 +212,7 @@ class ProjectionTimeoutInMemoryTest {
     ApplicationCreateRequest createRequest =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
     HttpHeaders headers = headers();
-    uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.create(
-        restTemplate, "", headers, createRequest);
+    SubmittedApplicationFixture.create(restTemplate, "", headers, createRequest);
     awaitApplicationProjection(applicationId, headers);
     ApplicationResponse created =
         restTemplate
