@@ -2,6 +2,8 @@ package uk.gov.justice.laa.dstew.access.command.application.document;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -123,9 +125,9 @@ class UploadDocumentUseCaseTest {
         new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
     givenDraftExists(applicationId, true);
     when(sdsService.saveEvidenceFile(
-            ArgumentMatchers.eq(applicationId),
-            ArgumentMatchers.any(UUID.class),
-            ArgumentMatchers.eq(file)))
+            eq(applicationId),
+            any(UUID.class),
+            eq(file)))
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
 
     assertThat(
@@ -158,7 +160,7 @@ class UploadDocumentUseCaseTest {
         new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
     givenDraftExists(applicationId, true);
     when(sdsService.saveEvidenceFile(
-            ArgumentMatchers.eq(applicationId), ArgumentMatchers.any(), ArgumentMatchers.eq(file)))
+            eq(applicationId), any(), eq(file)))
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
 
     uploadDocumentUseCase.execute(applicationId, file, "", "CIVIL_APPLY");
@@ -190,7 +192,7 @@ class UploadDocumentUseCaseTest {
         new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
     givenDraftExists(applicationId, true);
     when(sdsService.saveEvidenceFile(
-            ArgumentMatchers.eq(applicationId), ArgumentMatchers.any(), ArgumentMatchers.eq(file)))
+            eq(applicationId), any(), eq(file)))
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
     uploadDocumentUseCase.execute(applicationId, file, type.getValue(), "CIVIL_APPLY");
     ArgumentCaptor<ApplicationDocumentUploadCommand> command =
@@ -254,9 +256,9 @@ class UploadDocumentUseCaseTest {
     SdsUploadResult response = new SdsUploadResult(null, null, "checksum");
     givenDraftExists(applicationId, true);
     when(sdsService.saveEvidenceFile(
-            ArgumentMatchers.eq(applicationId),
-            ArgumentMatchers.any(UUID.class),
-            ArgumentMatchers.eq(file)))
+            eq(applicationId),
+            any(UUID.class),
+            eq(file)))
         .thenReturn(response);
 
     DocumentUploadResult result =
@@ -320,13 +322,13 @@ class UploadDocumentUseCaseTest {
     var failure = new IllegalStateException("event append failed");
     givenDraftExists(applicationId, true);
     when(sdsService.saveEvidenceFile(
-            ArgumentMatchers.eq(applicationId),
-            ArgumentMatchers.any(UUID.class),
-            ArgumentMatchers.eq(file)))
+            eq(applicationId),
+            any(UUID.class),
+            eq(file)))
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
     doThrow(failure)
         .when(dispatcher)
-        .dispatch(ArgumentMatchers.any(ApplicationDocumentUploadCommand.class));
+        .dispatch(any(ApplicationDocumentUploadCommand.class));
 
     assertThatThrownBy(
             () ->
@@ -351,19 +353,19 @@ class UploadDocumentUseCaseTest {
     var failure = new IllegalStateException("event commit failed");
     givenDraftExists(applicationId, true);
     when(sdsService.saveEvidenceFile(
-            ArgumentMatchers.eq(applicationId),
-            ArgumentMatchers.any(UUID.class),
-            ArgumentMatchers.eq(file)))
+            eq(applicationId),
+            any(UUID.class),
+            eq(file)))
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
     doThrow(failure)
         .when(dispatcher)
-        .dispatch(ArgumentMatchers.any(ApplicationDocumentUploadCommand.class));
+        .dispatch(any(ApplicationDocumentUploadCommand.class));
     var deletion =
         when(
             sdsService.deleteEvidenceFile(
-                ArgumentMatchers.eq(applicationId),
-                ArgumentMatchers.any(UUID.class),
-                ArgumentMatchers.eq("evidence.pdf")));
+                eq(applicationId),
+                any(UUID.class),
+                eq("evidence.pdf")));
     if (throwsException) {
       deletion.thenThrow(new IllegalStateException("SDS unavailable"));
     } else {
@@ -405,17 +407,17 @@ class UploadDocumentUseCaseTest {
     var failure = new IllegalStateException("event commit failed");
     givenDraftExists(applicationId, true);
     when(sdsService.saveEvidenceFile(
-            ArgumentMatchers.eq(applicationId),
-            ArgumentMatchers.any(UUID.class),
-            ArgumentMatchers.eq(file)))
+            eq(applicationId),
+            any(UUID.class),
+            eq(file)))
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
     doThrow(failure)
         .when(dispatcher)
-        .dispatch(ArgumentMatchers.any(ApplicationDocumentUploadCommand.class));
+        .dispatch(any(ApplicationDocumentUploadCommand.class));
     when(sdsService.deleteEvidenceFile(
-            ArgumentMatchers.eq(applicationId),
-            ArgumentMatchers.any(UUID.class),
-            ArgumentMatchers.eq("evidence.pdf")))
+            eq(applicationId),
+            any(UUID.class),
+            eq("evidence.pdf")))
         .thenReturn(deletion);
 
     assertThatThrownBy(
@@ -424,7 +426,7 @@ class UploadDocumentUseCaseTest {
                     applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY"))
         .isSameAs(failure);
     verify(errorReporter, reported ? org.mockito.Mockito.times(1) : never())
-        .report(ArgumentMatchers.contains(applicationId.toString()), ArgumentMatchers.any());
+        .report(ArgumentMatchers.contains(applicationId.toString()), any());
   }
 
   private static Stream<Arguments> deletionResponses() {
@@ -453,8 +455,8 @@ class UploadDocumentUseCaseTest {
     var metadata =
         new DocumentMetadata(documentId, null, Instant.EPOCH, 1L, null, null, null, false, suffix);
     when(dispatcher.dispatch(
-            ArgumentMatchers.any(ApplicationDocumentDeleteCommand.class),
-            ArgumentMatchers.eq(DeletedApplicationDocument.class)))
+            any(ApplicationDocumentDeleteCommand.class),
+            eq(DeletedApplicationDocument.class)))
         .thenReturn(new DeletedApplicationDocument(metadata, "original.pdf"));
     String filename = suffix == null ? "original.pdf" : documentId + suffix;
     when(sdsService.deleteEvidenceFile(applicationId, documentId, filename))
@@ -467,8 +469,8 @@ class UploadDocumentUseCaseTest {
     calls
         .verify(dispatcher)
         .dispatch(
-            ArgumentMatchers.any(ApplicationDocumentDeleteCommand.class),
-            ArgumentMatchers.eq(DeletedApplicationDocument.class));
+            any(ApplicationDocumentDeleteCommand.class),
+            eq(DeletedApplicationDocument.class));
     calls.verify(sdsService).deleteEvidenceFile(applicationId, documentId, filename);
     verifyNoInteractions(errorReporter);
   }
@@ -482,9 +484,9 @@ class UploadDocumentUseCaseTest {
     SdsUploadResult response = new SdsUploadResult(null, null, "checksum");
     givenDraftExists(applicationId, true);
     when(sdsService.saveEvidenceFile(
-            org.mockito.ArgumentMatchers.eq(applicationId),
-            org.mockito.ArgumentMatchers.any(UUID.class),
-            org.mockito.ArgumentMatchers.any(MultipartFile.class)))
+            eq(applicationId),
+            any(UUID.class),
+            any(MultipartFile.class)))
         .thenReturn(response);
 
     DocumentUploadResult noContentTypeResult =

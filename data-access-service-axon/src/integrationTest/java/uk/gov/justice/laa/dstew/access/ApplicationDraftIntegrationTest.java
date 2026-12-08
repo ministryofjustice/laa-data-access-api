@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -1170,7 +1171,7 @@ class ApplicationDraftIntegrationTest {
     if (reported) {
       verify(errorReporter)
           .report(
-              org.mockito.ArgumentMatchers.contains("SDS file deletion failed"),
+              contains("SDS file deletion failed"),
               any(RuntimeException.class));
     } else {
       verify(errorReporter, never()).report(any(), any());

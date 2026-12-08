@@ -23,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
@@ -65,13 +66,13 @@ class UploadEvidenceDocumentUseCaseTest {
     stubDraft(priorAuthorityId, new PriorAuthorityDraftSummary(applicationId, null));
     doNothing().when(dispatcher).dispatch(new ValidateApplicationGrantedCommand(applicationId));
     when(sdsService.saveEvidenceFile(
-            org.mockito.ArgumentMatchers.eq(priorAuthorityId),
-            org.mockito.ArgumentMatchers.any(UUID.class),
-            org.mockito.ArgumentMatchers.eq(file)))
+            ArgumentMatchers.eq(priorAuthorityId),
+            ArgumentMatchers.any(UUID.class),
+            ArgumentMatchers.eq(file)))
         .thenReturn(new SdsUploadResult(null, null, "abc123"));
     doNothing()
         .when(dispatcher)
-        .dispatch(org.mockito.ArgumentMatchers.any(PriorAuthorityDocumentUploadCommand.class));
+        .dispatch(ArgumentMatchers.any(PriorAuthorityDocumentUploadCommand.class));
 
     var response = useCase.execute(priorAuthorityId, file, "CIVIL_APPLY", CALLER);
 
@@ -83,9 +84,9 @@ class UploadEvidenceDocumentUseCaseTest {
     verify(dispatcher).dispatch(new ValidateApplicationGrantedCommand(applicationId));
     verify(sdsService)
         .saveEvidenceFile(
-            org.mockito.ArgumentMatchers.eq(priorAuthorityId),
-            org.mockito.ArgumentMatchers.eq(response.documentId()),
-            org.mockito.ArgumentMatchers.eq(file));
+            ArgumentMatchers.eq(priorAuthorityId),
+            ArgumentMatchers.eq(response.documentId()),
+            ArgumentMatchers.eq(file));
     ArgumentCaptor<PriorAuthorityDocumentUploadCommand> commandCaptor =
         ArgumentCaptor.forClass(PriorAuthorityDocumentUploadCommand.class);
     verify(dispatcher).dispatch(commandCaptor.capture());
@@ -149,9 +150,9 @@ class UploadEvidenceDocumentUseCaseTest {
     stubDraft(priorAuthorityId, new PriorAuthorityDraftSummary(applicationId, null));
     doNothing().when(dispatcher).dispatch(new ValidateApplicationGrantedCommand(applicationId));
     when(sdsService.saveEvidenceFile(
-            org.mockito.ArgumentMatchers.eq(priorAuthorityId),
-            org.mockito.ArgumentMatchers.any(UUID.class),
-            org.mockito.ArgumentMatchers.eq(file)))
+            ArgumentMatchers.eq(priorAuthorityId),
+            ArgumentMatchers.any(UUID.class),
+            ArgumentMatchers.eq(file)))
         .thenReturn(null);
     doNothing()
         .when(dispatcher)
