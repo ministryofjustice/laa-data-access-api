@@ -4,13 +4,16 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.queryhandling.annotation.QueryHandler;
+import org.axonframework.modelling.StateManager;
 import org.axonframework.modelling.annotation.InjectEntity;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.route.ApplicationGroupMembershipLookup;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 
@@ -24,6 +27,7 @@ import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 public class ApplicationQueryHandler {
 
   private final ApplicationReadModelAssembler assembler;
+  private final ApplicationGroupMembershipLookup routes;
 
   /**
    * Returns the submitted Application and its related data, or {@code null} if it does not exist,
@@ -32,10 +36,17 @@ public class ApplicationQueryHandler {
   @QueryHandler
   public @Nullable ApplicationDetailResult handle(
       FindApplicationDetailQuery query,
-      @InjectEntity(idProperty = "applicationId") @Nullable ApplicationAggregate aggregate) {
+      @InjectEntity(idProperty = "applicationId") @Nullable ApplicationAggregate aggregate,
+      StateManager states,
+      ProcessingContext context) {
     return assembler
         .fromAggregate(aggregate, query.accessScope())
-        .map(assembler::assembleDetail)
+        .map(
+            application ->
+                assembler.assembleDetail(
+                    application,
+                    RoutedGroupDetail.read(
+                        query.applicationId(), query.accessScope(), routes, states, context)))
         .orElse(null);
   }
 
