@@ -88,6 +88,7 @@ paths:
         - application-command
       summary: Create an application
       operationId: createApplication
+      deprecated: true
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
         - $ref: "../open-api-common/components.yml#/components/parameters/XSchemaVersion"
@@ -148,6 +149,7 @@ paths:
         - application-command
       summary: Update an application
       operationId: updateApplication
+      deprecated: true
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
         - name: id

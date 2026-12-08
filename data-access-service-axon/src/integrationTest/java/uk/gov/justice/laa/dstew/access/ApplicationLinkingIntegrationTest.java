@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.defaultClientFirstName;
 import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.validCreateApplicationRequest;
+import static uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture.draft;
 
 import jakarta.annotation.PostConstruct;
 import java.time.Instant;
@@ -73,6 +74,7 @@ import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedAppli
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 import uk.gov.justice.laa.dstew.access.testutils.EventTypeNames;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.version.VersionToken;
 import util.ProjectionAwaiter;
 
@@ -453,7 +455,12 @@ public class ApplicationLinkingIntegrationTest {
     applicationContent.put("provider", provider);
     request.setApplicationContent(applicationContent);
 
-    var response = post(request, headers());
+    var draft = draft(request);
+    var response =
+        restTemplate.postForEntity(
+            "http://localhost:" + port + "/api/v0/application-drafts",
+            new HttpEntity<>(draft, headers()),
+            Void.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     assertThat(countRoutes(applicationId)).isZero();
@@ -1090,10 +1097,8 @@ public class ApplicationLinkingIntegrationTest {
     applicationContent.put("provider", provider);
     request.setApplicationContent(applicationContent);
 
-    var response = post(request, headers());
-
-    assertThat(response.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
-    assertThat(response.getHeaders().getLocation()).isNotNull();
+    SubmittedApplicationFixture.create(
+        restTemplate, "http://localhost:" + port, headers(), request);
 
     projectionAwaiter.awaitApplication(applicationId);
     awaitRoute(applicationId, ApplicationGroupRouteKind.STANDALONE);
@@ -1294,13 +1299,6 @@ public class ApplicationLinkingIntegrationTest {
     applicationContent.put("client", client);
     request.setApplicationContent(applicationContent);
     return request;
-  }
-
-  private ResponseEntity<Void> post(ApplicationCreateRequest request, HttpHeaders headers) {
-    return restTemplate.postForEntity(
-        "http://localhost:" + port + "/api/v0/applications",
-        new HttpEntity<>(request, headers),
-        Void.class);
   }
 
   private HttpHeaders headers() {

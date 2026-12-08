@@ -63,7 +63,6 @@ import uk.gov.justice.laa.dstew.access.model.ApplicationHistoryResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationProceedingResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
-import uk.gov.justice.laa.dstew.access.model.ApplicationUpdateRequest;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
 import uk.gov.justice.laa.dstew.access.model.AutoGranted;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantedOutcomeRequest;
@@ -97,6 +96,7 @@ import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHist
 import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHistoryResult;
 import uk.gov.justice.laa.dstew.access.query.application.history.FindApplicationHistoryQuery;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 import util.ProjectionAwaiter;
@@ -565,7 +565,7 @@ class PostgresAxonIntegrationTest {
   @Test
   void givenApplicationData_whenMutated_thenOnlyControlledRetentionDeleteIsAllowed() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     projectionAwaiter.awaitApplication(applicationId);
 
     assertThat(
@@ -623,7 +623,7 @@ class PostgresAxonIntegrationTest {
   }
 
   @Test
-  void givenValidRequest_whenPostApplication_thenPersistsEventAndCurrentStateProjection() {
+  void givenValidDraft_whenSubmitted_thenPersistsEventAndCurrentStateProjection() {
     UUID applicationId = UUID.randomUUID();
     UUID applyProceedingId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
@@ -631,15 +631,8 @@ class PostgresAxonIntegrationTest {
     headers.set("X-Schema-Version", "1");
     headers.setBearerAuth(TestJwtDecoderConfig.BEARER_TOKEN);
 
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, applyProceedingId), headers),
-            Void.class);
-
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-    UUID createdApplicationId = applicationId(response);
+    UUID createdApplicationId =
+        createSubmitted(validCreateApplicationRequest(applicationId, applyProceedingId), headers);
     assertThat(createdApplicationId).isEqualTo(applicationId);
 
     ApplicationReadModel projected = projectionAwaiter.awaitApplication(createdApplicationId);
@@ -653,7 +646,7 @@ class PostgresAxonIntegrationTest {
     assertThat(projected.getUsedDelegatedFunctions()).isFalse();
     assertThat(projected.getCategoryOfLaw()).isEqualTo("Family");
     assertThat(projected.getMatterType()).isEqualTo("special children act (SCA)");
-    assertThat(projected.getCreatedAt()).isNotNull().isEqualTo(projected.getModifiedAt());
+    assertThat(projected.getCreatedAt()).isNotNull().isBeforeOrEqualTo(projected.getModifiedAt());
     assertThat(projected.getProvider()).isNotNull();
     assertThat(projected.getProvider().getOfficeCode()).isEqualTo("1A001B");
     assertThat(projected.getProceedings())
@@ -687,57 +680,16 @@ class PostgresAxonIntegrationTest {
                 + "WHERE aggregate_identifier = ?",
             applicationId.toString());
     assertThat(events)
-        .singleElement()
-        .satisfies(
-            event -> {
-              assertThat(event.get("payload_type")).isEqualTo("access.ApplicationCreated");
-              assertThat(event.get("sequence_number")).isEqualTo(0L);
-            });
+        .extracting(event -> event.get("payload_type"))
+        .containsExactlyInAnyOrder("access.ApplicationDraftStarted", "access.ApplicationCreated");
   }
 
   @Test
-  void givenApplicationInProgress_whenUpdatedToSubmitted_thenPersistsThinEventAndDataAtomically() {
+  void givenEventAppendFails_whenDraftSubmitted_thenImmutableDataAppendRollsBack() {
     UUID applicationId = UUID.randomUUID();
     ApplicationCreateRequest submitted =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
-    applicationId(post(inProgress(submitted), headers()));
-    projectionAwaiter.awaitApplication(applicationId);
-
-    ResponseEntity<Void> response = patchSubmitted(applicationId, submitted);
-
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-    ApplicationReadModel projected = projectionAwaiter.awaitApplicationVersion(applicationId, 1L);
-    assertThat(projected.getStatus()).isEqualTo("APPLICATION_SUBMITTED");
-    assertThat(projected.getAutoGranted()).isEqualTo(AutoGrantedState.PENDING);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.application_data WHERE application_id = ?",
-                Integer.class,
-                applicationId))
-        .isEqualTo(2);
-    assertThat(
-            jdbcTemplate.queryForMap(
-                "SELECT payload_type, convert_from(payload, 'UTF8') AS payload "
-                    + "FROM axon.domain_event_entry "
-                    + "WHERE aggregate_identifier = ? AND sequence_number = 1",
-                applicationId.toString()))
-        .satisfies(
-            event -> {
-              assertThat(event.get("payload_type").toString()).endsWith("ApplicationUpdated");
-              assertThat(event.get("payload").toString())
-                  .contains("applicationDataVersion", "APPLICATION_SUBMITTED")
-                  .doesNotContain(
-                      "applicationContent", "proceedings", "individuals", "LAA-123", "Ada");
-            });
-  }
-
-  @Test
-  void givenEventAppendFails_whenApplicationUpdated_thenImmutableDataAppendRollsBack() {
-    UUID applicationId = UUID.randomUUID();
-    ApplicationCreateRequest submitted =
-        validCreateApplicationRequest(applicationId, UUID.randomUUID());
-    applicationId(post(inProgress(submitted), headers()));
-    projectionAwaiter.awaitApplication(applicationId);
+    assertThat(post(submitted, headers()).getStatusCode()).isEqualTo(HttpStatus.CREATED);
     jdbcTemplate.execute(
         """
         CREATE OR REPLACE FUNCTION axon.reject_test_application_update()
@@ -760,12 +712,14 @@ class PostgresAxonIntegrationTest {
 
     ResponseEntity<String> response;
     try {
-      ApplicationUpdateRequest update = submittedUpdate(submitted);
       response =
-          restTemplate.exchange(
-              "http://localhost:" + port + "/api/v0/applications/" + applicationId,
-              HttpMethod.PATCH,
-              new HttpEntity<>(update, headers()),
+          restTemplate.postForEntity(
+              "http://localhost:"
+                  + port
+                  + "/api/v0/application-drafts/"
+                  + applicationId
+                  + "/submit",
+              new HttpEntity<>(headers()),
               String.class);
     } finally {
       jdbcTemplate.execute(
@@ -779,21 +733,29 @@ class PostgresAxonIntegrationTest {
                 "SELECT COUNT(*) FROM axon.application_data WHERE application_id = ?",
                 Integer.class,
                 applicationId))
-        .isEqualTo(1);
+        .isZero();
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
                 Integer.class,
                 applicationId.toString()))
         .isEqualTo(1);
-    assertThat(projectionAwaiter.awaitApplication(applicationId).getApplicationVersion()).isZero();
+    assertThat(
+            restTemplate
+                .exchange(
+                    "http://localhost:" + port + "/api/v0/applications/" + applicationId,
+                    HttpMethod.GET,
+                    new HttpEntity<>(headers()),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
   }
 
   @Test
   void givenApplication_whenMakeDecision_thenAppendsSensitiveVersionAndThinEvent() {
     UUID applicationId = UUID.randomUUID();
     UUID applyProceedingId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, applyProceedingId), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, applyProceedingId), headers());
     ApplicationReadModel created = projectionAwaiter.awaitApplication(applicationId);
     markReadyForManualDecision(applicationId);
     assignForManualDecision(applicationId);
@@ -844,7 +806,7 @@ class PostgresAxonIntegrationTest {
             "SELECT convert_from(e.payload, 'UTF8') AS payload, c.content::text AS content "
                 + "FROM axon.domain_event_entry e "
                 + "JOIN axon.event_content c ON c.event_id = e.event_identifier "
-                + "WHERE e.aggregate_identifier = ? AND e.sequence_number = 3",
+                + "WHERE e.aggregate_identifier = ? AND e.sequence_number = 4",
             applicationId.toString());
     assertThat(decisionEvent.get("payload").toString())
         .contains("applicationDataVersion", "REFUSED")
@@ -905,7 +867,7 @@ class PostgresAxonIntegrationTest {
   @Test
   void givenSubmittedApplication_whenAutomaticallyGranted_thenPersistsCompleteDecision() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     UUID proceedingId =
         projectionAwaiter.awaitApplication(applicationId).getProceedings().getFirst().getId();
     var request =
@@ -940,7 +902,7 @@ class PostgresAxonIntegrationTest {
   @Test
   void givenSubmittedApplication_whenMarkedReady_thenPersistsManualOutcomeAndThinEvent() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     projectionAwaiter.awaitApplication(applicationId);
     ManualOutcomeRequest request = new ManualOutcomeRequest(AutoGrantOutcome.MANUAL);
 
@@ -970,7 +932,7 @@ class PostgresAxonIntegrationTest {
             jdbcTemplate.queryForMap(
                 "SELECT payload_type, convert_from(payload, 'UTF8') AS payload "
                     + "FROM axon.domain_event_entry "
-                    + "WHERE aggregate_identifier = ? AND sequence_number = 1",
+                    + "WHERE aggregate_identifier = ? AND sequence_number = 2",
                 applicationId.toString()))
         .satisfies(
             event -> {
@@ -986,7 +948,7 @@ class PostgresAxonIntegrationTest {
   void givenApplicationCertificate_whenGetCertificate_thenReturnsCurrentCertificate() {
     UUID applicationId = UUID.randomUUID();
     UUID applyProceedingId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, applyProceedingId), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, applyProceedingId), headers());
     markReadyForManualDecision(applicationId);
     assignForManualDecision(applicationId);
     UUID proceedingId =
@@ -1035,10 +997,8 @@ class PostgresAxonIntegrationTest {
     assertThat(certificateResponse.getBody()).containsAllEntriesOf(certificate);
 
     UUID applicationWithoutCertificate = UUID.randomUUID();
-    applicationId(
-        post(
-            validCreateApplicationRequest(applicationWithoutCertificate, UUID.randomUUID()),
-            headers()));
+    createSubmitted(
+        validCreateApplicationRequest(applicationWithoutCertificate, UUID.randomUUID()), headers());
     projectionAwaiter.awaitApplication(applicationWithoutCertificate);
     ResponseEntity<String> missingCertificateResponse =
         restTemplate.exchange(
@@ -1109,7 +1069,7 @@ class PostgresAxonIntegrationTest {
         List.of(Map.of("opponentType", "INDIVIDUAL", "firstName", "Grace", "lastName", "Hopper")));
     request.setApplicationContent(content);
 
-    UUID createdApplicationId = applicationId(post(request, headers()));
+    UUID createdApplicationId = createSubmitted(request, headers());
     ResponseEntity<ApplicationResponse> response = awaitGetApplication(createdApplicationId);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -1202,20 +1162,21 @@ class PostgresAxonIntegrationTest {
   }
 
   @Test
-  void givenIdenticalRetry_whenPostApplicationAgain_thenReturnsCreatedIdempotently() {
+  void givenIdenticalRetry_whenPostDraftAgain_thenReturnsCreatedIdempotently() {
     UUID applicationId = UUID.randomUUID();
-    HttpEntity<ApplicationCreateRequest> request =
+    HttpEntity<uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest> request =
         new HttpEntity<>(
-            validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
+            SubmittedApplicationFixture.draft(
+                validCreateApplicationRequest(applicationId, UUID.randomUUID())),
+            headers());
 
     ResponseEntity<Void> firstResponse =
         restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications", request, Void.class);
-    projectionAwaiter.awaitApplication(applicationId(firstResponse));
+            "http://localhost:" + port + "/api/v0/application-drafts", request, Void.class);
 
     ResponseEntity<Void> retryResponse =
         restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications", request, Void.class);
+            "http://localhost:" + port + "/api/v0/application-drafts", request, Void.class);
 
     assertThat(firstResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(retryResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
@@ -1223,10 +1184,6 @@ class PostgresAxonIntegrationTest {
         .isEqualTo(firstResponse.getHeaders().getLocation());
 
     UUID createdApplicationId = applicationId(firstResponse);
-    assertThat(awaitHistory(createdApplicationId, 1))
-        .singleElement()
-        .satisfies(h -> assertThat(h.eventType()).isEqualTo("APPLICATION_CREATED"));
-
     List<Map<String, Object>> events =
         jdbcTemplate.queryForList(
             "SELECT COUNT(*) as cnt FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
@@ -1235,13 +1192,12 @@ class PostgresAxonIntegrationTest {
   }
 
   @Test
-  void givenChangedPayload_whenPostApplicationAgain_thenReturnsConflict() {
+  void givenChangedPayload_whenPostDraftAgain_thenReturnsConflict() {
     UUID applicationId = UUID.randomUUID();
     UUID applyProceedingId = UUID.randomUUID();
 
     ResponseEntity<Void> firstResponse =
         post(validCreateApplicationRequest(applicationId, applyProceedingId), headers());
-    projectionAwaiter.awaitApplication(applicationId(firstResponse));
 
     ResponseEntity<String> conflictResponse =
         post(
@@ -1251,11 +1207,16 @@ class PostgresAxonIntegrationTest {
 
     assertThat(firstResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(conflictResponse.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-    assertThat(awaitHistory(applicationId, 1)).hasSize(1);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+                Integer.class,
+                applicationId.toString()))
+        .isEqualTo(1);
   }
 
   @Test
-  void givenNullContentId_whenPostApplication_thenReturnsBadRequestWithNoEvent() {
+  void givenNullContentId_whenPostDraft_thenReturnsBadRequestWithNoEvent() {
     ApplicationCreateRequest request =
         validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID());
     Map<String, Object> contentWithNullId = new HashMap<>(request.getApplicationContent());
@@ -1269,7 +1230,7 @@ class PostgresAxonIntegrationTest {
   }
 
   @Test
-  void givenSchemaInvalidRequest_whenPostApplication_thenReturnsBadRequest() {
+  void givenSchemaInvalidRequest_whenPostDraft_thenReturnsBadRequest() {
     ApplicationCreateRequest request =
         validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID());
     Map<String, Object> invalidContent = new HashMap<>(request.getApplicationContent());
@@ -1283,7 +1244,7 @@ class PostgresAxonIntegrationTest {
   }
 
   @Test
-  void givenContentWithoutLeadProceeding_whenPostApplication_thenReturnsBadRequest() {
+  void givenContentWithoutLeadProceeding_whenPostDraft_thenReturnsBadRequest() {
     ApplicationCreateRequest request =
         validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID());
     Map<String, Object> content = new HashMap<>(request.getApplicationContent());
@@ -1299,7 +1260,7 @@ class PostgresAxonIntegrationTest {
   }
 
   @Test
-  void givenUnparseableSubmissionTimestamp_whenPostApplication_thenReturnsBadRequest() {
+  void givenUnparseableSubmissionTimestamp_whenPostDraft_thenReturnsBadRequest() {
     ApplicationCreateRequest request =
         validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID());
     Map<String, Object> content = new HashMap<>(request.getApplicationContent());
@@ -1315,7 +1276,7 @@ class PostgresAxonIntegrationTest {
   }
 
   @Test
-  void givenInvalidContentType_whenPostApplication_thenReturnsBadRequest() {
+  void givenInvalidContentType_whenPostDraft_thenReturnsBadRequest() {
     ApplicationCreateRequest request =
         validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID());
     Map<String, Object> content = new HashMap<>(request.getApplicationContent());
@@ -1331,7 +1292,7 @@ class PostgresAxonIntegrationTest {
   }
 
   @Test
-  void givenBeanInvalidRequest_whenPostApplication_thenReturnsBadRequest() {
+  void givenBeanInvalidRequest_whenPostDraft_thenReturnsBadRequest() {
     ApplicationCreateRequest request =
         validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID());
     request.setLaaReference(null);
@@ -1350,7 +1311,8 @@ class PostgresAxonIntegrationTest {
     UUID applyProceedingId = UUID.randomUUID();
     ApplicationCreateRequest request =
         validCreateApplicationRequest(applicationId, applyProceedingId);
-    HttpEntity<ApplicationCreateRequest> entity = new HttpEntity<>(request, headers());
+    HttpEntity<uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest> entity =
+        new HttpEntity<>(SubmittedApplicationFixture.draft(request), headers());
 
     CyclicBarrier barrier = new CyclicBarrier(2);
     ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -1361,7 +1323,9 @@ class PostgresAxonIntegrationTest {
                 try {
                   barrier.await(10, TimeUnit.SECONDS);
                   return restTemplate.postForEntity(
-                      "http://localhost:" + port + "/api/v0/applications", entity, Void.class);
+                      "http://localhost:" + port + "/api/v0/application-drafts",
+                      entity,
+                      Void.class);
                 } catch (Exception e) {
                   throw new RuntimeException(e);
                 }
@@ -1373,7 +1337,9 @@ class PostgresAxonIntegrationTest {
                 try {
                   barrier.await(10, TimeUnit.SECONDS);
                   return restTemplate.postForEntity(
-                      "http://localhost:" + port + "/api/v0/applications", entity, Void.class);
+                      "http://localhost:" + port + "/api/v0/application-drafts",
+                      entity,
+                      Void.class);
                 } catch (Exception e) {
                   throw new RuntimeException(e);
                 }
@@ -1390,8 +1356,7 @@ class PostgresAxonIntegrationTest {
       executor.shutdown();
     }
 
-    // The event store must contain exactly one ApplicationCreatedEvent.
-    projectionAwaiter.awaitApplication(applicationId);
+    // The event store must contain exactly one draft-start event.
     List<Map<String, Object>> events =
         jdbcTemplate.queryForList(
             "SELECT payload_type, sequence_number FROM axon.domain_event_entry "
@@ -1401,7 +1366,7 @@ class PostgresAxonIntegrationTest {
         .singleElement()
         .satisfies(
             event -> {
-              assertThat(event.get("payload_type")).asString().contains("ApplicationCreated");
+              assertThat(event.get("payload_type")).asString().contains("ApplicationDraftStarted");
               assertThat(event.get("sequence_number")).isEqualTo(0L);
             });
   }
@@ -1410,7 +1375,7 @@ class PostgresAxonIntegrationTest {
   void givenConcurrentDecisionsAtSameVersion_whenPatched_thenOnlyOneDecisionIsCommitted()
       throws Exception {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     markReadyForManualDecision(applicationId);
     assignForManualDecision(applicationId);
     UUID proceedingId =
@@ -1462,14 +1427,14 @@ class PostgresAxonIntegrationTest {
                 "SELECT COUNT(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
                 Integer.class,
                 applicationId.toString()))
-        .isEqualTo(4);
+        .isEqualTo(5);
   }
 
   @Test
   void givenConcurrentManualReadinessAtSameVersion_whenPatched_thenOnlyOneOutcomeIsCommitted()
       throws Exception {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     projectionAwaiter.awaitApplication(applicationId);
     ManualOutcomeRequest request = new ManualOutcomeRequest(AutoGrantOutcome.MANUAL);
     HttpEntity<ManualOutcomeRequest> entity = new HttpEntity<>(request, headers());
@@ -1507,7 +1472,7 @@ class PostgresAxonIntegrationTest {
                 "SELECT COUNT(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
                 Integer.class,
                 applicationId.toString()))
-        .isEqualTo(2);
+        .isEqualTo(3);
   }
 
   private void markReadyForManualDecision(UUID applicationId) {
@@ -1573,12 +1538,9 @@ class PostgresAxonIntegrationTest {
     assertUnauthorized(HttpMethod.GET, "/api/v0/applications/" + applicationId + "/notes", null);
     assertUnauthorized(
         HttpMethod.GET, "/api/v0/applications/" + applicationId + "/history-search", null);
+    assertUnauthorized(HttpMethod.POST, "/api/v0/application-drafts", null);
     assertUnauthorized(
-        HttpMethod.POST,
-        "/api/v0/applications",
-        validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID()));
-    assertUnauthorized(
-        HttpMethod.PATCH, "/api/v0/applications/" + applicationId, submittedUpdateBody());
+        HttpMethod.POST, "/api/v0/application-drafts/" + applicationId + "/submit", null);
     assertUnauthorized(
         HttpMethod.PATCH, "/api/v0/applications/" + applicationId + "/decision", decisionBody());
     assertUnauthorized(
@@ -1600,12 +1562,9 @@ class PostgresAxonIntegrationTest {
     assertForbidden(HttpMethod.GET, "/api/v0/applications/" + applicationId + "/notes", null);
     assertForbidden(
         HttpMethod.GET, "/api/v0/applications/" + applicationId + "/history-search", null);
+    assertForbidden(HttpMethod.POST, "/api/v0/application-drafts", null);
     assertForbidden(
-        HttpMethod.POST,
-        "/api/v0/applications",
-        validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID()));
-    assertForbidden(
-        HttpMethod.PATCH, "/api/v0/applications/" + applicationId, submittedUpdateBody());
+        HttpMethod.POST, "/api/v0/application-drafts/" + applicationId + "/submit", null);
     assertForbidden(
         HttpMethod.PATCH, "/api/v0/applications/" + applicationId + "/decision", decisionBody());
     assertForbidden(
@@ -1616,12 +1575,6 @@ class PostgresAxonIntegrationTest {
         HttpMethod.POST,
         "/api/v0/applications/" + applicationId + "/notes",
         new CreateNoteRequest("note"));
-  }
-
-  private ApplicationUpdateRequest submittedUpdateBody() {
-    ApplicationCreateRequest submitted =
-        validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID());
-    return submittedUpdate(submitted);
   }
 
   private MakeDecisionRequest decisionBody() {
@@ -1670,42 +1623,28 @@ class PostgresAxonIntegrationTest {
 
   private ResponseEntity<Void> post(ApplicationCreateRequest request, HttpHeaders headers) {
     return restTemplate.postForEntity(
-        "http://localhost:" + port + "/api/v0/applications",
-        new HttpEntity<>(request, headers),
+        "http://localhost:" + port + "/api/v0/application-drafts",
+        new HttpEntity<>(SubmittedApplicationFixture.draft(request), headers),
         Void.class);
   }
 
   private ResponseEntity<String> post(
       ApplicationCreateRequest request, HttpHeaders headers, Class<String> responseType) {
     return restTemplate.postForEntity(
-        "http://localhost:" + port + "/api/v0/applications",
-        new HttpEntity<>(request, headers),
+        "http://localhost:" + port + "/api/v0/application-drafts",
+        new HttpEntity<>(SubmittedApplicationFixture.draft(request), headers),
         responseType);
   }
 
-  private ApplicationCreateRequest inProgress(ApplicationCreateRequest submitted) {
-    return submitted.toBuilder().status(ApplicationStatus.APPLICATION_IN_PROGRESS).build();
-  }
-
-  private ApplicationUpdateRequest submittedUpdate(ApplicationCreateRequest submitted) {
-    return new ApplicationUpdateRequest()
-        .status(ApplicationStatus.APPLICATION_SUBMITTED)
-        .applicationContent(submitted.getApplicationContent());
-  }
-
-  private ResponseEntity<Void> patchSubmitted(
-      UUID applicationId, ApplicationCreateRequest submitted) {
-    return restTemplate.exchange(
-        "http://localhost:" + port + "/api/v0/applications/" + applicationId,
-        HttpMethod.PATCH,
-        new HttpEntity<>(submittedUpdate(submitted), headers()),
-        Void.class);
+  private UUID createSubmitted(ApplicationCreateRequest request, HttpHeaders headers) {
+    return SubmittedApplicationFixture.create(
+        restTemplate, "http://localhost:" + port, headers, request);
   }
 
   @Test
   void givenExistingApplication_whenCreateNote_thenReturns204AndPersistsNoteInApplicationData() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     projectionAwaiter.awaitApplication(applicationId);
 
     ResponseEntity<Void> response =
@@ -1734,7 +1673,7 @@ class PostgresAxonIntegrationTest {
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT convert_from(payload, 'UTF8') FROM axon.domain_event_entry"
-                    + " WHERE aggregate_identifier = ? AND sequence_number = 1",
+                    + " WHERE aggregate_identifier = ? AND sequence_number = 2",
                 String.class,
                 applicationId.toString()))
         .contains("applicationDataVersion")
@@ -1767,7 +1706,7 @@ class PostgresAxonIntegrationTest {
   @Test
   void givenAssignedApplication_whenUnassigned_thenHistoryRecordsAuthenticatedCaseworker() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     projectionAwaiter.awaitApplication(applicationId);
     markReadyForManualDecision(applicationId);
 
@@ -1817,13 +1756,13 @@ class PostgresAxonIntegrationTest {
   @Test
   void givenErasedSubmittedContent_whenCreateNote_thenReturns404WithoutWriting() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     projectionAwaiter.awaitApplication(applicationId);
     assertThat(
             jdbcTemplate.update(
                 "UPDATE axon.event_content SET content = '{}'::jsonb, erased_at = now()"
                     + " WHERE event_id = (SELECT event_identifier FROM axon.domain_event_entry"
-                    + " WHERE aggregate_identifier = ? AND sequence_number = 0)",
+                    + " WHERE aggregate_identifier = ? AND sequence_number = 1)",
                 applicationId.toString()))
         .isOne();
 
@@ -1858,7 +1797,7 @@ class PostgresAxonIntegrationTest {
   @Test
   void givenApplicationWithNote_whenGetNotes_thenReturnsNoteInResponse() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     projectionAwaiter.awaitApplication(applicationId);
 
     restTemplate.exchange(
@@ -1894,7 +1833,7 @@ class PostgresAxonIntegrationTest {
   @Test
   void givenApplicationWithPriorAuthority_whenGetHistory_thenReturnsPriorAuthoritiesSection() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     projectionAwaiter.awaitApplication(applicationId);
 
     restTemplate.exchange(
@@ -1964,7 +1903,7 @@ class PostgresAxonIntegrationTest {
   void
       givenSubmittedPriorAuthorityAssignedToCaseworker_whenGetHistory_thenIncludesAssignmentEvent() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     projectionAwaiter.awaitApplication(applicationId);
 
     restTemplate.exchange(
@@ -2047,7 +1986,7 @@ class PostgresAxonIntegrationTest {
   void
       givenAssignedPriorAuthorityUnassignedFromCaseworker_whenGetHistory_thenIncludesUnassignmentEvent() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     projectionAwaiter.awaitApplication(applicationId);
 
     restTemplate.exchange(
@@ -2169,7 +2108,7 @@ class PostgresAxonIntegrationTest {
   void
       givenSubmittedPriorAuthorityReassignedToDifferentCaseworker_whenGetHistory_thenIncludesAllAssignmentEvents() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     projectionAwaiter.awaitApplication(applicationId);
 
     restTemplate.exchange(
@@ -2294,7 +2233,7 @@ class PostgresAxonIntegrationTest {
   void
       givenMultiplePriorAuthoritiesWithOneAssigned_whenGetHistory_thenAssignmentEventAttachedToCorrectGroup() {
     UUID applicationId = UUID.randomUUID();
-    applicationId(post(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()));
+    createSubmitted(validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers());
     projectionAwaiter.awaitApplication(applicationId);
 
     restTemplate.exchange(
@@ -2464,7 +2403,7 @@ class PostgresAxonIntegrationTest {
     assertThat(response.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
     assertThat(response.getHeaders().getLocation()).isNotNull();
     return UUID.fromString(
-        response.getHeaders().getLocation().getPath().replace("/api/v0/applications/", ""));
+        response.getHeaders().getLocation().getPath().replace("/api/v0/application-drafts/", ""));
   }
 
   private Map<String, Object> firstProceeding(Map<String, Object> applicationContent) {

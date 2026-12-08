@@ -74,6 +74,7 @@ import uk.gov.justice.laa.dstew.access.model.UploadPriorAuthorityDocumentRespons
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.version.VersionToken;
 import util.ProjectionAwaiter;
 
@@ -1651,13 +1652,11 @@ class PriorAuthorityDraftIntegrationTest {
   }
 
   private void createApplication(UUID applicationId, UUID applyProceedingId) {
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, applyProceedingId), headers()),
-            Void.class);
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate,
+        "http://localhost:" + port,
+        headers(),
+        validCreateApplicationRequest(applicationId, applyProceedingId));
   }
 
   private UUID grantedApplication() {

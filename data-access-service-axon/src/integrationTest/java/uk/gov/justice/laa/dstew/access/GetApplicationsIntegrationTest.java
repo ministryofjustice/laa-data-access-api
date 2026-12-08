@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +36,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import uk.gov.justice.laa.dstew.access.command.application.update.UpdateApplicationCommand;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityResult;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
 import uk.gov.justice.laa.dstew.access.model.ApplicationLinkRequest;
@@ -42,7 +44,6 @@ import uk.gov.justice.laa.dstew.access.model.ApplicationLinkType;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationSummary;
 import uk.gov.justice.laa.dstew.access.model.ApplicationSummaryResponse;
-import uk.gov.justice.laa.dstew.access.model.ApplicationUpdateRequest;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantedOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.model.CreatePriorAuthorityDraftRequest;
@@ -56,6 +57,7 @@ import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuery;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.FindPriorAuthorityByPriorAuthorityIdQuery;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /** Full HTTP/Postgres/Axon integration tests for the GET /applications (list) endpoint. */
 @Testcontainers
@@ -75,6 +77,8 @@ class GetApplicationsIntegrationTest {
   @Autowired private TestRestTemplate restTemplate;
 
   @Autowired private QueryGateway queryGateway;
+
+  @Autowired private CommandGateway commandGateway;
 
   @Autowired private JdbcTemplate jdbcTemplate;
 
@@ -149,14 +153,8 @@ class GetApplicationsIntegrationTest {
         List.of(Map.of("opponentType", "INDIVIDUAL", "firstName", "Rae", "lastName", "Opponent")));
     request.setApplicationContent(content);
     request.setLaaReference("DETAIL-" + applicationId);
-    assertThat(
-            restTemplate
-                .postForEntity(
-                    "http://localhost:" + port + "/api/v0/applications",
-                    new HttpEntity<>(request, headers()),
-                    Void.class)
-                .getStatusCode())
-        .isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate, "http://localhost:" + port, headers(), request);
     awaitApplicationProjection(applicationId);
 
     ResponseEntity<ApplicationResponse> response = getApplication(applicationId);
@@ -175,7 +173,7 @@ class GetApplicationsIntegrationTest {
             "SELECT submitted_at FROM axon.application_current_state WHERE application_id = ?",
             Instant.class,
             applicationId);
-    assertThat(createdAt).isEqualTo(submittedAt);
+    assertThat(createdAt).isBeforeOrEqualTo(submittedAt);
     assertThat(detail.getCreatedAt().toInstant()).isEqualTo(createdAt);
     assertThat(detail.getSubmittedAt().toInstant()).isEqualTo(submittedAt);
     assertThat(detail.getClient().getFirstName()).isEqualTo("Ada");
@@ -516,13 +514,8 @@ class GetApplicationsIntegrationTest {
         new HashMap<>(validApplicationContent(applicationId, UUID.randomUUID()));
     updatedContent.put(
         "provider", Map.of("officeCode", "2B002C", "contactEmail", "provider@example.com"));
-    ResponseEntity<Void> update =
-        restTemplate.exchange(
-            "http://localhost:" + port + "/api/v0/applications/" + applicationId,
-            HttpMethod.PATCH,
-            new HttpEntity<>(new ApplicationUpdateRequest(updatedContent), headers()),
-            Void.class);
-    assertThat(update.getStatusCode()).isIn(HttpStatus.NO_CONTENT, HttpStatus.ACCEPTED);
+    commandGateway.sendAndWait(
+        new UpdateApplicationCommand(applicationId, null, updatedContent, Instant.now()));
     awaitApplicationProjectionVersion(applicationId, 1L);
 
     ResponseEntity<String> noLongerVisible =
@@ -676,22 +669,16 @@ class GetApplicationsIntegrationTest {
   }
 
   private void createApplication(UUID applicationId) {
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class);
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate,
+        "http://localhost:" + port,
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
   }
 
   private void create(ApplicationCreateRequest request) {
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(request, headers()),
-            Void.class);
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate, "http://localhost:" + port, headers(), request);
   }
 
   private ApplicationCreateRequest applicationWithClient(
@@ -709,15 +696,11 @@ class GetApplicationsIntegrationTest {
 
   private UUID createApplication(String officeCode, String laaReference) {
     UUID applicationId = UUID.randomUUID();
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(
-                    applicationId, UUID.randomUUID(), officeCode, laaReference),
-                headers()),
-            Void.class);
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate,
+        "http://localhost:" + port,
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID(), officeCode, laaReference));
     return applicationId;
   }
 

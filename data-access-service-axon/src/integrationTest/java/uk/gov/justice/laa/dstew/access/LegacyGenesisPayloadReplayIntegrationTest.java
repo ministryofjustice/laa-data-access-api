@@ -53,6 +53,7 @@ import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 import uk.gov.justice.laa.dstew.access.testutils.EventTypeNames;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /**
  * ADR 0006 rollout without a data reset: events stored before their genesis field existed must
@@ -166,13 +167,11 @@ class LegacyGenesisPayloadReplayIntegrationTest extends BaseIntegrationTest {
   }
 
   private void createApplication(UUID applicationId) {
-    ResponseEntity<Void> created =
-        restTemplate.postForEntity(
-            url("/api/v0/applications"),
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class);
-    assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate,
+        url(""),
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
   }
 
   private void autoGrantOutcome(UUID applicationId, Object outcome) {

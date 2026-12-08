@@ -44,6 +44,7 @@ import uk.gov.justice.laa.dstew.access.model.PriorAuthorityType;
 import uk.gov.justice.laa.dstew.access.model.SavePriorAuthorityDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.TimeRequested;
 import uk.gov.justice.laa.dstew.access.model.WorkListAssignRequest;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import util.ProjectionAwaiter;
 
 /** Full HTTP/Postgres/Axon integration tests for Prior Authority decision handling. */
@@ -604,13 +605,11 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
 
   private UUID grantedApplication() {
     var applicationId = UUID.randomUUID();
-    var createResponse =
-        restTemplate.postForEntity(
-            url("/api/v0/applications"),
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class);
-    assertThat(createResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate,
+        url(""),
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
     projectionAwaiter.awaitApplication(applicationId);
 
     var grantResponse =

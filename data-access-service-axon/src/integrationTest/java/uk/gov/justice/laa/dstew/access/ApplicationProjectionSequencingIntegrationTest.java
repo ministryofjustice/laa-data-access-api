@@ -25,9 +25,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.testcontainers.junit.jupiter.Container;
@@ -52,6 +50,7 @@ import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuer
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexProjection;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 
 @Testcontainers
@@ -354,15 +353,8 @@ class ApplicationProjectionSequencingIntegrationTest {
     headers.set("X-Service-Name", "CIVIL_APPLY");
     headers.set("X-Schema-Version", "1");
     headers.setBearerAuth(TestJwtDecoderConfig.BEARER_TOKEN);
-    assertThat(
-            restTemplate
-                .postForEntity(
-                    "/api/v0/applications",
-                    new HttpEntity<>(
-                        validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers),
-                    Void.class)
-                .getStatusCode())
-        .isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    SubmittedApplicationFixture.create(
+        restTemplate, "", headers, validCreateApplicationRequest(applicationId, UUID.randomUUID()));
   }
 
   @TestConfiguration

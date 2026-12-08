@@ -1,7 +1,6 @@
 package uk.gov.justice.laa.dstew.access;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.validCreateApplicationRequest;
 
 import java.util.List;
 import java.util.Map;
@@ -22,9 +21,6 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
-import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
-import uk.gov.justice.laa.dstew.access.model.ApplicationUpdateRequest;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
 import uk.gov.justice.laa.dstew.access.model.CreateNoteRequest;
 import uk.gov.justice.laa.dstew.access.model.DecisionStatus;
@@ -72,16 +68,14 @@ class SecurityIntegrationTest {
         HttpMethod.GET,
         "/api/v0/prior-authorities/" + applicationId + "/documents/" + UUID.randomUUID(),
         null);
+    assertUnauthorized(HttpMethod.POST, "/api/v0/application-drafts", null);
     assertUnauthorized(
-        HttpMethod.POST,
-        "/api/v0/applications",
-        validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID()));
+        HttpMethod.POST, "/api/v0/application-drafts/" + applicationId + "/submit", null);
     assertUnauthorized(HttpMethod.GET, "/api/v0/applications/" + applicationId, null);
     assertUnauthorized(
         HttpMethod.GET, "/api/v0/applications/" + applicationId + "/certificate", null);
     assertUnauthorized(
         HttpMethod.GET, "/api/v0/applications/" + applicationId + "/history-search", null);
-    assertUnauthorized(HttpMethod.PATCH, "/api/v0/applications/" + applicationId, updateRequest());
     assertUnauthorized(
         HttpMethod.PATCH, "/api/v0/applications/" + applicationId + "/decision", decisionRequest());
     assertUnauthorized(
@@ -108,10 +102,9 @@ class SecurityIntegrationTest {
         HttpMethod.GET,
         "/api/v0/prior-authorities/" + applicationId + "/documents/" + UUID.randomUUID(),
         null);
+    assertForbidden(HttpMethod.POST, "/api/v0/application-drafts", null);
     assertForbidden(
-        HttpMethod.POST,
-        "/api/v0/applications",
-        validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID()));
+        HttpMethod.POST, "/api/v0/application-drafts/" + applicationId + "/submit", null);
     assertForbidden(HttpMethod.GET, "/api/v0/applications/" + applicationId, null);
     assertForbidden(HttpMethod.GET, "/api/v0/applications/" + applicationId + "/certificate", null);
     assertForbidden(
@@ -120,7 +113,6 @@ class SecurityIntegrationTest {
         Map.of("certificate", "value"));
     assertForbidden(
         HttpMethod.GET, "/api/v0/applications/" + applicationId + "/history-search", null);
-    assertForbidden(HttpMethod.PATCH, "/api/v0/applications/" + applicationId, updateRequest());
     assertForbidden(
         HttpMethod.PATCH, "/api/v0/applications/" + applicationId + "/decision", decisionRequest());
     assertForbidden(
@@ -150,14 +142,6 @@ class SecurityIntegrationTest {
             new HttpEntity<>(headers));
 
     assertThat(priorAuthorityResponse.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-  }
-
-  private ApplicationUpdateRequest updateRequest() {
-    ApplicationCreateRequest submitted =
-        validCreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID());
-    return new ApplicationUpdateRequest()
-        .status(ApplicationStatus.APPLICATION_SUBMITTED)
-        .applicationContent(submitted.getApplicationContent());
   }
 
   private MakeDecisionRequest decisionRequest() {
