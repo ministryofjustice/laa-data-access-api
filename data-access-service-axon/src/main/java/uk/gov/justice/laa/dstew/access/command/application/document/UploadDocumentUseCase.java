@@ -11,7 +11,7 @@ import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraf
 import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
-import uk.gov.justice.laa.dstew.access.security.ApplicationDraftAccess;
+import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 
@@ -43,16 +43,16 @@ public class UploadDocumentUseCase {
    * @param file the file to upload
    * @return the upload response from SDS containing the file key and checksum
    */
+  @AllowApiCaseworker
   public SdsUploadResult execute(UUID applicationId, MultipartFile file) {
-    ApplicationDraftAccess.requireAccess();
     requireDraft(applicationId);
     return sdsService.saveFile(applicationId, file);
   }
 
   /** Uploads a file to SDS and records its non-filename metadata against the Application. */
+  @AllowApiCaseworker
   public DocumentUploadResult execute(
       UUID applicationId, MultipartFile file, String documentType, String sourceService) {
-    ApplicationDraftAccess.requireAccess();
     requireDraft(applicationId);
     UUID documentId = UUID.randomUUID();
     Instant uploadedAt = Instant.now();

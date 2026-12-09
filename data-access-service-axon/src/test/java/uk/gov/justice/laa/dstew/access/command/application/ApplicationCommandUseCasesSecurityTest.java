@@ -19,7 +19,6 @@ import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfigur
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -75,10 +74,8 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
     assertDenied(() -> makeApplicationDecisionUseCase.execute(null));
     assertDenied(() -> createNoteUseCase.execute(null));
     assertDenied(() -> makePriorAuthorityDecisionUseCase.execute(null));
-    assertThatExceptionOfType(AccessDeniedException.class)
-        .isThrownBy(() -> uploadDocumentUseCase.execute(null, null));
-    assertThatExceptionOfType(AccessDeniedException.class)
-        .isThrownBy(() -> uploadDocumentUseCase.execute(null, null, null, null));
+    assertDenied(() -> uploadDocumentUseCase.execute(null, null));
+    assertDenied(() -> uploadDocumentUseCase.execute(null, null, null, null));
 
     verifyNoInteractions(dispatcher, projectionGateway, sdsService, queryGateway);
   }
@@ -93,17 +90,15 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
     assertDenied(() -> makeApplicationDecisionUseCase.execute(null));
     assertDenied(() -> createNoteUseCase.execute(null));
     assertDenied(() -> makePriorAuthorityDecisionUseCase.execute(null));
-    assertThatExceptionOfType(AccessDeniedException.class)
-        .isThrownBy(() -> uploadDocumentUseCase.execute(null, null));
-    assertThatExceptionOfType(AccessDeniedException.class)
-        .isThrownBy(() -> uploadDocumentUseCase.execute(null, null, null, null));
+    assertDenied(() -> uploadDocumentUseCase.execute(null, null));
+    assertDenied(() -> uploadDocumentUseCase.execute(null, null, null, null));
 
     verifyNoInteractions(dispatcher, projectionGateway, sdsService, queryGateway);
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"access_as_provider", "access_as_user"})
-  void givenDelegatedScopeWithoutCaseworkerRole_whenUploadingDraft_thenAllowed(String scope) {
+  void givenDelegatedScopeWithoutCaseworkerRole_whenUploadingDraft_thenDenied(String scope) {
     Jwt jwt =
         Jwt.withTokenValue("token")
             .header("alg", "none")
@@ -111,13 +106,25 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
             .claim("scp", scope)
             .build();
     SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+
+    assertDenied(() -> uploadDocumentUseCase.execute(null, null));
+    assertDenied(() -> uploadDocumentUseCase.execute(null, null, null, null));
+
+    verifyNoInteractions(dispatcher, projectionGateway, sdsService, queryGateway);
+  }
+
+  @Test
+  void givenCaseworkerRole_whenUploadingDraft_thenAllowed() {
+    setSecurityContext(CASEWORKER_ROLE);
     UUID id = UUID.randomUUID();
     var file = new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
+    var uploadResult = new SdsUploadResult(null, null, "checksum");
     when(queryGateway.query(new ApplicationDraftExistsQuery(id), Boolean.class))
         .thenReturn(CompletableFuture.completedFuture(true));
-    when(sdsService.saveEvidenceFile(eq(id), any(), eq(file)))
-        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    when(sdsService.saveFile(id, file)).thenReturn(uploadResult);
+    when(sdsService.saveEvidenceFile(eq(id), any(), eq(file))).thenReturn(uploadResult);
 
+    assertThat(uploadDocumentUseCase.execute(id, file)).isEqualTo(uploadResult);
     assertThat(
             uploadDocumentUseCase.execute(id, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY").documentId())
         .isNotNull();

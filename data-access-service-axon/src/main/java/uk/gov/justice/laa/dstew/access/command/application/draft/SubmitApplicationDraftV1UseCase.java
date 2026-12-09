@@ -5,7 +5,6 @@ import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.query.ProjectionReadinessGateway;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationSubmissionProjectedQuery;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
-import uk.gov.justice.laa.dstew.access.security.ApplicationDraftAccess;
 
 /**
  * Dispatches a v1 submit-draft command, waiting for the projection to confirm the Application is
@@ -26,7 +25,6 @@ public class SubmitApplicationDraftV1UseCase {
   /** Dispatches the submit command and reports whether the projection became readable. */
   @AllowApiCaseworker
   public boolean submit(SubmitApplicationDraftV1Command command) {
-    ApplicationDraftAccess.requireAccess();
     return projectionGateway.awaitProjection(
         new ApplicationSubmissionProjectedQuery(command.applicationId()),
         () -> dispatcher.dispatch(command));

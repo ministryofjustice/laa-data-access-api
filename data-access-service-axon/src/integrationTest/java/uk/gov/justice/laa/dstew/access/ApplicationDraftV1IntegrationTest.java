@@ -526,9 +526,9 @@ class ApplicationDraftV1IntegrationTest {
     var first = Map.<String, Object>of("draftVersion", 0, "applicationContent", Map.of("value", 1));
     var stale = Map.<String, Object>of("draftVersion", 0, "applicationContent", Map.of("value", 2));
     assertThat(update(id, first, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-    assertThat(update(id, first, TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN).getStatusCode())
+    assertThat(update(id, first, TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
-    assertThat(update(id, first, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+    assertThat(update(id, first, TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.OK);
     assertThat(update(id, stale, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.CONFLICT);
@@ -894,7 +894,7 @@ class ApplicationDraftV1IntegrationTest {
   }
 
   @Test
-  void draftDocumentsAllowDelegatedAccessAcrossOfficesButRejectUnscopedCallers() {
+  void draftDocumentsAllowDelegatedReadsAndCaseworkerWritesButRejectOtherServices() {
     ResponseEntity<String> created =
         create(
             Map.of("applicationContent", Map.of("provider", Map.of("officeCode", "1A001B"))),
@@ -948,12 +948,28 @@ class ApplicationDraftV1IntegrationTest {
                       byte[].class)
                   .getStatusCode())
           .isEqualTo(HttpStatus.FORBIDDEN);
+      assertThat(
+              restTemplate
+                  .exchange(
+                      documentsUrl + "/" + documentId,
+                      HttpMethod.GET,
+                      new HttpEntity<>(headers(TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN)),
+                      byte[].class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.FORBIDDEN);
     }
     HttpHeaders unscoped = headers(TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN);
     unscoped.setContentType(MediaType.MULTIPART_FORM_DATA);
     assertThat(
             restTemplate
                 .postForEntity(documentsUrl, new HttpEntity<>(body, unscoped), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+    HttpHeaders otherService = headers(TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN);
+    otherService.setContentType(MediaType.MULTIPART_FORM_DATA);
+    assertThat(
+            restTemplate
+                .postForEntity(documentsUrl, new HttpEntity<>(body, otherService), String.class)
                 .getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
   }
@@ -964,6 +980,12 @@ class ApplicationDraftV1IntegrationTest {
             create(
                     Map.of("applicationContent", Map.of()),
                     TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+    assertThat(
+            create(
+                    Map.of("applicationContent", Map.of()),
+                    TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
     ResponseEntity<String> created =
@@ -977,6 +999,8 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(get(location, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.OK);
     assertThat(get(location, TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(get(location, TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
     assertThat(get(location, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
   }

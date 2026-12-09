@@ -6,7 +6,6 @@ import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.query.ProjectionReadinessGateway;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationProjectionExistsQuery;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
-import uk.gov.justice.laa.dstew.access.security.ApplicationDraftAccess;
 
 /**
  * Dispatches a v1 create-draft command and waits for the projection to confirm the draft is
@@ -27,7 +26,6 @@ public class CreateApplicationDraftV1UseCase {
   /** Dispatches the create command and reports whether the projection became readable. */
   @AllowApiCaseworker
   public ApplicationDraftSaveResult execute(CreateApplicationDraftV1Command command) {
-    ApplicationDraftAccess.requireAccess();
     AtomicLong draftVersion = new AtomicLong();
     boolean projected =
         projectionGateway.awaitProjection(

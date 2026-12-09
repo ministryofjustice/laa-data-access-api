@@ -11,7 +11,6 @@ import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationDocumentQuery;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.EvidenceDocumentDownload;
-import uk.gov.justice.laa.dstew.access.security.ApplicationDraftAccess;
 import uk.gov.justice.laa.dstew.access.security.EffectiveAuthorizationProvider;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 
@@ -41,7 +40,6 @@ public class DownloadApplicationDocumentUseCase {
             .join();
     EvidenceDocument document;
     if (draft.openDraft()) {
-      ApplicationDraftAccess.requireAccess();
       document = draft.document();
     } else {
       if (!authorization.hasAppRole("LAA_CASEWORKER") || !authorization.hasName()) {
