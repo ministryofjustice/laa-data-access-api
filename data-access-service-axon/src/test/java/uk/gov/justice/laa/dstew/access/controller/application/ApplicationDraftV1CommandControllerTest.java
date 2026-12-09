@@ -60,7 +60,7 @@ class ApplicationDraftV1CommandControllerTest {
 
   @ParameterizedTest
   @CsvSource({"true,201", "false,202"})
-  void saveApplicationDraftReturnsStatusReflectingProjectionAndDraftVersion(
+  void saveApplicationDraftReturnsStatusReflectingProjectionAndApplicationVersion(
       boolean projected, int expectedStatus) {
     UUID applicationId = UUID.randomUUID();
     var request =
@@ -79,11 +79,11 @@ class ApplicationDraftV1CommandControllerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.valueOf(expectedStatus));
     assertThat(response.getBody().getApplicationId()).isEqualTo(applicationId);
-    assertThat(response.getBody().getDraftVersion()).isZero();
+    assertThat(response.getBody().getVersion()).isZero();
   }
 
   @Test
-  void updateApplicationDraftReturnsOkWithNewDraftVersion() {
+  void updateApplicationDraftReturnsOkWithNewApplicationVersion() {
     UUID applicationId = UUID.randomUUID();
     var request =
         new UpdateApplicationDraftV1Request()
@@ -100,7 +100,7 @@ class ApplicationDraftV1CommandControllerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody().getApplicationId()).isEqualTo(applicationId);
-    assertThat(response.getBody().getDraftVersion()).isEqualTo(3L);
+    assertThat(response.getBody().getVersion()).isEqualTo(3L);
   }
 
   @ParameterizedTest
@@ -108,7 +108,7 @@ class ApplicationDraftV1CommandControllerTest {
   void submitApplicationDraftReturnsStatusReflectingProjection(
       boolean projected, int expectedStatus) {
     UUID applicationId = UUID.randomUUID();
-    var request = new SubmitApplicationDraftV1Request().draftVersion(0L);
+    var request = new SubmitApplicationDraftV1Request().version(0L);
     var command = new SubmitApplicationDraftV1Command(applicationId, Instant.now(), 0L, null);
     when(mapper.toSubmitCommand(applicationId, 0L, null)).thenReturn(command);
     when(submitUseCase.submit(command)).thenReturn(projected);

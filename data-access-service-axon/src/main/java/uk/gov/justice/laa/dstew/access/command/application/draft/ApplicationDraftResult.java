@@ -8,15 +8,11 @@ public record ApplicationDraftResult(
     UUID applicationId,
     Map<String, Object> applicationContent,
     Map<String, Object> stash,
-    long draftVersion) {
+    long version) {
   public static final ApplicationDraftResult NONE = new ApplicationDraftResult(null, null, null, 0);
 
   @Override
   public String toString() {
-    return "ApplicationDraftResult[applicationId="
-        + applicationId
-        + ", draftVersion="
-        + draftVersion
-        + "]";
+    return "ApplicationDraftResult[applicationId=" + applicationId + ", version=" + version + "]";
   }
 }

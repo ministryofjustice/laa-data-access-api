@@ -35,7 +35,6 @@ public class ApplicationState {
   List<DocumentMetadata> uploadedDocuments = new ArrayList<>();
   String laaReference;
   boolean versionedDraft;
-  long draftVersion;
   @Nullable Map<String, Object> draftStash;
 
   @Getter(AccessLevel.NONE)

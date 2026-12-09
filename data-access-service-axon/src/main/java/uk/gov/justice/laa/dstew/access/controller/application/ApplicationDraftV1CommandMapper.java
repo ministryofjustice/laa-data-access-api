@@ -50,21 +50,21 @@ public class ApplicationDraftV1CommandMapper {
         Instant.now(),
         request.getPotentialDuplicates(),
         request.getStash(),
-        request.getDraftVersion(),
+        request.getVersion(),
         caller);
   }
 
   /** Creates a submit command for the given v1 draft. */
   public SubmitApplicationDraftV1Command toSubmitCommand(
-      UUID applicationId, Long draftVersion, AuthenticatedCaller caller) {
-    return new SubmitApplicationDraftV1Command(applicationId, Instant.now(), draftVersion, caller);
+      UUID applicationId, Long version, AuthenticatedCaller caller) {
+    return new SubmitApplicationDraftV1Command(applicationId, Instant.now(), version, caller);
   }
 
   private String serialiseBusinessRequest(Object request) {
     try {
       ObjectNode node = objectMapper.valueToTree(request);
       node.remove(STASH_FIELD);
-      node.remove("draftVersion");
+      node.remove("version");
       return objectMapper.writeValueAsString(node);
     } catch (JacksonException exception) {
       throw new IllegalStateException("Unable to serialise draft request", exception);

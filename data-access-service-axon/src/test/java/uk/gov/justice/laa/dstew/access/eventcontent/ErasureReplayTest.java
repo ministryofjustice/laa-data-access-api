@@ -205,7 +205,7 @@ class ErasureReplayTest {
             Map.of("applicant", "updated private name"),
             List.of(),
             Map.of("errors", "temporary"));
-    List<Object> history = List.of(draftStarted("fingerprint"), upload, replacement, created());
+    List<Object> history = List.of(draftStarted("fingerprint"), upload, replacement, created(1L));
 
     ApplicationState full = fold(new ApplicationState(), ApplicationEvolve.class, history);
     ApplicationState erasedUpload =
@@ -216,7 +216,7 @@ class ErasureReplayTest {
                 history.getFirst(),
                 separator.erase(EventTypeNames.of(upload.getClass()), upload),
                 replacement,
-                created()));
+                created(1L)));
     ApplicationState erased = fold(new ApplicationState(), ApplicationEvolve.class, erase(history));
 
     assertThat(full.content().orElseThrow().documentFilenames())
@@ -237,7 +237,7 @@ class ErasureReplayTest {
         .isEqualTo(full);
     assertThat(erased.content()).isEmpty();
     assertThat(erased.isSubmissionRecorded()).isTrue();
-    assertThat(erased.getDraftVersion()).isEqualTo(1L);
+    assertThat(erased.getApplicationVersion()).isEqualTo(1L);
     assertSameDecision(
         full,
         erased,
@@ -394,9 +394,14 @@ class ErasureReplayTest {
   }
 
   private ApplicationCreatedEvent created() {
+    return created(0L);
+  }
+
+  private ApplicationCreatedEvent created(long applicationVersion) {
     return new ApplicationCreatedEvent(
         applicationId,
         0L,
+        applicationVersion,
         "fingerprint",
         "APPLICATION_SUBMITTED",
         1,

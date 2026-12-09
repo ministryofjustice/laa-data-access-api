@@ -90,7 +90,7 @@ public class WorkListProjection {
             event.applicationId(),
             null,
             event.occurredAt(),
-            0L,
+            event.applicationVersion(),
             message.identifier().hashCode());
     item.setAutoGranted(AutoGrantedState.PENDING);
     item.setApplicationStatus(event.status());

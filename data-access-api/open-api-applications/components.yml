@@ -168,7 +168,7 @@ components:
       required:
         - applicationId
         - applicationContent
-        - draftVersion
+        - version
       properties:
         applicationId:
           type: string
@@ -183,10 +183,11 @@ components:
           description: >-
             Opaque data stored by the calling service while drafting, for its own use.
             Not validated, interpreted or exposed to other consumers. Deleted on submit.
-        draftVersion:
+        version:
           type: integer
           format: int64
           minimum: 0
+          description: Current application version, used to protect changes before and after submission
 
     ApplicationResponse:
       type: object
@@ -476,28 +477,28 @@ components:
       allOf:
         - type: object
           properties:
-            draftVersion:
+            version:
               type: integer
               format: int64
               minimum: 0
-              description: Last-read draft version; required to update the draft.
+              description: Last-read application version; required to update the draft.
         - $ref: "#/components/schemas/SaveApplicationDraftV1Request"
 
     SubmitApplicationDraftV1Request:
       type: object
       properties:
-        draftVersion:
+        version:
           type: integer
           format: int64
           minimum: 0
-          description: Last-read draft version.
+          description: Last-read application version.
 
     SaveApplicationDraftV1Response:
       type: object
       required:
         - applicationId
         - savedAt
-        - draftVersion
+        - version
       properties:
         applicationId:
           type: string
@@ -505,11 +506,11 @@ components:
         savedAt:
           type: string
           format: date-time
-        draftVersion:
+        version:
           type: integer
           format: int64
           minimum: 0
-          description: Current optimistic-lock version of the draft after this write.
+          description: Current application version after this write.
 
     ApplicationLinkType:
       type: string

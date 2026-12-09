@@ -252,7 +252,7 @@ public class ApplicationProjection {
             .applicationId(event.applicationId())
             .status(event.status())
             .applicationDataVersion(event.applicationDataVersion())
-            .applicationVersion(0L)
+            .applicationVersion(event.applicationVersion())
             .schemaVersion(event.schemaVersion())
             .createdAt(existing == null ? event.occurredAt() : existing.getCreatedAt())
             .submittedAt(event.occurredAt())

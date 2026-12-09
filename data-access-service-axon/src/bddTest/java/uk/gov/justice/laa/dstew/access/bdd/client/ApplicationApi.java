@@ -32,9 +32,9 @@ public final class ApplicationApi {
   }
 
   /** Submits the V1 draft at the supplied version. */
-  public ApiResponse submitDraftV1(UUID applicationId, long draftVersion) {
+  public ApiResponse submitDraftV1(UUID applicationId, long version) {
     return apiClient.post(
-        "/api/v1/applications/" + applicationId + "/submit", Map.of("draftVersion", draftVersion));
+        "/api/v1/applications/" + applicationId + "/submit", Map.of("version", version));
   }
 
   public ApiResponse submitDraft(UUID applicationId) {

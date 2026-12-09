@@ -592,7 +592,7 @@ paths:
         - application-drafts-v1
       summary: Replace the body of an in-progress Application draft
       description: |
-        Supply the last-read draftVersion. Missing or stale versions are rejected with a conflict.
+        Supply the last-read application version. Missing or stale versions are rejected with a conflict.
       operationId: updateApplicationDraftV1
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
@@ -619,7 +619,7 @@ paths:
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '404': { description: Application draft not found }
-        '409': { description: Missing or stale draft version }
+        '409': { description: Missing or stale application version }
         '500': { description: Internal server error }
 
   /api/v1/applications/{applicationId}/submit:
@@ -628,7 +628,7 @@ paths:
         - application-drafts-v1
       summary: Submit an in-progress Application draft after validating its content
       description: |
-        Supply the last-read draftVersion. A repeat submission of the submitted version
+        Supply the last-read application version. A repeat submission of the submitted version
         succeeds without submitting again.
       operationId: submitApplicationDraftV1
       parameters:
@@ -670,7 +670,7 @@ paths:
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '404': { description: Application draft not found }
-        '409': { description: Missing or stale draft version }
+        '409': { description: Missing or stale application version }
         '500': { description: Internal server error }
 
   /api/v0/applications/{id}/certificate:

@@ -350,6 +350,7 @@ class ApplicationDeciderTest {
         .containsExactly(
             "applicationId",
             "applicationDataVersion",
+            "applicationVersion",
             "requestFingerprint",
             "status",
             "schemaVersion",

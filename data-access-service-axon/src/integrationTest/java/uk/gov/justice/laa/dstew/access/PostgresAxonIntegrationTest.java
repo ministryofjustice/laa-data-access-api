@@ -751,7 +751,7 @@ class PostgresAxonIntegrationTest {
     ApplicationDraftResponse draft = draftResponse.getBody();
     assertThat(draft).isNotNull();
     assertThat(draft.getApplicationId()).isEqualTo(applicationId);
-    assertThat(draft.getDraftVersion()).isZero();
+    assertThat(draft.getVersion()).isZero();
     assertThat(draft.getApplicationContent()).isEqualTo(submitted.getApplicationContent());
   }
 

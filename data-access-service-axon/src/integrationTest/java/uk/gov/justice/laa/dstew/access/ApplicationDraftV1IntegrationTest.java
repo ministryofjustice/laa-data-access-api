@@ -129,7 +129,7 @@ class ApplicationDraftV1IntegrationTest {
             update(
                     id,
                     Map.of(
-                        "draftVersion",
+                        "version",
                         0,
                         "laaReference",
                         "LAA-123",
@@ -142,7 +142,7 @@ class ApplicationDraftV1IntegrationTest {
         .isEqualTo(HttpStatus.OK);
     String url = "http://localhost:" + port + "/api/v1/applications/" + id + "/submit";
     HttpEntity<Map<String, Object>> request =
-        new HttpEntity<>(Map.of("draftVersion", 1), headers(TestJwtDecoderConfig.BEARER_TOKEN));
+        new HttpEntity<>(Map.of("version", 1), headers(TestJwtDecoderConfig.BEARER_TOKEN));
     assertThat(restTemplate.postForEntity(url, request, String.class).getStatusCode())
         .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
     assertThat(restTemplate.postForEntity(url, request, String.class).getStatusCode())
@@ -151,11 +151,12 @@ class ApplicationDraftV1IntegrationTest {
         objectMapper.readTree(
             get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
     assertThat(submitted.path("status").asText()).isEqualTo("APPLICATION_SUBMITTED");
+    assertThat(submitted.path("version").asLong()).isEqualTo(1);
     assertThat(submitted.toString()).doesNotContain("temporary", "stash");
     assertThat(
             update(
                     id,
-                    Map.of("draftVersion", 1, "applicationContent", Map.of("changed", true)),
+                    Map.of("version", 1, "applicationContent", Map.of("changed", true)),
                     TestJwtDecoderConfig.BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.CONFLICT);
@@ -188,12 +189,12 @@ class ApplicationDraftV1IntegrationTest {
             get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
                 .getBody());
     assertThat(draft.path("stash").path("errors").asText()).isEqualTo("keep");
-    assertThat(draft.path("draftVersion").asLong()).isZero();
+    assertThat(draft.path("version").asLong()).isZero();
     assertThat(
             update(
                     id,
                     Map.of(
-                        "draftVersion",
+                        "version",
                         0,
                         "laaReference",
                         "LAA-123",
@@ -260,7 +261,7 @@ class ApplicationDraftV1IntegrationTest {
       assertThat(
               update(
                       id,
-                      Map.of("draftVersion", 0, "applicationContent", Map.of("new", true)),
+                      Map.of("version", 0, "applicationContent", Map.of("new", true)),
                       TestJwtDecoderConfig.BEARER_TOKEN)
                   .getStatusCode())
           .isEqualTo(HttpStatus.OK);
@@ -315,7 +316,7 @@ class ApplicationDraftV1IntegrationTest {
               () ->
                   update(
                       id,
-                      Map.of("draftVersion", 0, "applicationContent", Map.of("new", true)),
+                      Map.of("version", 0, "applicationContent", Map.of("new", true)),
                       TestJwtDecoderConfig.BEARER_TOKEN),
               executor);
       assertThat(loaded.await(10, TimeUnit.SECONDS)).isTrue();
@@ -469,7 +470,7 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     JsonNode saved = objectMapper.readTree(created.getBody());
     assertThat(saved.path("applicationId").asText()).isNotEqualTo(suppliedId.toString());
-    assertThat(saved.path("draftVersion").asLong()).isZero();
+    assertThat(saved.path("version").asLong()).isZero();
     assertThat(created.getHeaders().getLocation().getPath())
         .isEqualTo("/api/v0/applications/" + saved.path("applicationId").asText());
     ResponseEntity<String> read =
@@ -482,7 +483,7 @@ class ApplicationDraftV1IntegrationTest {
     JsonNode draft = objectMapper.readTree(read.getBody());
     assertThat(draft.path("applicationId").asText())
         .isEqualTo(saved.path("applicationId").asText());
-    assertThat(draft.path("draftVersion").asLong()).isZero();
+    assertThat(draft.path("version").asLong()).isZero();
     assertThat(draft.path("applicationContent").path("incomplete").asBoolean()).isTrue();
     assertThat(draft.path("applicationContent").has("id")).isFalse();
     assertThat(draft.path("stash").path("errors").path("name").asText()).isEqualTo("required");
@@ -501,16 +502,16 @@ class ApplicationDraftV1IntegrationTest {
         update(
             id,
             Map.of(
-                "draftVersion", 0,
+                "version", 0,
                 "applicationContent", Map.of("provider", Map.of("officeCode", "1C001C")),
                 "stash", Map.of("newError", "required")),
             TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN);
     assertThat(updated.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(objectMapper.readTree(updated.getBody()).path("draftVersion").asLong()).isEqualTo(1);
+    assertThat(objectMapper.readTree(updated.getBody()).path("version").asLong()).isEqualTo(1);
     JsonNode draft =
         objectMapper.readTree(
             get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
-    assertThat(draft.path("draftVersion").asLong()).isEqualTo(1);
+    assertThat(draft.path("version").asLong()).isEqualTo(1);
     assertThat(draft.path("applicationContent").path("provider").path("officeCode").asText())
         .isEqualTo("1C001C");
     assertThat(draft.path("applicationContent").has("old")).isFalse();
@@ -523,8 +524,8 @@ class ApplicationDraftV1IntegrationTest {
     ResponseEntity<String> created =
         create(Map.of("applicationContent", Map.of()), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
     String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
-    var first = Map.<String, Object>of("draftVersion", 0, "applicationContent", Map.of("value", 1));
-    var stale = Map.<String, Object>of("draftVersion", 0, "applicationContent", Map.of("value", 2));
+    var first = Map.<String, Object>of("version", 0, "applicationContent", Map.of("value", 1));
+    var stale = Map.<String, Object>of("version", 0, "applicationContent", Map.of("value", 2));
     assertThat(update(id, first, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     assertThat(update(id, first, TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
@@ -535,19 +536,19 @@ class ApplicationDraftV1IntegrationTest {
     JsonNode draft =
         objectMapper.readTree(
             get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
-    assertThat(draft.path("draftVersion").asLong()).isEqualTo(1);
+    assertThat(draft.path("version").asLong()).isEqualTo(1);
     assertThat(draft.path("applicationContent").path("value").asInt()).isEqualTo(1);
     assertThat(
             update(
                     id,
-                    Map.of("draftVersion", 1, "applicationContent", Map.of("value", 3)),
+                    Map.of("version", 1, "applicationContent", Map.of("value", 3)),
                     TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.OK);
     JsonNode latest =
         objectMapper.readTree(
             get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
-    assertThat(latest.path("draftVersion").asLong()).isEqualTo(2);
+    assertThat(latest.path("version").asLong()).isEqualTo(2);
     assertThat(latest.path("applicationContent").path("value").asInt()).isEqualTo(3);
   }
 
@@ -576,7 +577,7 @@ class ApplicationDraftV1IntegrationTest {
               () -> {
                 return update(
                     id,
-                    Map.of("draftVersion", 0, "applicationContent", Map.of("value", 1)),
+                    Map.of("version", 0, "applicationContent", Map.of("value", 1)),
                     TestJwtDecoderConfig.BEARER_TOKEN);
               },
               executor);
@@ -584,7 +585,7 @@ class ApplicationDraftV1IntegrationTest {
       var second =
           update(
               id,
-              Map.of("draftVersion", 0, "applicationContent", Map.of("value", 2)),
+              Map.of("version", 0, "applicationContent", Map.of("value", 2)),
               TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN);
       assertThat(second.getStatusCode()).isEqualTo(HttpStatus.OK);
       release.countDown();
@@ -593,7 +594,7 @@ class ApplicationDraftV1IntegrationTest {
       JsonNode draft =
           objectMapper.readTree(
               get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
-      assertThat(draft.path("draftVersion").asLong()).isEqualTo(1);
+      assertThat(draft.path("version").asLong()).isEqualTo(1);
       assertThat(draft.path("applicationContent").path("value").asInt()).isEqualTo(2);
     } finally {
       release.countDown();
@@ -613,7 +614,7 @@ class ApplicationDraftV1IntegrationTest {
             update(
                     id,
                     Map.of(
-                        "draftVersion",
+                        "version",
                         0,
                         "applicationContent",
                         Map.of("newSecret", true),
@@ -629,7 +630,7 @@ class ApplicationDraftV1IntegrationTest {
                 + " WHERE e.aggregate_identifier = ? AND e.payload_type = 'access.ApplicationDraftReplaced'",
             id);
     assertThat(row.get("payload").toString())
-        .contains(id, "draftVersion")
+        .contains(id, "applicationVersion")
         .doesNotContain("status", "newSecret", "errorSecret");
     assertThat(row.get("content").toString()).contains("newSecret", "errorSecret");
     eventContentStore.erase(List.of((String) row.get("event_identifier")));
@@ -640,7 +641,7 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(
             update(
                     id,
-                    Map.of("draftVersion", 1, "applicationContent", Map.of()),
+                    Map.of("version", 1, "applicationContent", Map.of()),
                     TestJwtDecoderConfig.BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.NOT_FOUND);
@@ -649,7 +650,7 @@ class ApplicationDraftV1IntegrationTest {
                 "SELECT convert_from(payload, 'UTF8') FROM axon.domain_event_entry WHERE event_identifier = ?",
                 String.class,
                 row.get("event_identifier")))
-        .contains(id, "draftVersion");
+        .contains(id, "applicationVersion");
   }
 
   @Test
@@ -680,8 +681,7 @@ class ApplicationDraftV1IntegrationTest {
       assertThat(
               update(
                       id,
-                      Map.of(
-                          "draftVersion", 0, "applicationContent", Map.of("rollbackMarker", true)),
+                      Map.of("version", 0, "applicationContent", Map.of("rollbackMarker", true)),
                       TestJwtDecoderConfig.BEARER_TOKEN)
                   .getStatusCode())
           .isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -693,7 +693,7 @@ class ApplicationDraftV1IntegrationTest {
       JsonNode draft =
           objectMapper.readTree(
               get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
-      assertThat(draft.path("draftVersion").asLong()).isZero();
+      assertThat(draft.path("version").asLong()).isZero();
       assertThat(draft.path("applicationContent").path("original").asBoolean()).isTrue();
     } finally {
       jdbcTemplate.execute(
@@ -737,7 +737,7 @@ class ApplicationDraftV1IntegrationTest {
             update(
                     id,
                     Map.of(
-                        "draftVersion",
+                        "version",
                         0,
                         "laaReference",
                         "LAA-123",
@@ -797,7 +797,7 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(
             update(
                     id,
-                    Map.of("draftVersion", 1, "applicationContent", Map.of("changed", true)),
+                    Map.of("version", 1, "applicationContent", Map.of("changed", true)),
                     TestJwtDecoderConfig.BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.CONFLICT);
@@ -1119,7 +1119,7 @@ class ApplicationDraftV1IntegrationTest {
   private ResponseEntity<String> submit(String id, long version, String token) {
     return restTemplate.postForEntity(
         "http://localhost:" + port + "/api/v1/applications/" + id + "/submit",
-        new HttpEntity<>(Map.of("draftVersion", version), headers(token)),
+        new HttpEntity<>(Map.of("version", version), headers(token)),
         String.class);
   }
 

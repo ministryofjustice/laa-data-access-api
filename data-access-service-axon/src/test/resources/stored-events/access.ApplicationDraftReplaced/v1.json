@@ -2,7 +2,7 @@
   "kept": {
     "applicationId": "00000000-0000-0000-0000-000000000001",
     "occurredAt": "2026-11-24T09:48:22Z",
-    "draftVersion": 1,
+    "applicationVersion": 1,
     "officeCode": "1A001B",
     "laaReference": "LAA-FIXTURE-1"
   },

@@ -13,7 +13,6 @@ public final class ScenarioContext {
   private UUID workItemId;
   private String workItemType;
   private long applicationVersion;
-  private long draftVersion;
   private long priorAuthorityVersion;
   private long assignmentVersion;
   private String officeCode;
@@ -83,16 +82,6 @@ public final class ScenarioContext {
 
   public void applicationVersion(long value) {
     applicationVersion = value;
-  }
-
-  /** Returns the current version of the open draft. */
-  public long draftVersion() {
-    return draftVersion;
-  }
-
-  /** Sets the current version of the open draft. */
-  public void draftVersion(long value) {
-    draftVersion = value;
   }
 
   public long priorAuthorityVersion() {

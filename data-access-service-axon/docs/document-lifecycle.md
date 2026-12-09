@@ -120,8 +120,9 @@ when submitted content is absent. Filenames and their exact suffixes remain eras
 content, not retained event facts or projected `DocumentMetadata`. Replay after upload-content erasure
 cannot restore them.
 
-Retrying submission with the successfully submitted draft version does not append another submission
-or change the document handoff. Stale replacements and submissions still fail the version check.
+Retrying submission with the successfully submitted Application version does not append another
+submission or change the document handoff. Stale replacements and submissions still fail the
+version check.
 Open draft downloads accept delegated providers and caseworkers across office codes. Submission
 still checks provider office access, and submitted downloads keep the existing submitted-Application
 access policy. Prior Authority authorization is unchanged.

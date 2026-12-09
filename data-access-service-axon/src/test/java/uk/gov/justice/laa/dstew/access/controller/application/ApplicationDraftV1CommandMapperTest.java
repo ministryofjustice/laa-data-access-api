@@ -103,9 +103,7 @@ class ApplicationDraftV1CommandMapperTest {
 
     assertThat(create.toString()).contains(id.toString()).doesNotContain("private", "reference");
     assertThat(update.toString()).contains(id.toString()).doesNotContain("private", "reference");
-    assertThat(result.toString())
-        .contains(id.toString(), "draftVersion=2")
-        .doesNotContain("private");
+    assertThat(result.toString()).contains(id.toString(), "version=2").doesNotContain("private");
   }
 
   private JsonNode readJson(String json) {

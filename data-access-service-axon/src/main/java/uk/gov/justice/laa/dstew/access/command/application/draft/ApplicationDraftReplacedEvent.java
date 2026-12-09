@@ -18,7 +18,7 @@ import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
 public record ApplicationDraftReplacedEvent(
     @RetainedField @EventTag(key = "ApplicationAggregate") UUID applicationId,
     @RetainedField Instant occurredAt,
-    @RetainedField long draftVersion,
+    @RetainedField long applicationVersion,
     @RetainedField(nullable = true) String officeCode,
     @RetainedField(nullable = true) String laaReference,
     @Nullable Map<String, Object> applicationContent,

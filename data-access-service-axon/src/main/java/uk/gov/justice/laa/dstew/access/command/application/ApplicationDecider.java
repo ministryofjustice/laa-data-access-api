@@ -188,7 +188,8 @@ public final class ApplicationDecider {
     }
 
     return List.of(
-        buildApplicationCreatedEvent(applicationId, applicationDataVersion, fingerprint, details));
+        buildApplicationCreatedEvent(
+            applicationId, applicationDataVersion, fingerprint, details, 0L));
   }
 
   /**
@@ -242,16 +243,26 @@ public final class ApplicationDecider {
   }
 
   /**
-   * Returns the {@link ApplicationCreatedEvent} for a draft being submitted — the same event type
-   * emitted by a direct {@link CreateApplicationCommand}, so the projection requires no changes.
+   * Returns the {@link ApplicationCreatedEvent} for a draft being submitted, using the same event
+   * type emitted by a direct {@link CreateApplicationCommand}.
    */
   public static ApplicationCreatedEvent decideSubmitDraft(
       UUID applicationId,
       long applicationDataVersion,
       String fingerprint,
       ApplicationCreationDetails details) {
+    return decideSubmitDraft(applicationId, applicationDataVersion, fingerprint, details, 0L);
+  }
+
+  /** Preserves the current application version when a versioned draft is submitted. */
+  public static ApplicationCreatedEvent decideSubmitDraft(
+      UUID applicationId,
+      long applicationDataVersion,
+      String fingerprint,
+      ApplicationCreationDetails details,
+      long applicationVersion) {
     return buildApplicationCreatedEvent(
-        applicationId, applicationDataVersion, fingerprint, details);
+        applicationId, applicationDataVersion, fingerprint, details, applicationVersion);
   }
 
   /**
@@ -433,10 +444,12 @@ public final class ApplicationDecider {
       UUID applicationId,
       long applicationDataVersion,
       String fingerprint,
-      ApplicationCreationDetails details) {
+      ApplicationCreationDetails details,
+      long applicationVersion) {
     return new ApplicationCreatedEvent(
         applicationId,
         applicationDataVersion,
+        applicationVersion,
         fingerprint,
         details.status(),
         details.schemaVersion(),

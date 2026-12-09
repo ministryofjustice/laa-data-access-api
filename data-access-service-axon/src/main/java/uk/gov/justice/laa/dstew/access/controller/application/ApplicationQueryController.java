@@ -116,7 +116,7 @@ public class ApplicationQueryController implements ApplicationQueryApi {
     if (draft.applicationId() != null) {
       var response =
           new ApplicationDraftResponse(
-              draft.applicationId(), draft.applicationContent(), draft.draftVersion());
+              draft.applicationId(), draft.applicationContent(), draft.version());
       response.setStash(draft.stash());
       return ResponseEntity.ok(response);
     }

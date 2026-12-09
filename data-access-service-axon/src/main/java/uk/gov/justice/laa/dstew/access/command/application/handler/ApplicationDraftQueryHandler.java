@@ -55,7 +55,7 @@ public class ApplicationDraftQueryHandler {
                     query.applicationId(),
                     draft.applicationContent(),
                     application.getState().getDraftStash(),
-                    application.getState().getDraftVersion()))
+                    application.getState().getApplicationVersion()))
         .orElse(ApplicationDraftResult.NONE);
   }
 

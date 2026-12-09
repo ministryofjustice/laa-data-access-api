@@ -67,7 +67,7 @@ public final class ApplicationSteps {
     assertNotNull(applicationId, "The create response must contain the generated application ID");
     context.applicationId(UUID.fromString(applicationId));
     context.proceedingId(UUID.randomUUID());
-    context.draftVersion(response.body().path("draftVersion").asLong());
+    context.applicationVersion(response.body().path("version").asLong());
   }
 
   /** Reads the open draft and checks its content, stash, identifier and version. */
@@ -77,7 +77,7 @@ public final class ApplicationSteps {
     assertStatus(context, "the open draft is readable", response, 200);
     assertEquals(
         context.applicationId().toString(), response.body().path("applicationId").asText());
-    assertEquals(expectedVersion, response.body().path("draftVersion").asInt());
+    assertEquals(expectedVersion, response.body().path("version").asInt());
     assertTrue(response.body().path("applicationContent").isObject());
     assertTrue(response.body().path("stash").isObject());
     if (expectedVersion == 0) {
@@ -91,7 +91,7 @@ public final class ApplicationSteps {
           response.body().path("applicationContent").path("provider").path("officeCode").asText());
       assertEquals("complete", response.body().path("stash").path("formState").asText());
     }
-    context.draftVersion(response.body().path("draftVersion").asLong());
+    context.applicationVersion(response.body().path("version").asLong());
   }
 
   /** Replaces the incomplete content with a complete body using the last-read version. */
@@ -103,10 +103,10 @@ public final class ApplicationSteps {
                 context.applicationId(),
                 context.proceedingId(),
                 configuration.providerOfficeCode()));
-    request.put("draftVersion", context.draftVersion());
+    request.put("version", context.applicationVersion());
     ApiResponse response = applications.updateDraftV1(context.applicationId(), request);
     assertStatus(context, "I save complete content to the draft", response, 200);
-    context.draftVersion(response.body().path("draftVersion").asLong());
+    context.applicationVersion(response.body().path("version").asLong());
   }
 
   /** Submits the draft using its current version. */
@@ -115,7 +115,7 @@ public final class ApplicationSteps {
     assertStatus(
         context,
         "I submit the draft at its current version",
-        applications.submitDraftV1(context.applicationId(), context.draftVersion()),
+        applications.submitDraftV1(context.applicationId(), context.applicationVersion()),
         200,
         202);
   }

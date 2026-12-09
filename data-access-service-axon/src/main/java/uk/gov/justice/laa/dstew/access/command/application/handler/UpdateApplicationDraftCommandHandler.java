@@ -21,13 +21,13 @@ public class UpdateApplicationDraftCommandHandler {
     if (application.getState().isVersionedDraft()
         && application.getState().isSubmissionRecorded()) {
       throw new ApplicationVersionConflictException(
-          command.applicationId(), application.getState().getDraftVersion());
+          command.applicationId(), application.getState().getApplicationVersion());
     }
     ApplicationCommandHandlerSupport.requireDraft(application, command.applicationId());
-    long version = application.getState().getDraftVersion();
+    long version = application.getState().getApplicationVersion();
     if (!application.getState().isVersionedDraft()
-        || command.draftVersion() == null
-        || command.draftVersion() != version) {
+        || command.version() == null
+        || command.version() != version) {
       throw new ApplicationVersionConflictException(command.applicationId(), version);
     }
     long nextVersion = Math.addExact(version, 1);

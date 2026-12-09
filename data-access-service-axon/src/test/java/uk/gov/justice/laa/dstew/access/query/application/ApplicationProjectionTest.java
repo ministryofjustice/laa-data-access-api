@@ -350,7 +350,7 @@ class ApplicationProjectionTest {
   void givenDraftThenCreate_whenProjected_thenRetainsDraftCreatedAtAndEventSubmittedAt() {
     UUID applicationId = UUID.randomUUID();
     Instant draftStartedAt = Instant.parse("2026-07-14T10:00:00Z");
-    ApplicationCreatedEvent event = applicationCreatedEvent(applicationId);
+    ApplicationCreatedEvent event = applicationCreatedEvent(applicationId, 3L);
     ApplicationReadModel[] draft = new ApplicationReadModel[1];
     when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.empty());
     when(applicationReadRepository.save(any()))
@@ -371,6 +371,7 @@ class ApplicationProjectionTest {
 
     assertThat(draft[0].getCreatedAt()).isEqualTo(draftStartedAt);
     assertThat(draft[0].getSubmittedAt()).isEqualTo(event.occurredAt());
+    assertThat(draft[0].getApplicationVersion()).isEqualTo(3L);
   }
 
   @Test

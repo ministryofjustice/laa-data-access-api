@@ -24,7 +24,7 @@ public record UpdateApplicationDraftCommand(
     Instant occurredAt,
     List<PotentialDuplicate> potentialDuplicates,
     Map<String, Object> stash,
-    Long draftVersion,
+    Long version,
     AuthenticatedCaller caller)
     implements CallerCommand {
   @Override

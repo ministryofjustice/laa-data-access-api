@@ -26,11 +26,11 @@ public class CreateApplicationDraftV1UseCase {
   /** Dispatches the create command and reports whether the projection became readable. */
   @AllowApiCaseworker
   public ApplicationDraftSaveResult execute(CreateApplicationDraftV1Command command) {
-    AtomicLong draftVersion = new AtomicLong();
+    AtomicLong version = new AtomicLong();
     boolean projected =
         projectionGateway.awaitProjection(
             new ApplicationProjectionExistsQuery(command.applicationId()),
-            () -> draftVersion.set(dispatcher.dispatch(command, Long.class)));
-    return new ApplicationDraftSaveResult(projected, draftVersion.get());
+            () -> version.set(dispatcher.dispatch(command, Long.class)));
+    return new ApplicationDraftSaveResult(projected, version.get());
   }
 }

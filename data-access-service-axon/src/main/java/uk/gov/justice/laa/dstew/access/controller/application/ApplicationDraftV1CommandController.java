@@ -67,13 +67,13 @@ public class ApplicationDraftV1CommandController implements ApplicationDraftsV1A
     ApplicationDraftSaveResult result = createUseCase.execute(command);
     SaveApplicationDraftV1Response response =
         new SaveApplicationDraftV1Response(
-            command.applicationId(), OffsetDateTime.now(ZoneOffset.UTC), result.draftVersion());
+            command.applicationId(), OffsetDateTime.now(ZoneOffset.UTC), result.version());
     return result.projected()
         ? ResponseEntity.created(location).body(response)
         : ResponseEntity.accepted().location(location).body(response);
   }
 
-  /** Replaces the body of a v1 Application draft and returns the new draft version. */
+  /** Replaces the body of a v1 Application draft and returns the new application version. */
   @Override
   @LogMethodArguments
   @LogMethodResponse
@@ -86,10 +86,10 @@ public class ApplicationDraftV1CommandController implements ApplicationDraftsV1A
             applicationId,
             updateApplicationDraftV1Request,
             authenticatedCallerFactory.currentCaller());
-    long draftVersion = updateUseCase.execute(command);
+    long version = updateUseCase.execute(command);
     return ResponseEntity.ok(
         new SaveApplicationDraftV1Response(
-            applicationId, OffsetDateTime.now(ZoneOffset.UTC), draftVersion));
+            applicationId, OffsetDateTime.now(ZoneOffset.UTC), version));
   }
 
   /** Submits a v1 Application draft, returning 200 once the Application is readable, else 202. */
@@ -101,7 +101,7 @@ public class ApplicationDraftV1CommandController implements ApplicationDraftsV1A
     SubmitApplicationDraftV1Command command =
         mapper.toSubmitCommand(
             applicationId,
-            request == null ? null : request.getDraftVersion(),
+            request == null ? null : request.getVersion(),
             authenticatedCallerFactory.currentCaller());
     URI location =
         ServletUriComponentsBuilder.fromCurrentContextPath()

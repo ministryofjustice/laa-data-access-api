@@ -14,5 +14,5 @@ import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
 public record SubmitApplicationDraftV1Command(
     @TargetEntityId UUID applicationId,
     Instant occurredAt,
-    Long draftVersion,
+    Long version,
     AuthenticatedCaller caller) {}

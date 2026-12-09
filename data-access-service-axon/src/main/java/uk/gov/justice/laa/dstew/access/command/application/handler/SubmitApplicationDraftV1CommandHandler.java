@@ -35,10 +35,10 @@ public class SubmitApplicationDraftV1CommandHandler {
     ApplicationCommandHandlerSupport.requireApplicationExists(application, command.applicationId());
     var state = application.getState();
     if (!state.isVersionedDraft()
-        || command.draftVersion() == null
-        || command.draftVersion() != state.getDraftVersion()) {
+        || command.version() == null
+        || command.version() != state.getApplicationVersion()) {
       throw new ApplicationVersionConflictException(
-          command.applicationId(), state.getDraftVersion());
+          command.applicationId(), state.getApplicationVersion());
     }
     if (state.isSubmissionRecorded()) {
       accessPolicy.requireOfficeCodeWriteAccess(state.getOfficeCode(), command.caller());
@@ -71,7 +71,11 @@ public class SubmitApplicationDraftV1CommandHandler {
     applicationDataStore.append(command.applicationId(), 0L, payload, details.occurredAt());
     events.append(
         ApplicationDecider.decideSubmitDraft(
-            command.applicationId(), 0L, state.getRequestFingerprint(), details));
+            command.applicationId(),
+            0L,
+            state.getRequestFingerprint(),
+            details,
+            state.getApplicationVersion()));
     return command.applicationId();
   }
 }
