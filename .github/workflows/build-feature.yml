@@ -27,7 +27,7 @@ jobs:
           fetch-tags: true
       - name: Compute version
         id: compute
-        uses: ministryofjustice/laa-ccms-common-workflows/.github/actions/compute-version@57f8d08c0cf807ea64fc121500669c4d3dada733 # v2.5.1
+        uses: ministryofjustice/laa-ccms-common-workflows/.github/actions/compute-version@25b7d56398bcd5a2826b52cebcf1af04e776f59d # v2.5.11
       - name: Compute snapshot version
         id: version
         shell: bash
@@ -49,7 +49,7 @@ jobs:
   build-and-test:
     needs: [ compute-snapshot-version ]
     if: startsWith(github.head_ref || github.ref_name, 'openapi/') == false
-    uses: ministryofjustice/laa-ccms-common-workflows/.github/workflows/gradle-build-and-publish.yml@57f8d08c0cf807ea64fc121500669c4d3dada733 # v2.5.1
+    uses: ministryofjustice/laa-ccms-common-workflows/.github/workflows/gradle-build-and-publish.yml@25b7d56398bcd5a2826b52cebcf1af04e776f59d # v2.5.11
     permissions:
       contents: write
       packages: write
@@ -67,7 +67,7 @@ jobs:
 
   ecr-publish-service-image:
     needs: [ build-and-test, compute-snapshot-version ]
-    uses: ministryofjustice/laa-ccms-common-workflows/.github/workflows/ecr-publish-image.yml@57f8d08c0cf807ea64fc121500669c4d3dada733 # v2.5.1
+    uses: ministryofjustice/laa-ccms-common-workflows/.github/workflows/ecr-publish-image.yml@25b7d56398bcd5a2826b52cebcf1af04e776f59d # v2.5.11
     permissions:
       actions: read
       contents: read
