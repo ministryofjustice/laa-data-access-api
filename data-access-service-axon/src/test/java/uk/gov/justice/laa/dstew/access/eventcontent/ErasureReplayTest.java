@@ -225,7 +225,7 @@ class ErasureReplayTest {
         .singleElement()
         .satisfies(document -> assertThat(document.fileSuffix()).isEqualTo(".PDF"));
     assertThat(full.draftApplicationContent()).isEmpty();
-    assertThat(full.getDraftMetadata()).isNull();
+    assertThat(full.getDraftStash()).isNull();
     assertThat(full.getDraftDocumentFilenames()).isEmpty();
     assertThat(erasedUpload.content().orElseThrow().documentFilenames()).isEmpty();
     assertThat(erasedUpload.getDraftDocumentFilenames()).isEmpty();

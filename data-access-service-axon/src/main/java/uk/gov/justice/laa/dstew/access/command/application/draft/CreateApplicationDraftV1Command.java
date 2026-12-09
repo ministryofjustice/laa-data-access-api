@@ -11,7 +11,7 @@ import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
 /**
  * Command that starts an Application draft from the v1 API. The content is stored without contract
  * validation; validation is deferred to submission. {@code serialisedRequest} is the business-only
- * request, with the envelope {@code metadata} removed.
+ * request, with the envelope {@code stash} removed.
  */
 @Command(routingKey = "applicationId")
 public record CreateApplicationDraftV1Command(
@@ -22,7 +22,7 @@ public record CreateApplicationDraftV1Command(
     int schemaVersion,
     Instant occurredAt,
     List<PotentialDuplicate> potentialDuplicates,
-    Map<String, Object> metadata) {
+    Map<String, Object> stash) {
   @Override
   public String toString() {
     return "CreateApplicationDraftV1Command[applicationId=" + applicationId + "]";

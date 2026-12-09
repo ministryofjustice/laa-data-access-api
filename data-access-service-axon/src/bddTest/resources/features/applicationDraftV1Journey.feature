@@ -12,4 +12,4 @@ Feature: Versioned Application draft
     Then the open draft is readable at version 1
     When I submit the draft at its current version
     Then the application is eventually submitted
-    And draft metadata is absent from the submitted application
+    And draft stash is absent from the submitted application

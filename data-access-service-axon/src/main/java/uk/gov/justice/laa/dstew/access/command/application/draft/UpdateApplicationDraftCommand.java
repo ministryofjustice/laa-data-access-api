@@ -13,7 +13,7 @@ import uk.gov.justice.laa.dstew.access.security.CallerCommand;
 /**
  * Command that replaces the mutable body of an existing Application draft. The content is stored
  * without contract validation. {@code serialisedRequest} is the business-only request, with the
- * envelope {@code metadata} removed.
+ * envelope {@code stash} removed.
  */
 @Command(routingKey = "applicationId")
 public record UpdateApplicationDraftCommand(
@@ -23,7 +23,7 @@ public record UpdateApplicationDraftCommand(
     String serialisedRequest,
     Instant occurredAt,
     List<PotentialDuplicate> potentialDuplicates,
-    Map<String, Object> metadata,
+    Map<String, Object> stash,
     Long draftVersion,
     AuthenticatedCaller caller)
     implements CallerCommand {

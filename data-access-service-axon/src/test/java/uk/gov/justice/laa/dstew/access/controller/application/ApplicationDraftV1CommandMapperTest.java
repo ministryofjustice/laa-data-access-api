@@ -24,40 +24,40 @@ class ApplicationDraftV1CommandMapperTest {
 
   @Test
   void
-      givenCreateRequestWithMetadata_whenMappingToCommand_thenMetadataIsRetainedAndExcludedFromSerialisedRequest() {
+      givenCreateRequestWithStash_whenMappingToCommand_thenStashIsRetainedAndExcludedFromSerialisedRequest() {
     UUID applicationId = UUID.randomUUID();
     var request =
         new CreateApplicationDraftV1Request()
             .id(applicationId)
             .laaReference("2-123456")
             .applicationContent(Map.of("incomplete", true))
-            .metadata(Map.of("currentStep", "client"));
+            .stash(Map.of("currentStep", "client"));
 
     CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2);
 
-    assertThat(command.metadata()).containsEntry("currentStep", "client");
+    assertThat(command.stash()).containsEntry("currentStep", "client");
     assertThat(command.schemaVersion()).isEqualTo(2);
     JsonNode business = readJson(command.serialisedRequest());
-    assertThat(business.has("metadata")).isFalse();
+    assertThat(business.has("stash")).isFalse();
     assertThat(business.has("status")).isFalse();
     assertThat(business.get("laaReference").asText()).isEqualTo("2-123456");
   }
 
   @Test
   void
-      givenUpdateRequestWithMetadata_whenMappingToCommand_thenMetadataIsRetainedAndExcludedFromSerialisedRequest() {
+      givenUpdateRequestWithStash_whenMappingToCommand_thenStashIsRetainedAndExcludedFromSerialisedRequest() {
     UUID applicationId = UUID.randomUUID();
     var request =
         new UpdateApplicationDraftV1Request()
             .laaReference("2-123456")
             .applicationContent(Map.of("incomplete", true))
-            .metadata(Map.of("currentStep", "proceedings"));
+            .stash(Map.of("currentStep", "proceedings"));
 
     UpdateApplicationDraftCommand command = mapper.toUpdateCommand(applicationId, request, null);
 
     assertThat(command.applicationId()).isEqualTo(applicationId);
-    assertThat(command.metadata()).containsEntry("currentStep", "proceedings");
-    assertThat(readJson(command.serialisedRequest()).has("metadata")).isFalse();
+    assertThat(command.stash()).containsEntry("currentStep", "proceedings");
+    assertThat(readJson(command.serialisedRequest()).has("stash")).isFalse();
     assertThat(readJson(command.serialisedRequest()).has("status")).isFalse();
   }
 
@@ -89,25 +89,17 @@ class ApplicationDraftV1CommandMapperTest {
 
   @Test
   void
-      givenDraftCommandsAndResult_whenConvertingToString_thenSensitiveContentAndMetadataAreExcluded() {
+      givenDraftCommandsAndResult_whenConvertingToString_thenSensitiveContentAndStashAreExcluded() {
     UUID id = UUID.randomUUID();
     Map<String, Object> content = Map.of("name", "private-content");
-    Map<String, Object> metadata = Map.of("note", "private-metadata");
+    Map<String, Object> stash = Map.of("note", "private-stash");
     var create =
         new CreateApplicationDraftV1Command(
-            id, "reference", content, "private-request", 1, Instant.EPOCH, List.of(), metadata);
+            id, "reference", content, "private-request", 1, Instant.EPOCH, List.of(), stash);
     var update =
         new UpdateApplicationDraftCommand(
-            id,
-            "reference",
-            content,
-            "private-request",
-            Instant.EPOCH,
-            List.of(),
-            metadata,
-            2L,
-            null);
-    var result = new ApplicationDraftResult(id, content, metadata, 2L);
+            id, "reference", content, "private-request", Instant.EPOCH, List.of(), stash, 2L, null);
+    var result = new ApplicationDraftResult(id, content, stash, 2L);
 
     assertThat(create.toString()).contains(id.toString()).doesNotContain("private", "reference");
     assertThat(update.toString()).contains(id.toString()).doesNotContain("private", "reference");

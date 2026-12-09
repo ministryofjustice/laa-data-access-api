@@ -43,7 +43,7 @@ public final class ApplicationEvolve {
     state.decisionRequestFingerprint = null;
     state.proceedingDecisions.clear();
     state.content = createdContent(state, event);
-    state.draftMetadata = null;
+    state.draftStash = null;
     state.draftApplicationContent = null;
     state.draftPotentialDuplicates = null;
     state.draftDocumentFilenames.clear();
@@ -56,7 +56,7 @@ public final class ApplicationEvolve {
     state.requestFingerprint = event.requestFingerprint();
     state.officeCode = event.officeCode();
     state.laaReference = event.laaReference();
-    state.draftMetadata = event.metadata();
+    state.draftStash = event.stash();
     state.versionedDraft = Boolean.TRUE.equals(event.versionedDraft());
     state.draftApplicationContent = event.applicationContent();
     state.draftPotentialDuplicates = event.potentialDuplicates();
@@ -69,7 +69,7 @@ public final class ApplicationEvolve {
     state.laaReference = event.laaReference();
     state.draftApplicationContent = event.applicationContent();
     state.draftPotentialDuplicates = event.potentialDuplicates();
-    state.draftMetadata = event.metadata();
+    state.draftStash = event.stash();
   }
 
   /** Applies an {@link ApplicationUpdatedEvent} to the given state. */

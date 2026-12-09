@@ -546,7 +546,7 @@ paths:
         - application-drafts-v1
       summary: Start an Application draft without contract validation
       description: |
-        The service generates the application ID and stores the draft content and metadata.
+        The service generates the application ID and stores the draft content and stash.
         The applicationContent is not validated against the Application contract here.
         Create has no idempotency key: retries can create separate drafts. The Location header
         points to the existing Application GET route.

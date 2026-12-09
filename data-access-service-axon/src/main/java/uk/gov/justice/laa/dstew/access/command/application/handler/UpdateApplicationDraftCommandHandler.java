@@ -40,7 +40,7 @@ public class UpdateApplicationDraftCommandHandler {
             command.laaReference(),
             command.applicationContent(),
             command.potentialDuplicates(),
-            command.metadata()));
+            command.stash()));
     return nextVersion;
   }
 }

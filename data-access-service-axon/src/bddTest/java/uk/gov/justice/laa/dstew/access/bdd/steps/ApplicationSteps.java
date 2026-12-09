@@ -61,7 +61,7 @@ public final class ApplicationSteps {
         applications.createDraftV1(
             Map.of(
                 "applicationContent", Map.of("client", Map.of("firstName", "Ada")),
-                "metadata", Map.of("formState", "incomplete")));
+                "stash", Map.of("formState", "incomplete")));
     assertStatus(context, "I create an incomplete V1 application draft", response, 201, 202);
     String applicationId = response.body().path("applicationId").asText(null);
     assertNotNull(applicationId, "The create response must contain the generated application ID");
@@ -70,7 +70,7 @@ public final class ApplicationSteps {
     context.draftVersion(response.body().path("draftVersion").asLong());
   }
 
-  /** Reads the open draft and checks its content, metadata, identifier and version. */
+  /** Reads the open draft and checks its content, stash, identifier and version. */
   @Then("the open draft is readable at version {int}")
   public void openDraftIsReadableAtVersion(int expectedVersion) {
     ApiResponse response = applications.get(context.applicationId());
@@ -79,17 +79,17 @@ public final class ApplicationSteps {
         context.applicationId().toString(), response.body().path("applicationId").asText());
     assertEquals(expectedVersion, response.body().path("draftVersion").asInt());
     assertTrue(response.body().path("applicationContent").isObject());
-    assertTrue(response.body().path("metadata").isObject());
+    assertTrue(response.body().path("stash").isObject());
     if (expectedVersion == 0) {
       assertEquals(
           "Ada",
           response.body().path("applicationContent").path("client").path("firstName").asText());
-      assertEquals("incomplete", response.body().path("metadata").path("formState").asText());
+      assertEquals("incomplete", response.body().path("stash").path("formState").asText());
     } else {
       assertEquals(
           configuration.providerOfficeCode(),
           response.body().path("applicationContent").path("provider").path("officeCode").asText());
-      assertEquals("complete", response.body().path("metadata").path("formState").asText());
+      assertEquals("complete", response.body().path("stash").path("formState").asText());
     }
     context.draftVersion(response.body().path("draftVersion").asLong());
   }
@@ -120,11 +120,11 @@ public final class ApplicationSteps {
         202);
   }
 
-  /** Confirms the submitted Application response does not contain draft metadata. */
-  @Then("draft metadata is absent from the submitted application")
-  public void draftMetadataIsAbsentFromSubmittedApplication() {
+  /** Confirms the submitted Application response does not contain draft stash. */
+  @Then("draft stash is absent from the submitted application")
+  public void draftStashIsAbsentFromSubmittedApplication() {
     assertNotNull(context.lastResponse(), "The submitted Application response must be available");
-    assertFalse(context.lastResponse().body().has("metadata"));
+    assertFalse(context.lastResponse().body().has("stash"));
   }
 
   @When("I upload a document to the application")

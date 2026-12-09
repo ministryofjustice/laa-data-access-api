@@ -13,7 +13,7 @@ import uk.gov.justice.laa.dstew.access.eventcontent.RedactedEventString;
 import uk.gov.justice.laa.dstew.access.eventcontent.RetainedField;
 import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
 
-/** Records a versioned draft replacement, with business content and metadata stored separately. */
+/** Records a versioned draft replacement with its business content and stash stored separately. */
 @Event(namespace = "access", name = "ApplicationDraftReplaced")
 public record ApplicationDraftReplacedEvent(
     @RetainedField @EventTag(key = "ApplicationAggregate") UUID applicationId,
@@ -23,7 +23,7 @@ public record ApplicationDraftReplacedEvent(
     @RetainedField(nullable = true) String laaReference,
     @Nullable Map<String, Object> applicationContent,
     @Nullable List<PotentialDuplicate> potentialDuplicates,
-    @Nullable Map<String, Object> metadata)
+    @Nullable Map<String, Object> stash)
     implements GenesisScoped {
 
   @Override

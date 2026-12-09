@@ -176,10 +176,13 @@ components:
         applicationContent:
           type: object
           additionalProperties: true
-        metadata:
+        stash:
           type: object
           nullable: true
           additionalProperties: true
+          description: >-
+            Opaque data stored by the calling service while drafting, for its own use.
+            Not validated, interpreted or exposed to other consumers. Deleted on submit.
         draftVersion:
           type: integer
           format: int64
@@ -450,10 +453,13 @@ components:
           description: List of potential duplicate applications
           items:
             $ref: "#/components/schemas/PotentialDuplicate"
-        metadata:
+        stash:
           type: object
-          description: Envelope-level client state stored with the draft, not submitted
+          nullable: true
           additionalProperties: true
+          description: >-
+            Opaque data stored by the calling service while drafting, for its own use.
+            Not validated, interpreted or exposed to other consumers. Deleted on submit.
 
     CreateApplicationDraftV1Request:
       allOf:

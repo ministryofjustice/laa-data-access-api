@@ -7,7 +7,7 @@ import java.util.UUID;
 public record ApplicationDraftResult(
     UUID applicationId,
     Map<String, Object> applicationContent,
-    Map<String, Object> metadata,
+    Map<String, Object> stash,
     long draftVersion) {
   public static final ApplicationDraftResult NONE = new ApplicationDraftResult(null, null, null, 0);
 

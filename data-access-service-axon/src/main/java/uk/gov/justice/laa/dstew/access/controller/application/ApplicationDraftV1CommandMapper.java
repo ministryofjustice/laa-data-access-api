@@ -17,7 +17,7 @@ import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
 @Component
 public class ApplicationDraftV1CommandMapper {
 
-  private static final String METADATA_FIELD = "metadata";
+  private static final String STASH_FIELD = "stash";
 
   private final ObjectMapper objectMapper;
 
@@ -36,7 +36,7 @@ public class ApplicationDraftV1CommandMapper {
         schemaVersion,
         Instant.now(),
         request.getPotentialDuplicates(),
-        request.getMetadata());
+        request.getStash());
   }
 
   /** Creates a command replacing the body of the v1 draft for the given Application ID. */
@@ -49,7 +49,7 @@ public class ApplicationDraftV1CommandMapper {
         serialiseBusinessRequest(request),
         Instant.now(),
         request.getPotentialDuplicates(),
-        request.getMetadata(),
+        request.getStash(),
         request.getDraftVersion(),
         caller);
   }
@@ -63,7 +63,7 @@ public class ApplicationDraftV1CommandMapper {
   private String serialiseBusinessRequest(Object request) {
     try {
       ObjectNode node = objectMapper.valueToTree(request);
-      node.remove(METADATA_FIELD);
+      node.remove(STASH_FIELD);
       node.remove("draftVersion");
       return objectMapper.writeValueAsString(node);
     } catch (JacksonException exception) {

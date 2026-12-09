@@ -112,7 +112,7 @@ class ApplicationDraftV1IntegrationTest {
   }
 
   @Test
-  void validDraftCanBeSubmittedAndRetriedWithoutMetadata() {
+  void validDraftCanBeSubmittedAndRetriedWithoutStash() {
     ResponseEntity<String> created =
         create(
             Map.of(
@@ -120,7 +120,7 @@ class ApplicationDraftV1IntegrationTest {
                 "LAA-123",
                 "applicationContent",
                 validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
-                "metadata",
+                "stash",
                 Map.of("errors", "temporary")),
             TestJwtDecoderConfig.BEARER_TOKEN);
     assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
@@ -135,7 +135,7 @@ class ApplicationDraftV1IntegrationTest {
                         "LAA-123",
                         "applicationContent",
                         validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
-                        "metadata",
+                        "stash",
                         Map.of("errors", "temporary update")),
                     TestJwtDecoderConfig.BEARER_TOKEN)
                 .getStatusCode())
@@ -151,7 +151,7 @@ class ApplicationDraftV1IntegrationTest {
         objectMapper.readTree(
             get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
     assertThat(submitted.path("status").asText()).isEqualTo("APPLICATION_SUBMITTED");
-    assertThat(submitted.toString()).doesNotContain("temporary", "metadata");
+    assertThat(submitted.toString()).doesNotContain("temporary", "stash");
     assertThat(
             update(
                     id,
@@ -176,7 +176,7 @@ class ApplicationDraftV1IntegrationTest {
                 "LAA-123",
                 "applicationContent",
                 Map.of("provider", Map.of("officeCode", "1A001B")),
-                "metadata",
+                "stash",
                 Map.of("errors", "keep")),
             TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
     String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
@@ -187,7 +187,7 @@ class ApplicationDraftV1IntegrationTest {
         objectMapper.readTree(
             get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
                 .getBody());
-    assertThat(draft.path("metadata").path("errors").asText()).isEqualTo("keep");
+    assertThat(draft.path("stash").path("errors").asText()).isEqualTo("keep");
     assertThat(draft.path("draftVersion").asLong()).isZero();
     assertThat(
             update(
@@ -199,7 +199,7 @@ class ApplicationDraftV1IntegrationTest {
                         "LAA-123",
                         "applicationContent",
                         validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
-                        "metadata",
+                        "stash",
                         Map.of("errors", "keep")),
                     TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
                 .getStatusCode())
@@ -215,7 +215,7 @@ class ApplicationDraftV1IntegrationTest {
                             created.getHeaders().getLocation(),
                             TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
                         .getBody())
-                .path("metadata")
+                .path("stash")
                 .path("errors")
                 .asText())
         .isEqualTo("keep");
@@ -342,7 +342,7 @@ class ApplicationDraftV1IntegrationTest {
                 "LAA-123",
                 "applicationContent",
                 validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
-                "metadata",
+                "stash",
                 Map.of("errors", "keep")),
             TestJwtDecoderConfig.BEARER_TOKEN);
     String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
@@ -384,7 +384,7 @@ class ApplicationDraftV1IntegrationTest {
                   .readTree(
                       get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN)
                           .getBody())
-                  .path("metadata")
+                  .path("stash")
                   .path("errors")
                   .asText())
           .isEqualTo("keep");
@@ -405,7 +405,7 @@ class ApplicationDraftV1IntegrationTest {
                 "LAA-123",
                 "applicationContent",
                 validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
-                "metadata",
+                "stash",
                 Map.of("errors", "secret")),
             TestJwtDecoderConfig.BEARER_TOKEN);
     String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
@@ -463,7 +463,7 @@ class ApplicationDraftV1IntegrationTest {
             Map.of(
                 "id", suppliedId.toString(),
                 "applicationContent", Map.of("incomplete", true),
-                "metadata", Map.of("errors", Map.of("name", "required"))),
+                "stash", Map.of("errors", Map.of("name", "required"))),
             TestJwtDecoderConfig.BEARER_TOKEN);
 
     assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
@@ -485,16 +485,16 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(draft.path("draftVersion").asLong()).isZero();
     assertThat(draft.path("applicationContent").path("incomplete").asBoolean()).isTrue();
     assertThat(draft.path("applicationContent").has("id")).isFalse();
-    assertThat(draft.path("metadata").path("errors").path("name").asText()).isEqualTo("required");
+    assertThat(draft.path("stash").path("errors").path("name").asText()).isEqualTo("required");
   }
 
   @Test
-  void updateReplacesContentAndMetadataAndIsImmediatelyReadable() {
+  void updateReplacesContentAndStashAndIsImmediatelyReadable() {
     ResponseEntity<String> created =
         create(
             Map.of(
                 "applicationContent", Map.of("old", true),
-                "metadata", Map.of("oldError", true)),
+                "stash", Map.of("oldError", true)),
             TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
     String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
     ResponseEntity<String> updated =
@@ -503,7 +503,7 @@ class ApplicationDraftV1IntegrationTest {
             Map.of(
                 "draftVersion", 0,
                 "applicationContent", Map.of("provider", Map.of("officeCode", "1C001C")),
-                "metadata", Map.of("newError", "required")),
+                "stash", Map.of("newError", "required")),
             TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN);
     assertThat(updated.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(objectMapper.readTree(updated.getBody()).path("draftVersion").asLong()).isEqualTo(1);
@@ -514,8 +514,8 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(draft.path("applicationContent").path("provider").path("officeCode").asText())
         .isEqualTo("1C001C");
     assertThat(draft.path("applicationContent").has("old")).isFalse();
-    assertThat(draft.path("metadata").path("newError").asText()).isEqualTo("required");
-    assertThat(draft.path("metadata").has("oldError")).isFalse();
+    assertThat(draft.path("stash").path("newError").asText()).isEqualTo("required");
+    assertThat(draft.path("stash").has("oldError")).isFalse();
   }
 
   @Test
@@ -617,7 +617,7 @@ class ApplicationDraftV1IntegrationTest {
                         0,
                         "applicationContent",
                         Map.of("newSecret", true),
-                        "metadata",
+                        "stash",
                         Map.of("errorSecret", true)),
                     TestJwtDecoderConfig.BEARER_TOKEN)
                 .getStatusCode())
@@ -743,7 +743,7 @@ class ApplicationDraftV1IntegrationTest {
                         "LAA-123",
                         "applicationContent",
                         validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
-                        "metadata",
+                        "stash",
                         Map.of("errors", "temporary document error")),
                     TestJwtDecoderConfig.BEARER_TOKEN)
                 .getStatusCode())
@@ -811,7 +811,7 @@ class ApplicationDraftV1IntegrationTest {
                 id))
         .isEqualTo(1);
     assertThat(get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody())
-        .doesNotContain("metadata", "temporary document error");
+        .doesNotContain("stash", "temporary document error");
     assertThat(
             queryGateway
                 .query(
@@ -1012,7 +1012,7 @@ class ApplicationDraftV1IntegrationTest {
             Map.of(
                 "applicationContent",
                 Map.of("secret", "value"),
-                "metadata",
+                "stash",
                 Map.of("errors", "secret-error")),
             TestJwtDecoderConfig.BEARER_TOKEN);
     String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();

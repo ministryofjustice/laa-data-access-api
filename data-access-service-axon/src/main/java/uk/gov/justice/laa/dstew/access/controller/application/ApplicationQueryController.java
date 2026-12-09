@@ -117,7 +117,7 @@ public class ApplicationQueryController implements ApplicationQueryApi {
       var response =
           new ApplicationDraftResponse(
               draft.applicationId(), draft.applicationContent(), draft.draftVersion());
-      response.setMetadata(draft.metadata());
+      response.setStash(draft.stash());
       return ResponseEntity.ok(response);
     }
     ApplicationDetailResult detail = applicationQueryUseCase.getApplicationDetail(id);

@@ -9,6 +9,6 @@
   "content": {
     "applicationContent": {"client": {"firstName": "Fixture"}},
     "potentialDuplicates": [],
-    "metadata": {"errors": {"name": "required"}}
+    "stash": {"errors": {"name": "required"}}
   }
 }

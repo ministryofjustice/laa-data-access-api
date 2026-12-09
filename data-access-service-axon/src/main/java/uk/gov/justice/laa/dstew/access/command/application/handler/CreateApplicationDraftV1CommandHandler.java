@@ -34,7 +34,7 @@ public class CreateApplicationDraftV1CommandHandler {
                 command.laaReference(),
                 command.applicationContent(),
                 command.potentialDuplicates(),
-                command.metadata(),
+                command.stash(),
                 true))
         .forEach(eventAppender::append);
     return 0L;

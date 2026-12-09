@@ -36,7 +36,7 @@ public class ApplicationState {
   String laaReference;
   boolean versionedDraft;
   long draftVersion;
-  @Nullable Map<String, Object> draftMetadata;
+  @Nullable Map<String, Object> draftStash;
 
   @Getter(AccessLevel.NONE)
   @Nullable Map<String, Object> draftApplicationContent;
