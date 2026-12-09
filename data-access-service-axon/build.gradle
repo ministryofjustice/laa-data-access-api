@@ -9,14 +9,14 @@ plugins {
 }
 
 def versions = [
-        sentry              : '8.65.0',
+        sentry              : '8.66.0',
         axonFramework       : '5.4.2',
         jsonSchemaValidator : '3.0.9',
         swaggerAnnotations  : '2.2.56',
-        springdocOpenapi    : '3.2.0',
+        springdocOpenapi    : '3.2.1',
         springCloudAws      : '4.2.2',
         lombok              : '1.18.48',
-        datafaker           : '2.7.0',
+        datafaker           : '3.0.0',
         archunit            : '1.5.1',
         testcontainers      : '2.0.5',
         micrometerSpringBoot: '2.3.1',
