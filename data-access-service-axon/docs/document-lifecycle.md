@@ -83,7 +83,7 @@ sequenceDiagram
     participant Projection
     Client->>HTTP: POST document with file
     HTTP->>UseCase: Owner ID, file, source service
-    Note over UseCase: Application requires a delegated provider or caseworker scope
+    Note over UseCase: Application requires the caseworker role and a delegated provider or caseworker scope
     UseCase->>Draft: Require open draft and check retained office owner
     Note over UseCase: PA also validates PDF content and parent Application grant
     UseCase->>UseCase: Generate document ID and timestamp
@@ -98,8 +98,9 @@ sequenceDiagram
 ```
 
 The Application upload check is answered by loading the aggregate; an erased draft counts as absent.
-Providers must have access to the retained owner office before SDS upload and again when the command
-is recorded. Caseworkers retain their existing write access. Prior Authority pre-checks its aggregate's open draft and keeps a
+Application document writes require the `LAA_CASEWORKER` role and a delegated provider or
+caseworker scope. Providers must also have access to the retained owner office before SDS upload and
+again when the command is recorded. Prior Authority pre-checks its aggregate's open draft and keeps a
 synchronous sensitive draft copy for public reads.
 Application upload accepts an omitted, null or empty `documentType` as unassigned, or a valid
 document type. Draft reads include active documents, including those without a type. Prior Authority

@@ -1177,9 +1177,7 @@ class ApplicationDraftV1IntegrationTest {
     body.add("documentType", "GATEWAY_EVIDENCE");
 
     for (String token :
-        List.of(
-            TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN,
-            TestJwtDecoderConfig.BEARER_TOKEN)) {
+        List.of(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN, TestJwtDecoderConfig.BEARER_TOKEN)) {
       HttpHeaders multipart = headers(token);
       multipart.setContentType(MediaType.MULTIPART_FORM_DATA);
       ResponseEntity<String> upload =
@@ -1736,6 +1734,16 @@ class ApplicationDraftV1IntegrationTest {
             id);
     for (HttpMethod method : List.of(HttpMethod.PATCH, HttpMethod.DELETE)) {
       Object request = method == HttpMethod.PATCH ? Map.of("documentType", "MERITS_REPORT") : null;
+      assertThat(
+              restTemplate
+                  .exchange(
+                      firstUrl,
+                      method,
+                      new HttpEntity<>(
+                          request, headers(TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN)),
+                      String.class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.FORBIDDEN);
       assertThat(
               restTemplate
                   .exchange(

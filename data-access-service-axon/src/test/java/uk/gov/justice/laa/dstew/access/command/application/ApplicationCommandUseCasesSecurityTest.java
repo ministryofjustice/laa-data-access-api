@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
@@ -20,8 +21,8 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authorization.AuthorizationDeniedException;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -110,7 +111,7 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
             .header("alg", "none")
             .claim("sub", "user")
             .claim("scp", scope)
-            .claim("LAA_ACCOUNTS", java.util.List.of("OFFICE-A"))
+            .claim("LAA_ACCOUNTS", List.of("OFFICE-A"))
             .build();
     SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
 
@@ -130,7 +131,8 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
             .build();
     SecurityContextHolder.getContext()
         .setAuthentication(
-            new JwtAuthenticationToken(jwt, java.util.List.of(new SimpleGrantedAuthority(CASEWORKER_ROLE))));
+            new JwtAuthenticationToken(
+                jwt, List.of(new SimpleGrantedAuthority(CASEWORKER_ROLE))));
     UUID id = UUID.randomUUID();
     var file = new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
     var uploadResult = new SdsUploadResult(null, null, "checksum");
