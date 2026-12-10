@@ -89,6 +89,9 @@ paths:
       summary: Create an application
       operationId: createApplication
       deprecated: true
+      description: >-
+        Deprecated. New application submissions should use the versioned draft workflow:
+        create a draft, update it as needed, and submit it.
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
         - $ref: "../open-api-common/components.yml#/components/parameters/XSchemaVersion"
@@ -138,7 +141,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "./components.yml#/components/schemas/ApplicationResponse"
+                oneOf:
+                  - $ref: "./components.yml#/components/schemas/ApplicationResponse"
+                  - $ref: "./components.yml#/components/schemas/ApplicationDraftResponse"
         '400': { description: Bad request }
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
@@ -150,6 +155,8 @@ paths:
       summary: Update an application
       operationId: updateApplication
       deprecated: true
+      description: >-
+        Deprecated. This partial update operation is not part of the v1 draft workflow.
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
         - name: id
@@ -533,6 +540,124 @@ paths:
         '409': { description: The resource was changed by a concurrent request; retry the request }
         '500': { description: Internal server error }
 
+  /api/v1/applications:
+    post:
+      tags:
+        - application-drafts-v1
+      summary: Start an Application draft without contract validation
+      description: |
+        The service generates the application ID and stores the draft content and stash.
+        The applicationContent is not validated against the Application contract here.
+        The required officeCode is the immutable draft owner. Provider callers must have
+        access to that office; if applicationContent includes provider.officeCode, it must match.
+        Create has no idempotency key: retries can create separate drafts. The Location header
+        points to the existing Application GET route.
+      operationId: saveApplicationDraftV1
+      parameters:
+        - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
+        - $ref: "../open-api-common/components.yml#/components/parameters/XSchemaVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "./components.yml#/components/schemas/CreateApplicationDraftV1Request"
+      responses:
+        '201':
+          description: Application draft created and readable
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "./components.yml#/components/schemas/SaveApplicationDraftV1Response"
+        '400': { description: Bad request }
+        '401': { description: Unauthorized }
+        '403': { description: Forbidden }
+        '500': { description: Internal server error }
+
+  /api/v1/applications/{applicationId}:
+    put:
+      tags:
+        - application-drafts-v1
+      summary: Replace the body of an in-progress Application draft
+      description: |
+        Supply the last-read application version. Missing or stale versions are rejected with a conflict.
+        Writes are authorized against the creation office. If provider.officeCode is supplied,
+        it must match that office.
+      operationId: updateApplicationDraftV1
+      parameters:
+        - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
+        - name: applicationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "./components.yml#/components/schemas/UpdateApplicationDraftV1Request"
+      responses:
+        '200':
+          description: Application draft updated
+          content:
+            application/json:
+              schema:
+                $ref: "./components.yml#/components/schemas/SaveApplicationDraftV1Response"
+        '400': { description: Bad request }
+        '401': { description: Unauthorized }
+        '403': { description: Forbidden }
+        '404': { description: Application draft not found }
+        '409': { description: Missing or stale application version }
+        '500': { description: Internal server error }
+
+  /api/v1/applications/{applicationId}/submit:
+    post:
+      tags:
+        - application-drafts-v1
+      summary: Submit an in-progress Application draft after validating its content
+      description: |
+        Supply the last-read application version. A repeat submission of the submitted version
+        succeeds without submitting again. Submission and retries are authorized against the
+        creation office, and submitted provider.officeCode must match it.
+      operationId: submitApplicationDraftV1
+      parameters:
+        - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
+        - name: applicationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "./components.yml#/components/schemas/SubmitApplicationDraftV1Request"
+      responses:
+        '200':
+          description: Application draft submitted and readable
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "./components.yml#/components/schemas/SubmitApplicationDraftResponse"
+        '400': { description: Draft content failed contract validation }
+        '401': { description: Unauthorized }
+        '403': { description: Forbidden }
+        '404': { description: Application draft not found }
+        '409': { description: Missing or stale application version }
+        '500': { description: Internal server error }
+
   /api/v0/applications/{id}/certificate:
     put:
       tags:
@@ -674,6 +799,18 @@ paths:
               schema:
                 type: string
               description: Supporting document type assigned to the document
+            X-Document-File-Suffix:
+              schema:
+                type: string
+              description: Exact case-sensitive storage suffix, empty for an extensionless filename
+            X-Document-Source-Service:
+              schema:
+                type: string
+              description: Service that uploaded the document
+            X-Document-Checksum:
+              schema:
+                type: string
+              description: Checksum returned by SDS at upload
           content:
             application/octet-stream:
               schema:

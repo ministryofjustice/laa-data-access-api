@@ -21,6 +21,22 @@ public final class ApplicationApi {
     return apiClient.post("/api/v0/application-drafts", draft);
   }
 
+  /** Sends a V1 request to create an Application draft. */
+  public ApiResponse createDraftV1(Object draft) {
+    return apiClient.post("/api/v1/applications", draft);
+  }
+
+  /** Replaces a V1 draft using the version in the request body. */
+  public ApiResponse updateDraftV1(UUID applicationId, Object draft) {
+    return apiClient.put("/api/v1/applications/" + applicationId, draft);
+  }
+
+  /** Submits the V1 draft at the supplied version. */
+  public ApiResponse submitDraftV1(UUID applicationId, long version) {
+    return apiClient.post(
+        "/api/v1/applications/" + applicationId + "/submit", Map.of("version", version));
+  }
+
   public ApiResponse submitDraft(UUID applicationId) {
     return apiClient.post("/api/v0/application-drafts/" + applicationId + "/submit");
   }

@@ -5,6 +5,7 @@ import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.eventhandling.gateway.EventAppender;
 import org.axonframework.modelling.annotation.InjectEntity;
 import org.springframework.stereotype.Component;
+import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDetails;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDetailsFactory;
@@ -13,6 +14,7 @@ import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataP
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftContent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftCommand;
+import uk.gov.justice.laa.dstew.access.exception.ApplicationVersionConflictException;
 
 /** Handles submission of application drafts. */
 @Component
@@ -26,11 +28,14 @@ public class SubmitApplicationDraftCommandHandler {
       ApplicationCreationDetailsFactory detailsFactory,
       ApplicationDataStore applicationDataStore,
       EventAppender eventAppender) {
+    if (application.getState().isVersionedDraft()) {
+      throw new ApplicationVersionConflictException(command.applicationId(), -1);
+    }
     ApplicationDraftContent draft =
         ApplicationCommandHandlerSupport.requireDraft(application, command.applicationId());
     ApplicationCreationDetails details =
         detailsFactory.prepare(
-            draft.status(),
+            ApplicationStatus.APPLICATION_SUBMITTED.getValue(),
             draft.laaReference(),
             draft.applicationContent(),
             application.getState().getSchemaVersion(),
