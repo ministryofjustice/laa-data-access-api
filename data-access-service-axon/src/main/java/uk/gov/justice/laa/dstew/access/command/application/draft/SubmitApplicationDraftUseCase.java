@@ -2,36 +2,24 @@ package uk.gov.justice.laa.dstew.access.command.application.draft;
 
 import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
-import uk.gov.justice.laa.dstew.access.query.ProjectionReadinessGateway;
-import uk.gov.justice.laa.dstew.access.query.application.ApplicationSubmissionProjectedQuery;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 
 /**
- * Dispatches a submit-application-draft command, waiting for the projection to confirm the
- * Application is readable.
+ * Dispatches a submit-application-draft command. The Application is readable from its aggregate as
+ * soon as the command commits.
  */
 @Component
 public class SubmitApplicationDraftUseCase {
 
   private final RetryingCommandDispatcher dispatcher;
-  private final ProjectionReadinessGateway projectionGateway;
 
-  public SubmitApplicationDraftUseCase(
-      RetryingCommandDispatcher dispatcher, ProjectionReadinessGateway projectionGateway) {
+  public SubmitApplicationDraftUseCase(RetryingCommandDispatcher dispatcher) {
     this.dispatcher = dispatcher;
-    this.projectionGateway = projectionGateway;
   }
 
-  /**
-   * Dispatches the submit command and waits for the projection to become readable.
-   *
-   * @return {@code true} when the projection confirms the application within the configured
-   *     timeout; {@code false} on timeout — the command has still committed.
-   */
+  /** Dispatches the command. */
   @AllowApiCaseworker
-  public boolean submit(SubmitApplicationDraftCommand command) {
-    return projectionGateway.awaitProjection(
-        new ApplicationSubmissionProjectedQuery(command.applicationId()),
-        () -> dispatcher.dispatch(command));
+  public void submit(SubmitApplicationDraftCommand command) {
+    dispatcher.dispatch(command);
   }
 }

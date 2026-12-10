@@ -610,7 +610,8 @@ class PostgresAxonIntegrationTest {
             HttpMethod.GET,
             new HttpEntity<>(headers()),
             String.class);
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    // Detail content comes from the event content store, not application_data.
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
 
     List<String> currentStateColumns =
         jdbcTemplate.queryForList(

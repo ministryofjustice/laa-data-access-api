@@ -50,13 +50,8 @@ public final class SubmittedApplicationFixture {
       SubmitApplicationDraftUseCase submitDraft,
       SaveApplicationDraftCommandMapper mapper,
       ApplicationCreateRequest data) {
-    UUID id = data.getId();
-    if (!createDraft.execute(mapper.toCreateCommand(draft(data), 1))) {
-      throw new IllegalStateException("Draft projection for application " + id + " timed out");
-    }
-    if (!submitDraft.submit(new SubmitApplicationDraftCommand(id, Instant.now()))) {
-      throw new IllegalStateException("Submission projection for application " + id + " timed out");
-    }
+    createDraft.execute(mapper.toCreateCommand(draft(data), 1));
+    submitDraft.submit(new SubmitApplicationDraftCommand(data.getId(), Instant.now()));
   }
 
   /** Copies all fixture fields into a draft request, including intentionally invalid values. */

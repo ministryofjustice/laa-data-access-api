@@ -1,68 +1,28 @@
 package uk.gov.justice.laa.dstew.access.command.application;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
-import uk.gov.justice.laa.dstew.access.query.ProjectionReadinessGateway;
-import uk.gov.justice.laa.dstew.access.query.application.ApplicationSubmissionProjectedQuery;
 
 class CreateApplicationUseCaseTest {
 
   private RetryingCommandDispatcher dispatcher;
-  private ProjectionReadinessGateway projectionGateway;
   private CreateApplicationUseCase useCase;
 
   @BeforeEach
   void setUp() {
     dispatcher = mock(RetryingCommandDispatcher.class);
-    projectionGateway = mock(ProjectionReadinessGateway.class);
-    useCase = new CreateApplicationUseCase(dispatcher, projectionGateway);
+    useCase = new CreateApplicationUseCase(dispatcher);
   }
 
   @Test
-  void givenProjectionConfirmed_whenExecute_thenReturnsTrue() {
+  void givenCommand_whenExecute_thenDispatchesViaRetryingDispatcher() {
     CreateApplicationCommand command = stubCommand();
-    when(projectionGateway.awaitProjection(any(), any())).thenReturn(true);
-
-    boolean result = useCase.execute(command);
-
-    assertThat(result).isTrue();
-    verify(projectionGateway)
-        .awaitProjection(
-            eq(new ApplicationSubmissionProjectedQuery(command.applicationId())), any());
-  }
-
-  @Test
-  void givenProjectionTimeout_whenExecute_thenReturnsFalse() {
-    CreateApplicationCommand command = stubCommand();
-    when(projectionGateway.awaitProjection(any(), any())).thenReturn(false);
-
-    boolean result = useCase.execute(command);
-
-    assertThat(result).isFalse();
-  }
-
-  @Test
-  void givenProjection_whenExecute_thenDispatchesViaRetryingDispatcher() {
-    CreateApplicationCommand command = stubCommand();
-    doAnswer(
-            invocation -> {
-              Runnable action = invocation.getArgument(1);
-              action.run();
-              return true;
-            })
-        .when(projectionGateway)
-        .awaitProjection(any(), any());
 
     useCase.execute(command);
 

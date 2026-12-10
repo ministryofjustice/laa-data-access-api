@@ -38,10 +38,12 @@ import uk.gov.justice.laa.dstew.access.model.DecisionStatus;
 import uk.gov.justice.laa.dstew.access.model.ManualOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationNotesResult;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModel;
+import uk.gov.justice.laa.dstew.access.query.application.ApplicationSubmissionProjectedQuery;
 import uk.gov.justice.laa.dstew.access.query.application.FindAllApplicationsQuery;
 import uk.gov.justice.laa.dstew.access.query.application.FindAllApplicationsResult;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuery;
 import uk.gov.justice.laa.dstew.access.query.application.FindNotesForApplicationQuery;
+import uk.gov.justice.laa.dstew.access.query.utils.security.UnrestrictedReadAccessScope;
 import uk.gov.justice.laa.dstew.access.query.worklist.WorkListItemReadModel;
 import uk.gov.justice.laa.dstew.access.query.worklist.WorkListItemReadRepository;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
@@ -122,13 +124,8 @@ class ApplicationStateSeeder {
     String referenceSuffix = applicationId.toString().substring(0, 4).toUpperCase();
     CreateApplicationDraftRequest request =
         applicationDraft(applicationId, "LAA-REF-D" + referenceSuffix, "Dee", "Draft");
-    boolean projected =
-        createApplicationDraftUseCase.execute(
-            saveApplicationDraftCommandMapper.toCreateCommand(request, 1));
-    if (!projected) {
-      throw new IllegalStateException(
-          "Projection for application draft " + applicationId + " did not become readable in time");
-    }
+    createApplicationDraftUseCase.execute(
+        saveApplicationDraftCommandMapper.toCreateCommand(request, 1));
     await()
         .atMost(PROJECTION_WAIT)
         .pollInterval(POLL_INTERVAL)
@@ -164,7 +161,17 @@ class ApplicationStateSeeder {
         submitApplicationDraftUseCase,
         saveApplicationDraftCommandMapper,
         request);
-    return awaitApplication(request.getId(), Objects::nonNull);
+    // Reads come from the aggregate at once; list states also need the projection to catch up.
+    await()
+        .atMost(PROJECTION_WAIT)
+        .pollInterval(POLL_INTERVAL)
+        .until(
+            () ->
+                queryGateway
+                    .query(new ApplicationSubmissionProjectedQuery(request.getId()), Boolean.class)
+                    .join(),
+            Boolean.TRUE::equals);
+    return find(request.getId());
   }
 
   /** Manual assessment recorded: on the work list, application version 1. */
@@ -306,7 +313,9 @@ class ApplicationStateSeeder {
 
   private ApplicationNotesResult notes(UUID applicationId) {
     return queryGateway
-        .query(new FindNotesForApplicationQuery(applicationId), ApplicationNotesResult.class)
+        .query(
+            new FindNotesForApplicationQuery(applicationId, new UnrestrictedReadAccessScope()),
+            ApplicationNotesResult.class)
         .join();
   }
 }

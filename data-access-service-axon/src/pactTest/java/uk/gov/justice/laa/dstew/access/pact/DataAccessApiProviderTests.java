@@ -5,7 +5,6 @@ import au.com.dius.pact.provider.junit5.PactVerificationContext;
 import au.com.dius.pact.provider.junit5.PactVerificationInvocationContextProvider;
 import au.com.dius.pact.provider.junitsupport.Provider;
 import au.com.dius.pact.provider.junitsupport.State;
-import au.com.dius.pact.provider.junitsupport.StateChangeAction;
 import au.com.dius.pact.provider.junitsupport.loader.PactBroker;
 import java.util.Map;
 import org.apache.hc.core5.http.HttpRequest;
@@ -129,18 +128,6 @@ public class DataAccessApiProviderTests extends AbstractProviderPactTests {
   @State(PactStates.NEW_UNLINKED_APPLICATIONS_EXIST)
   public Map<String, Object> newUnlinkedApplicationsExist() {
     return states.newUnlinkedApplicationsExist();
-  }
-
-  /** POST applications expecting 202. */
-  @State(PactStates.APPLICATION_READ_MODEL_LAGGING)
-  public void applicationReadModelLagging() {
-    states.applicationReadModelLagging();
-  }
-
-  /** Restores the projection after the 202 interaction. */
-  @State(value = PactStates.APPLICATION_READ_MODEL_LAGGING, action = StateChangeAction.TEARDOWN)
-  public void applicationReadModelCaughtUp() {
-    states.applicationReadModelCaughtUp();
   }
 
   // ─── Work list ───────────────────────────────────────────────────────────────
