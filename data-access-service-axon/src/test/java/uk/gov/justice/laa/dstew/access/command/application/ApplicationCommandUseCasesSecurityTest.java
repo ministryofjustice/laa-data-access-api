@@ -131,8 +131,7 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
             .build();
     SecurityContextHolder.getContext()
         .setAuthentication(
-            new JwtAuthenticationToken(
-                jwt, List.of(new SimpleGrantedAuthority(CASEWORKER_ROLE))));
+            new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority(CASEWORKER_ROLE))));
     UUID id = UUID.randomUUID();
     var file = new MockMultipartFile("file", "evidence.pdf", "application/pdf", new byte[12]);
     var uploadResult = new SdsUploadResult(null, null, "checksum");

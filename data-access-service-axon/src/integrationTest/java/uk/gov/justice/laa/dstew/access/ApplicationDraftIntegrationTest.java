@@ -1170,9 +1170,7 @@ class ApplicationDraftIntegrationTest {
         .isEqualTo(HttpStatus.NO_CONTENT);
     if (reported) {
       verify(errorReporter)
-          .report(
-              contains("SDS file deletion failed"),
-              any(RuntimeException.class));
+          .report(contains("SDS file deletion failed"), any(RuntimeException.class));
     } else {
       verify(errorReporter, never()).report(any(), any());
     }

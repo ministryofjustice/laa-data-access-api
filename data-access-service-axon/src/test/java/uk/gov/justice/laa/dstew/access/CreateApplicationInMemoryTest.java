@@ -281,9 +281,8 @@ class CreateApplicationInMemoryTest {
   }
 
   @Test
-  void
-      givenDraftApi_whenOpenApiRequested_thenPublishesV1AndV0DraftRoutesAndDeprecatesLegacyWrites()
-          throws Exception {
+  void givenDraftApi_whenOpenApiRequested_thenPublishesV1AndV0DraftRoutesAndDeprecatesLegacyWrites()
+      throws Exception {
     ResponseEntity<String> response = restTemplate.getForEntity("/v3/api-docs", String.class);
     JsonNode openApi = new ObjectMapper().readTree(response.getBody());
 
