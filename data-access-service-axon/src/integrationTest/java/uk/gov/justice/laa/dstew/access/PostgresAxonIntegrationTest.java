@@ -59,6 +59,7 @@ import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicati
 import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
+import uk.gov.justice.laa.dstew.access.model.ApplicationDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationHistoryResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationProceedingResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
@@ -741,15 +742,18 @@ class PostgresAxonIntegrationTest {
                 Integer.class,
                 applicationId.toString()))
         .isEqualTo(1);
-    assertThat(
-            restTemplate
-                .exchange(
-                    "http://localhost:" + port + "/api/v0/applications/" + applicationId,
-                    HttpMethod.GET,
-                    new HttpEntity<>(headers()),
-                    String.class)
-                .getStatusCode())
-        .isEqualTo(HttpStatus.NOT_FOUND);
+    ResponseEntity<ApplicationDraftResponse> draftResponse =
+        restTemplate.exchange(
+            "http://localhost:" + port + "/api/v0/applications/" + applicationId,
+            HttpMethod.GET,
+            new HttpEntity<>(headers()),
+            ApplicationDraftResponse.class);
+    assertThat(draftResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+    ApplicationDraftResponse draft = draftResponse.getBody();
+    assertThat(draft).isNotNull();
+    assertThat(draft.getApplicationId()).isEqualTo(applicationId);
+    assertThat(draft.getVersion()).isZero();
+    assertThat(draft.getApplicationContent()).isEqualTo(submitted.getApplicationContent());
   }
 
   @Test

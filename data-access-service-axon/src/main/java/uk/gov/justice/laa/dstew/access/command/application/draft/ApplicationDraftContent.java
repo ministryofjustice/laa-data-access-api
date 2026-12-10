@@ -11,7 +11,6 @@ import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
  * @param documentFilenames original filenames of the draft's documents, by document ID
  */
 public record ApplicationDraftContent(
-    String status,
     String laaReference,
     Map<String, Object> applicationContent,
     List<PotentialDuplicate> potentialDuplicates,

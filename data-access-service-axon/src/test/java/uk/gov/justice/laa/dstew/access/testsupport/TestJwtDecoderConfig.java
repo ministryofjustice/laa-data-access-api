@@ -30,6 +30,8 @@ public class TestJwtDecoderConfig {
   public static final String AUTO_GRANT_BEARER_TOKEN = "test-auto-grant-service-token";
   public static final String OTHER_SERVICE_BEARER_TOKEN = "test-other-service-token";
   public static final String DELEGATED_WITHOUT_ROLE_BEARER_TOKEN = "test-obo-without-role-token";
+  public static final String PROVIDER_WITHOUT_ROLE_BEARER_TOKEN =
+      "test-provider-without-role-token";
   public static final UUID AUTO_GRANT_SERVICE_ID =
       UUID.fromString("33333333-3333-3333-3333-333333333333");
   public static final String ACCESS_AS_USER = "access_as_user";
@@ -61,6 +63,17 @@ public class TestJwtDecoderConfig {
                 CASEWORKER_ID.toString(),
                 "scp",
                 ACCESS_AS_USER)),
+        new StubJwtToken(
+            PROVIDER_WITHOUT_ROLE_BEARER_TOKEN,
+            "delegated-provider@example.com",
+            null,
+            null,
+            Map.of(
+                "iss", ISSUER_URI,
+                "aud", List.of(AUDIENCE),
+                "oid", CASEWORKER_ID.toString(),
+                "scp", ACCESS_AS_PROVIDER,
+                "LAA_ACCOUNTS", List.of("3C003D"))),
         userToken(BEARER_TOKEN, "caseworker@example.com", CASEWORKER_ID),
         userToken(OTHER_BEARER_TOKEN, "other-caseworker@example.com", OTHER_CASEWORKER_ID),
         token(

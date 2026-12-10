@@ -40,9 +40,11 @@ class EventContentArchitectureTest {
               "ApplicationDecisionMadeEvent",
               Set.of("overallDecision", "autoGranted", "decisionRequestFingerprint")),
           entry("ApplicationDocumentUploadedEvent", Set.of("checksum", "applicationDataVersion")),
+          entry("ApplicationDraftReplacedEvent", Set.of("officeCode", "laaReference")),
           entry(
               "ApplicationDraftStartedEvent",
-              Set.of("requestFingerprint", "officeCode", "status", "laaReference")),
+              Set.of(
+                  "requestFingerprint", "officeCode", "status", "laaReference", "versionedDraft")),
           entry("ApplicationUpdatedEvent", Set.of("previousStatus", "status")),
           entry(
               "LinkedApplicationGroupCreatedEvent",

@@ -10,6 +10,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUp
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
 import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
+import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
@@ -21,13 +22,18 @@ public class UploadDocumentUseCase {
   private final SdsService sdsService;
   private final RetryingCommandDispatcher dispatcher;
   private final QueryGateway queryGateway;
+  private final ErrorReporter errorReporter;
 
   /** Constructs the upload use case with an aggregate-backed draft check and command dispatch. */
   public UploadDocumentUseCase(
-      SdsService sdsService, RetryingCommandDispatcher dispatcher, QueryGateway queryGateway) {
+      SdsService sdsService,
+      RetryingCommandDispatcher dispatcher,
+      QueryGateway queryGateway,
+      ErrorReporter errorReporter) {
     this.sdsService = sdsService;
     this.dispatcher = dispatcher;
     this.queryGateway = queryGateway;
+    this.errorReporter = errorReporter;
   }
 
   /**
@@ -50,21 +56,42 @@ public class UploadDocumentUseCase {
     requireDraft(applicationId);
     UUID documentId = UUID.randomUUID();
     Instant uploadedAt = Instant.now();
+    String filename = file.getOriginalFilename();
     SdsUploadResult response = sdsService.saveEvidenceFile(applicationId, documentId, file);
-    dispatcher.dispatch(
-        new ApplicationDocumentUploadCommand(
-            applicationId,
-            documentId,
-            documentType,
-            uploadedAt,
-            file.getSize(),
-            file.getContentType(),
-            response.checksum(),
-            sourceService,
-            file.getOriginalFilename()));
+    try {
+      dispatcher.dispatch(
+          new ApplicationDocumentUploadCommand(
+              applicationId,
+              documentId,
+              documentType,
+              uploadedAt,
+              file.getSize(),
+              file.getContentType(),
+              response.checksum(),
+              sourceService,
+              filename));
+    } catch (RuntimeException persistenceFailure) {
+      try {
+        var deletion = sdsService.deleteEvidenceFile(applicationId, documentId, filename);
+        if (deletion == null
+            || deletion.results() == null
+            || deletion.results().size() != 1
+            || deletion.results().getFirst().status() == null
+            || deletion.results().getFirst().status() < 200
+            || deletion.results().getFirst().status() >= 300) {
+          throw new IllegalStateException("SDS did not confirm document deletion");
+        }
+      } catch (RuntimeException cleanupFailure) {
+        errorReporter.report(
+            "SDS upload compensation failed for applicationId=%s documentId=%s"
+                .formatted(applicationId, documentId),
+            cleanupFailure);
+      }
+      throw persistenceFailure;
+    }
     return new DocumentUploadResult(
         documentId,
-        file.getOriginalFilename(),
+        filename,
         fileType(file.getContentType()),
         file.getContentType(),
         file.getSize(),

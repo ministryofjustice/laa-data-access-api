@@ -280,6 +280,50 @@ class CreateApplicationInMemoryTest {
     }
   }
 
+  @Test
+  void givenDraftApi_whenOpenApiRequested_thenPublishesV1AndV0DraftRoutesAndDeprecatesLegacyWrites()
+      throws Exception {
+    ResponseEntity<String> response = restTemplate.getForEntity("/v3/api-docs", String.class);
+    JsonNode openApi = new ObjectMapper().readTree(response.getBody());
+
+    assertThat(openApi.at("/paths/~1api~1v1~1applications/post").isMissingNode()).isFalse();
+    assertThat(openApi.at("/paths/~1api~1v1~1applications~1{applicationId}/put").isMissingNode())
+        .isFalse();
+    assertThat(
+            openApi
+                .at("/paths/~1api~1v1~1applications~1{applicationId}~1submit/post")
+                .isMissingNode())
+        .isFalse();
+    assertThat(openApi.at("/paths/~1api~1v2~1applications").isMissingNode()).isTrue();
+    assertThat(
+            openApi
+                .at(
+                    "/paths/~1api~1v1~1applications/post/requestBody/content/"
+                        + "application~1json/schema/$ref")
+                .asText())
+        .endsWith("/CreateApplicationDraftV1Request");
+    assertThat(
+            openApi
+                .at(
+                    "/paths/~1api~1v1~1applications~1{applicationId}/put/requestBody/content/"
+                        + "application~1json/schema/$ref")
+                .asText())
+        .endsWith("/UpdateApplicationDraftV1Request");
+    assertThat(
+            openApi
+                .at(
+                    "/paths/~1api~1v1~1applications~1{applicationId}~1submit/post/requestBody/"
+                        + "content/application~1json/schema/$ref")
+                .asText())
+        .endsWith("/SubmitApplicationDraftV1Request");
+    assertThat(openApi.at("/paths/~1api~1v0~1application-drafts/post").isMissingNode()).isFalse();
+    assertThat(openApi.at("/paths/~1api~1v0~1application-drafts/post/deprecated").isMissingNode())
+        .isTrue();
+    assertThat(openApi.at("/paths/~1api~1v0~1applications/post/deprecated").asBoolean()).isTrue();
+    assertThat(openApi.at("/paths/~1api~1v0~1applications~1{id}/patch/deprecated").asBoolean())
+        .isTrue();
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {
