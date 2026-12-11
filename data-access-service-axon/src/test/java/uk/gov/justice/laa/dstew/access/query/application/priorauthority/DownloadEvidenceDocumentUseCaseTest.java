@@ -19,6 +19,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.io.Resource;
+import uk.gov.justice.laa.dstew.access.command.application.priorauthority.FindPriorAuthorityDraftQuery;
+import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorAuthorityDraftSummary;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
@@ -110,6 +112,9 @@ class DownloadEvidenceDocumentUseCaseTest {
 
   private void givenQueryReturns(
       UUID priorAuthorityId, UUID documentId, EvidenceDocument document) {
+    when(queryGateway.query(
+            new FindPriorAuthorityDraftQuery(priorAuthorityId), PriorAuthorityDraftSummary.class))
+        .thenReturn(CompletableFuture.completedFuture(PriorAuthorityDraftSummary.SUBMITTED));
     when(queryGateway.query(
             new FindPriorAuthorityDocumentQuery(priorAuthorityId, documentId),
             EvidenceDocument.class))

@@ -105,7 +105,8 @@ public class PriorAuthorityState {
     if (!hasOpenDraft()) {
       return PriorAuthorityDraftSummary.NONE;
     }
-    return new PriorAuthorityDraftSummary(applicationId, documentFilenames.get(documentId));
+    return new PriorAuthorityDraftSummary(
+        applicationId, officeCode, documentFilenames.get(documentId));
   }
 
   private boolean hasOpenDraft() {

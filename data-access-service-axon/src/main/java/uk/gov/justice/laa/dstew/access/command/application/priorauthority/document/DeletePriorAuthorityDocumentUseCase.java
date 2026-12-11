@@ -15,6 +15,7 @@ import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.security.DraftAccess;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 
 /** Marks a prior-authority draft document deleted and then attempts SDS file deletion. */
@@ -30,6 +31,7 @@ public class DeletePriorAuthorityDocumentUseCase {
   /** Records the deletion durably before attempting best-effort SDS deletion. */
   @AllowApiCaseworker
   public void execute(UUID priorAuthorityId, UUID documentId, AuthenticatedCaller caller) {
+    DraftAccess.requireProvider();
     PriorAuthorityDraftSummary draft =
         queryGateway
             .query(

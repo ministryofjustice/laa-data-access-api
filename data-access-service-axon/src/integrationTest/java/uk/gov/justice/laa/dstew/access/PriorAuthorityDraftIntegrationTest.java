@@ -3,6 +3,7 @@ package uk.gov.justice.laa.dstew.access;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -898,7 +899,7 @@ class PriorAuthorityDraftIntegrationTest {
             HttpMethod.PATCH,
             new HttpEntity<>(
                 new UpdatePriorAuthorityDocumentTypeRequest(DocumentType.GATEWAY_EVIDENCE),
-                headers()),
+                headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             Void.class);
     assertThat(updateDocumentTypeResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
 
@@ -906,7 +907,10 @@ class PriorAuthorityDraftIntegrationTest {
         .atMost(Duration.ofSeconds(15))
         .untilAsserted(
             () ->
-                assertThat(getPriorAuthority(priorAuthorityId).getUploadedDocuments())
+                assertThat(
+                        getPriorAuthority(
+                                priorAuthorityId, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                            .getUploadedDocuments())
                     .singleElement()
                     .satisfies(
                         document -> {
@@ -935,6 +939,190 @@ class PriorAuthorityDraftIntegrationTest {
   }
 
   @Test
+  void givenBothDelegatedScopes_whenChangingAndReadingDraftDocument_thenProviderAccessIsApplied() {
+    UUID priorAuthorityId = saveDraft(grantedApplication(), PriorAuthorityType.EXPERT, null, null);
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    String combinedToken = TestJwtDecoderConfig.COMBINED_BEARER_TOKEN;
+
+    ResponseEntity<String> uploadResponse =
+        restTemplate.postForEntity(
+            uploadUrl(priorAuthorityId),
+            uploadRequest("evidence.pdf", combinedToken),
+            String.class);
+    assertThat(uploadResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    UUID documentId =
+        objectMapper
+            .readValue(uploadResponse.getBody(), UploadPriorAuthorityDocumentResponse.class)
+            .getDocumentId();
+
+    when(sdsService.getEvidenceFile(priorAuthorityId, documentId, documentId + ".pdf"))
+        .thenReturn(new ByteArrayResource("%PDF-1.4\ncontent".getBytes()));
+    ResponseEntity<byte[]> downloadResponse =
+        restTemplate.exchange(
+            documentContentUrl(priorAuthorityId, documentId),
+            HttpMethod.GET,
+            new HttpEntity<>(headers(combinedToken)),
+            byte[].class);
+    assertThat(downloadResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+    ResponseEntity<String> updateResponse =
+        restTemplate.exchange(
+            documentUrl(priorAuthorityId, documentId),
+            HttpMethod.PATCH,
+            new HttpEntity<>(
+                new UpdatePriorAuthorityDocumentTypeRequest(DocumentType.GATEWAY_EVIDENCE),
+                headers(combinedToken)),
+            String.class);
+    assertThat(updateResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+    ResponseEntity<String> deleteResponse =
+        restTemplate.exchange(
+            deleteDocumentUrl(priorAuthorityId, documentId),
+            HttpMethod.DELETE,
+            new HttpEntity<>(headers(combinedToken)),
+            String.class);
+    assertThat(deleteResponse.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({
+    TestJwtDecoderConfig.BEARER_TOKEN + ",POST",
+    TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN + ",POST",
+    TestJwtDecoderConfig.BEARER_TOKEN + ",PATCH",
+    TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN + ",PATCH",
+    TestJwtDecoderConfig.BEARER_TOKEN + ",DELETE",
+    TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN + ",DELETE"
+  })
+  void
+      givenCallerWithoutProviderScope_whenChangingDraftDocument_thenReturnsForbiddenWithoutSideEffects(
+          String bearerToken, String method) {
+    UUID priorAuthorityId = saveDraft(grantedApplication(), PriorAuthorityType.EXPERT, null, null);
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    UUID documentId = uploadDocument(priorAuthorityId, "evidence.pdf");
+    awaitDocument(priorAuthorityId, documentId);
+    int eventsBefore = eventCount(priorAuthorityId);
+    clearInvocations(sdsService);
+
+    ResponseEntity<String> response =
+        switch (method) {
+          case "POST" ->
+              restTemplate.postForEntity(
+                  uploadUrl(priorAuthorityId),
+                  uploadRequest("another.pdf", bearerToken),
+                  String.class);
+          case "PATCH" ->
+              restTemplate.exchange(
+                  documentUrl(priorAuthorityId, documentId),
+                  HttpMethod.PATCH,
+                  new HttpEntity<>(
+                      new UpdatePriorAuthorityDocumentTypeRequest(DocumentType.GATEWAY_EVIDENCE),
+                      headers(bearerToken)),
+                  String.class);
+          default ->
+              restTemplate.exchange(
+                  deleteDocumentUrl(priorAuthorityId, documentId),
+                  HttpMethod.DELETE,
+                  new HttpEntity<>(headers(bearerToken)),
+                  String.class);
+        };
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(eventCount(priorAuthorityId)).isEqualTo(eventsBefore);
+    assertThat(getPriorAuthority(priorAuthorityId).getUploadedDocuments())
+        .singleElement()
+        .satisfies(document -> assertThat(document.getDocumentType()).isNull());
+    verify(sdsService, never()).saveEvidenceFile(any(), any(), any());
+    verify(sdsService, never()).deleteEvidenceFile(any(), any(), any());
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({
+    TestJwtDecoderConfig.BEARER_TOKEN + ",POST",
+    TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN + ",POST",
+    TestJwtDecoderConfig.BEARER_TOKEN + ",PATCH",
+    TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN + ",PATCH",
+    TestJwtDecoderConfig.BEARER_TOKEN + ",DELETE",
+    TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN + ",DELETE"
+  })
+  void
+      givenCallerWithoutProviderScope_whenChangingMissingDraftDocument_thenReturnsForbiddenBeforeLookup(
+          String bearerToken, String method) {
+    UUID priorAuthorityId = UUID.randomUUID();
+    UUID documentId = UUID.randomUUID();
+
+    ResponseEntity<String> response =
+        switch (method) {
+          case "POST" ->
+              restTemplate.postForEntity(
+                  uploadUrl(priorAuthorityId),
+                  uploadRequest("evidence.pdf", bearerToken),
+                  String.class);
+          case "PATCH" ->
+              restTemplate.exchange(
+                  documentUrl(priorAuthorityId, documentId),
+                  HttpMethod.PATCH,
+                  new HttpEntity<>(
+                      new UpdatePriorAuthorityDocumentTypeRequest(DocumentType.GATEWAY_EVIDENCE),
+                      headers(bearerToken)),
+                  String.class);
+          default ->
+              restTemplate.exchange(
+                  deleteDocumentUrl(priorAuthorityId, documentId),
+                  HttpMethod.DELETE,
+                  new HttpEntity<>(headers(bearerToken)),
+                  String.class);
+        };
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    verify(sdsService, never()).saveEvidenceFile(any(), any(), any());
+    verify(sdsService, never()).deleteEvidenceFile(any(), any(), any());
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(
+      strings = {TestJwtDecoderConfig.BEARER_TOKEN, TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN})
+  void
+      givenCallerWithoutProviderScope_whenReadingDraftDocument_thenReturnsNotFoundWithoutReadingStorage(
+          String bearerToken) {
+    UUID priorAuthorityId = saveDraft(grantedApplication(), PriorAuthorityType.EXPERT, null, null);
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    UUID documentId = uploadDocument(priorAuthorityId, "evidence.pdf");
+    awaitDocument(priorAuthorityId, documentId);
+    when(sdsService.getEvidenceFile(priorAuthorityId, documentId, documentId + ".pdf"))
+        .thenReturn(new ByteArrayResource("%PDF-1.4\ncontent".getBytes()));
+    clearInvocations(sdsService);
+
+    ResponseEntity<byte[]> response =
+        restTemplate.exchange(
+            documentContentUrl(priorAuthorityId, documentId),
+            HttpMethod.GET,
+            new HttpEntity<>(headers(bearerToken)),
+            byte[].class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    verify(sdsService, never()).getEvidenceFile(any(), any(), any());
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(
+      strings = {TestJwtDecoderConfig.BEARER_TOKEN, TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN})
+  void givenCallerWithoutProviderScope_whenReadingMissingDocument_thenReturnsNotFound(
+      String bearerToken) {
+    ResponseEntity<String> response =
+        restTemplate.exchange(
+            documentContentUrl(UUID.randomUUID(), UUID.randomUUID()),
+            HttpMethod.GET,
+            new HttpEntity<>(headers(bearerToken)),
+            String.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    verify(sdsService, never()).getEvidenceFile(any(), any(), any());
+  }
+
+  @Test
   void
       givenProviderWithoutPriorAuthorityOffice_whenUploadDocument_thenReturns403AndDoesNotAppendEvent() {
     UUID priorAuthorityId = saveDraft(grantedApplication(), PriorAuthorityType.EXPERT, null, null);
@@ -948,7 +1136,11 @@ class PriorAuthorityDraftIntegrationTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     assertThat(eventCount(priorAuthorityId)).isEqualTo(eventsBefore);
-    assertThat(getPriorAuthority(priorAuthorityId).getUploadedDocuments()).isEmpty();
+    assertThat(
+            getPriorAuthority(priorAuthorityId, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getUploadedDocuments())
+        .isEmpty();
+    verify(sdsService, never()).saveEvidenceFile(any(), any(), any());
   }
 
   @Test
@@ -972,7 +1164,9 @@ class PriorAuthorityDraftIntegrationTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     assertThat(eventCount(priorAuthorityId)).isEqualTo(eventsBefore);
-    assertThat(getPriorAuthority(priorAuthorityId).getUploadedDocuments())
+    assertThat(
+            getPriorAuthority(priorAuthorityId, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getUploadedDocuments())
         .singleElement()
         .satisfies(document -> assertThat(document.getDocumentType()).isNull());
   }
@@ -1012,7 +1206,6 @@ class PriorAuthorityDraftIntegrationTest {
     when(sdsService.saveEvidenceFile(any(), any(), any()))
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
     UUID documentId = uploadDocument(priorAuthorityId, "evidence.pdf");
-    awaitDocument(priorAuthorityId, documentId);
     updateDocumentType(priorAuthorityId, documentId);
     if (submitted) {
       submitDraft(priorAuthorityId);
@@ -1026,7 +1219,11 @@ class PriorAuthorityDraftIntegrationTest {
         restTemplate.exchange(
             documentContentUrl(priorAuthorityId, documentId),
             HttpMethod.GET,
-            new HttpEntity<>(headers()),
+            new HttpEntity<>(
+                headers(
+                    submitted
+                        ? TestJwtDecoderConfig.BEARER_TOKEN
+                        : TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             byte[].class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -1050,7 +1247,7 @@ class PriorAuthorityDraftIntegrationTest {
         restTemplate.exchange(
             documentContentUrl(priorAuthorityId, UUID.randomUUID()),
             HttpMethod.GET,
-            new HttpEntity<>(headers()),
+            new HttpEntity<>(headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
@@ -1092,7 +1289,7 @@ class PriorAuthorityDraftIntegrationTest {
         restTemplate.exchange(
             deleteDocumentUrl(priorAuthorityId, documentId),
             HttpMethod.DELETE,
-            new HttpEntity<>(headers()),
+            new HttpEntity<>(headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             Void.class);
 
     assertThat(deleteResponse.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
@@ -1118,7 +1315,7 @@ class PriorAuthorityDraftIntegrationTest {
         restTemplate.exchange(
             documentContentUrl(priorAuthorityId, documentId),
             HttpMethod.GET,
-            new HttpEntity<>(headers()),
+            new HttpEntity<>(headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             String.class);
     assertThat(downloadResponse.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     verify(sdsService, never()).getEvidenceFile(any(), any(), any());
@@ -1143,7 +1340,9 @@ class PriorAuthorityDraftIntegrationTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     assertThat(eventCount(priorAuthorityId)).isEqualTo(eventsBefore);
-    assertThat(getPriorAuthority(priorAuthorityId).getUploadedDocuments())
+    assertThat(
+            getPriorAuthority(priorAuthorityId, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getUploadedDocuments())
         .singleElement()
         .satisfies(document -> assertThat(document.getDocumentId()).isEqualTo(documentId));
     verify(sdsService, never()).deleteEvidenceFile(any(), any(), any());
@@ -1170,7 +1369,7 @@ class PriorAuthorityDraftIntegrationTest {
                 "PATCH".equals(method)
                     ? new UpdatePriorAuthorityDocumentTypeRequest(DocumentType.GATEWAY_EVIDENCE)
                     : null,
-                headers()),
+                headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
@@ -1529,7 +1728,7 @@ class PriorAuthorityDraftIntegrationTest {
         restTemplate.exchange(
             deleteDocumentUrl(priorAuthorityId, documentId),
             HttpMethod.DELETE,
-            new HttpEntity<>(headers()),
+            new HttpEntity<>(headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             Void.class);
     assertThat(deleteResponse.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
 
@@ -1550,7 +1749,7 @@ class PriorAuthorityDraftIntegrationTest {
         restTemplate.exchange(
             deleteDocumentUrl(UUID.randomUUID(), UUID.randomUUID()),
             HttpMethod.DELETE,
-            new HttpEntity<>(headers()),
+            new HttpEntity<>(headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
@@ -1574,7 +1773,7 @@ class PriorAuthorityDraftIntegrationTest {
             HttpMethod.PATCH,
             new HttpEntity<>(
                 new UpdatePriorAuthorityDocumentTypeRequest(DocumentType.GATEWAY_EVIDENCE),
-                headers()),
+                headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             Void.class);
     assertThat(updateDocumentTypeResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
 
@@ -1589,7 +1788,7 @@ class PriorAuthorityDraftIntegrationTest {
         restTemplate.exchange(
             deleteDocumentUrl(priorAuthorityId, documentId),
             HttpMethod.DELETE,
-            new HttpEntity<>(headers()),
+            new HttpEntity<>(headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             String.class);
 
     assertThat(deleteResponse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -1675,11 +1874,15 @@ class PriorAuthorityDraftIntegrationTest {
   }
 
   private PriorAuthorityResponse getPriorAuthority(UUID priorAuthorityId) {
+    return getPriorAuthority(priorAuthorityId, TestJwtDecoderConfig.OFFICE_A_AND_B_BEARER_TOKEN);
+  }
+
+  private PriorAuthorityResponse getPriorAuthority(UUID priorAuthorityId, String bearerToken) {
     ResponseEntity<String> response =
         restTemplate.exchange(
             priorAuthorityUrl(priorAuthorityId),
             HttpMethod.GET,
-            new HttpEntity<>(headers()),
+            new HttpEntity<>(headers(bearerToken)),
             String.class);
     assertThat(response.getStatusCode())
         .withFailMessage("GET response: %s", response.getBody())
@@ -1736,13 +1939,13 @@ class PriorAuthorityDraftIntegrationTest {
               HttpMethod.PATCH,
               new HttpEntity<>(
                   new UpdatePriorAuthorityDocumentTypeRequest(DocumentType.GATEWAY_EVIDENCE),
-                  headers()),
+                  headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
               String.class);
       default ->
           restTemplate.exchange(
               documentUrl(priorAuthorityId, documentId),
               HttpMethod.DELETE,
-              new HttpEntity<>(headers()),
+              new HttpEntity<>(headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
               String.class);
     };
   }
@@ -1779,7 +1982,7 @@ class PriorAuthorityDraftIntegrationTest {
     return restTemplate.exchange(
         deleteDocumentUrl(priorAuthorityId, documentId),
         HttpMethod.DELETE,
-        new HttpEntity<>(headers()),
+        new HttpEntity<>(headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
         Void.class);
   }
 
@@ -1790,7 +1993,7 @@ class PriorAuthorityDraftIntegrationTest {
             HttpMethod.PATCH,
             new HttpEntity<>(
                 new UpdatePriorAuthorityDocumentTypeRequest(DocumentType.GATEWAY_EVIDENCE),
-                headers()),
+                headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             String.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(objectMapper.readTree(response.getBody()).get("documentId").asString())
