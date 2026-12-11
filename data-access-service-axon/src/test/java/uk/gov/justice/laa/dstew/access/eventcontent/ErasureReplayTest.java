@@ -232,9 +232,12 @@ class ErasureReplayTest {
     assertThat(erasedUpload.getDraftDocumentFilenames()).isEmpty();
     assertThat(erasedUpload.getUploadedDocuments())
         .isEqualTo(full.getUploadedDocuments().stream().map(this::withoutContent).toList());
+    assertThat(full.potentialDuplicates()).contains(created(1L).potentialDuplicates());
+    assertThat(erasedUpload.potentialDuplicates()).isEqualTo(full.potentialDuplicates());
+    assertThat(erased.potentialDuplicates()).isEmpty();
     assertThat(erased)
         .usingRecursiveComparison()
-        .ignoringFields("uploadedDocuments", "content")
+        .ignoringFields("uploadedDocuments", "content", "potentialDuplicates")
         .isEqualTo(full);
     assertThat(erased.content()).isEmpty();
     assertThat(erased.isSubmissionRecorded()).isTrue();
