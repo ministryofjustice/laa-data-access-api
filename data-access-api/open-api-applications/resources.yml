@@ -461,6 +461,7 @@ paths:
       tags:
         - application-drafts
       summary: Start or save an Application draft
+      description: Requires the `access_as_provider` delegated scope and access to the owning office.
       operationId: saveApplicationDraft
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
@@ -484,7 +485,7 @@ paths:
                 $ref: "./components.yml#/components/schemas/SaveApplicationDraftResponse"
         '400': { description: Bad request }
         '401': { description: Unauthorized }
-        '403': { description: Forbidden }
+        '403': { description: Provider scope or office access required }
         '409': { description: The resource was changed by a concurrent request; retry the request }
         '500': { description: Internal server error }
 
@@ -497,6 +498,7 @@ paths:
         This command endpoint does not accept a request body. The draft's content, already
         validated in full when it was created, is promoted directly to the immutable
         Application record.
+        Requires the `access_as_provider` delegated scope and access to the owning office.
       operationId: submitApplicationDraft
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
@@ -528,7 +530,7 @@ paths:
               schema:
                 $ref: "./components.yml#/components/schemas/SubmitApplicationDraftResponse"
         '401': { description: Unauthorized }
-        '403': { description: Forbidden }
+        '403': { description: Provider scope or office access required, including for a missing draft }
         '404': { description: Application draft not found }
         '409': { description: The resource was changed by a concurrent request; retry the request }
         '500': { description: Internal server error }
@@ -599,6 +601,9 @@ paths:
       tags:
         - application-document-command
       summary: Upload a supporting document to an Application
+      description: |
+        Uploads are available only for drafts. Requires the `access_as_provider` delegated scope
+        and access to the owning office. Callers without provider scope are denied before lookup.
       operationId: uploadApplicationDocument
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
@@ -632,7 +637,7 @@ paths:
                 $ref: "./components.yml#/components/schemas/UploadApplicationDocumentResponse"
         '400': { description: Bad request }
         '401': { description: Unauthorized }
-        '403': { description: Forbidden }
+        '403': { description: Provider scope or office access required, including for a missing draft }
         '404': { description: Application not found }
         '409': { description: The resource was changed by a concurrent request; retry the request }
         '500': { description: Internal server error }
@@ -642,6 +647,9 @@ paths:
       tags:
         - application-document-query
       summary: Download a supporting evidence document for an Application
+      description: |
+        Draft documents are available only to callers with the `access_as_provider` delegated
+        scope and access to the owning office. Submitted document access is unchanged.
       operationId: downloadApplicationDocument
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
@@ -681,7 +689,7 @@ paths:
                 format: binary
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
-        '404': { description: Application or document not found }
+        '404': { description: Application or document not found, or draft document not accessible }
         '500': { description: Internal server error }
 
   /api/v0/sds/health:

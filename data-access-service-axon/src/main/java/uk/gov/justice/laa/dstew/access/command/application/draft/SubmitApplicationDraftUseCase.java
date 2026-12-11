@@ -12,14 +12,18 @@ import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 public class SubmitApplicationDraftUseCase {
 
   private final RetryingCommandDispatcher dispatcher;
+  private final ApplicationDraftWriteAccess access;
 
-  public SubmitApplicationDraftUseCase(RetryingCommandDispatcher dispatcher) {
+  public SubmitApplicationDraftUseCase(
+      RetryingCommandDispatcher dispatcher, ApplicationDraftWriteAccess access) {
     this.dispatcher = dispatcher;
+    this.access = access;
   }
 
   /** Dispatches the command. */
   @AllowApiCaseworker
   public void submit(SubmitApplicationDraftCommand command) {
+    access.requireDraft(command.applicationId());
     dispatcher.dispatch(command);
   }
 }

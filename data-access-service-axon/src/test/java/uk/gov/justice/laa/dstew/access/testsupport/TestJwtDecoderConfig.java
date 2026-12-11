@@ -1,5 +1,6 @@
 package uk.gov.justice.laa.dstew.access.testsupport;
 
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -7,7 +8,9 @@ import java.util.UUID;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.laa.springboot.oauth2.testsupport.StubJwtDecoder;
 import uk.gov.laa.springboot.oauth2.testsupport.StubJwtToken;
 
@@ -25,6 +28,7 @@ public class TestJwtDecoderConfig {
   public static final String OFFICE_A_BEARER_TOKEN = "office-a-caseworker-token";
   public static final String OFFICE_A_AND_B_BEARER_TOKEN = "office-a-and-b-caseworker-token";
   public static final String OFFICE_C_BEARER_TOKEN = "office-c-caseworker-token";
+  public static final String COMBINED_BEARER_TOKEN = "combined-scope-caseworker-token";
   public static final String NO_ACCOUNTS_BEARER_TOKEN = "no-accounts-caseworker-token";
   public static final String UNSCOPED_BEARER_TOKEN = "unscoped-caseworker-token";
   public static final String AUTO_GRANT_BEARER_TOKEN = "test-auto-grant-service-token";
@@ -44,35 +48,58 @@ public class TestJwtDecoderConfig {
   @Bean
   @Primary
   JwtDecoder jwtDecoder() {
-    return StubJwtDecoder.of(
-        serviceToken(AUTO_GRANT_BEARER_TOKEN, "LAA_DECIDE_AUTO_GRANT"),
-        serviceToken(OTHER_SERVICE_BEARER_TOKEN, "OTHER_SERVICE"),
-        new StubJwtToken(
-            DELEGATED_WITHOUT_ROLE_BEARER_TOKEN,
-            "delegated-user@example.com",
-            null,
-            null,
-            Map.of(
-                "iss",
-                ISSUER_URI,
-                "aud",
-                List.of(AUDIENCE),
-                "oid",
-                CASEWORKER_ID.toString(),
-                "scp",
-                ACCESS_AS_USER)),
-        userToken(BEARER_TOKEN, "caseworker@example.com", CASEWORKER_ID),
-        userToken(OTHER_BEARER_TOKEN, "other-caseworker@example.com", OTHER_CASEWORKER_ID),
-        token(
-            UNSCOPED_BEARER_TOKEN,
-            "unscoped-caseworker@example.com",
-            CASEWORKER_ID,
-            null,
-            Map.of()),
-        providerToken(OFFICE_A_BEARER_TOKEN, List.of(TEST_LAA_ACCOUNTS.getFirst())),
-        providerToken(OFFICE_A_AND_B_BEARER_TOKEN, TEST_LAA_ACCOUNTS),
-        providerToken(OFFICE_C_BEARER_TOKEN, List.of("3C003D")),
-        providerToken(NO_ACCOUNTS_BEARER_TOKEN, List.of()));
+    JwtDecoder stub =
+        StubJwtDecoder.of(
+            serviceToken(AUTO_GRANT_BEARER_TOKEN, "LAA_DECIDE_AUTO_GRANT"),
+            serviceToken(OTHER_SERVICE_BEARER_TOKEN, "OTHER_SERVICE"),
+            new StubJwtToken(
+                DELEGATED_WITHOUT_ROLE_BEARER_TOKEN,
+                "delegated-user@example.com",
+                null,
+                null,
+                Map.of(
+                    "iss",
+                    ISSUER_URI,
+                    "aud",
+                    List.of(AUDIENCE),
+                    "oid",
+                    CASEWORKER_ID.toString(),
+                    "scp",
+                    ACCESS_AS_USER)),
+            userToken(BEARER_TOKEN, "caseworker@example.com", CASEWORKER_ID),
+            userToken(OTHER_BEARER_TOKEN, "other-caseworker@example.com", OTHER_CASEWORKER_ID),
+            token(
+                UNSCOPED_BEARER_TOKEN,
+                "unscoped-caseworker@example.com",
+                CASEWORKER_ID,
+                null,
+                Map.of()),
+            providerToken(OFFICE_A_BEARER_TOKEN, List.of(TEST_LAA_ACCOUNTS.getFirst())),
+            providerToken(OFFICE_A_AND_B_BEARER_TOKEN, TEST_LAA_ACCOUNTS),
+            providerToken(OFFICE_C_BEARER_TOKEN, List.of("3C003D")),
+            token(
+                COMBINED_BEARER_TOKEN,
+                "combined@example.com",
+                CASEWORKER_ID,
+                ACCESS_AS_USER + " " + ACCESS_AS_PROVIDER,
+                Map.of("LAA_ACCOUNTS", TEST_LAA_ACCOUNTS)),
+            providerToken(NO_ACCOUNTS_BEARER_TOKEN, List.of()));
+    return token -> {
+      if (token.startsWith(SubmittedApplicationFixture.SEED_TOKEN_PREFIX)) {
+        String office = token.substring(SubmittedApplicationFixture.SEED_TOKEN_PREFIX.length());
+        return Jwt.withTokenValue(token)
+            .header("alg", "none")
+            .subject("draft-seeder")
+            .claim("oid", CASEWORKER_ID.toString())
+            .claim("scp", ACCESS_AS_PROVIDER)
+            .claim("roles", List.of("LAA_CASEWORKER"))
+            .claim("LAA_ACCOUNTS", List.of(office))
+            .issuedAt(Instant.now())
+            .expiresAt(Instant.now().plusSeconds(300))
+            .build();
+      }
+      return stub.decode(token);
+    };
   }
 
   private static StubJwtToken serviceToken(String token, String role) {

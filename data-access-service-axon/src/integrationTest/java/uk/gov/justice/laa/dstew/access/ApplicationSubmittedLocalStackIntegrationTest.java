@@ -268,7 +268,7 @@ class ApplicationSubmittedLocalStackIntegrationTest {
     headers.set("X-Service-Name", "CIVIL_APPLY");
     headers.set("X-Schema-Version", "1");
     headers.set("X-Correlation-Id", correlationId);
-    headers.setBearerAuth(TestJwtDecoderConfig.BEARER_TOKEN);
+    headers.setBearerAuth(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
     return headers;
   }
 

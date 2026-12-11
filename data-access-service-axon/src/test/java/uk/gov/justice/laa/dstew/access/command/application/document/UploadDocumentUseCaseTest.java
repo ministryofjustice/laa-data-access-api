@@ -9,8 +9,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,7 +22,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadCommand;
-import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftWriteAccess;
 import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
@@ -35,7 +33,7 @@ class UploadDocumentUseCaseTest {
 
   @Mock private SdsService sdsService;
   @Mock private RetryingCommandDispatcher dispatcher;
-  @Mock private QueryGateway queryGateway;
+  @Mock private ApplicationDraftWriteAccess access;
 
   @InjectMocks private UploadDocumentUseCase uploadDocumentUseCase;
 
@@ -75,8 +73,8 @@ class UploadDocumentUseCaseTest {
 
     assertThat(actualResponse).isEqualTo(expectedResponse);
     verify(sdsService).saveFile(applicationId, file);
-    var order = inOrder(queryGateway, sdsService);
-    order.verify(queryGateway).query(new ApplicationDraftExistsQuery(applicationId), Boolean.class);
+    var order = inOrder(access, sdsService);
+    order.verify(access).requireDraft(applicationId);
     order.verify(sdsService).saveFile(applicationId, file);
     verifyNoInteractions(dispatcher);
   }
@@ -101,8 +99,8 @@ class UploadDocumentUseCaseTest {
     ArgumentCaptor<ApplicationDocumentUploadCommand> commandCaptor =
         ArgumentCaptor.forClass(ApplicationDocumentUploadCommand.class);
     verify(dispatcher).dispatch(commandCaptor.capture());
-    var order = inOrder(queryGateway, dispatcher, sdsService);
-    order.verify(queryGateway).query(new ApplicationDraftExistsQuery(applicationId), Boolean.class);
+    var order = inOrder(access, dispatcher, sdsService);
+    order.verify(access).requireDraft(applicationId);
     order.verify(sdsService).saveEvidenceFile(applicationId, result.documentId(), file);
     order.verify(dispatcher).dispatch(commandCaptor.getValue());
     assertThat(commandCaptor.getValue())
@@ -181,7 +179,10 @@ class UploadDocumentUseCaseTest {
   }
 
   private void givenDraftExists(UUID applicationId, boolean exists) {
-    when(queryGateway.query(new ApplicationDraftExistsQuery(applicationId), Boolean.class))
-        .thenReturn(CompletableFuture.completedFuture(exists));
+    if (!exists) {
+      org.mockito.Mockito.doThrow(new ResourceNotFoundException(applicationId.toString()))
+          .when(access)
+          .requireDraft(applicationId);
+    }
   }
 }

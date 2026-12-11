@@ -120,6 +120,166 @@ class ApplicationDraftIntegrationTest {
   }
 
   @Test
+  void givenUserScope_whenCreatingDraft_thenForbiddenAndNothingPersisted() {
+    UUID applicationId = UUID.randomUUID();
+    CreateApplicationDraftRequest request =
+        CreateApplicationDraftRequest.builder()
+            .id(applicationId)
+            .status(ApplicationStatus.APPLICATION_SUBMITTED)
+            .laaReference("LAA-123")
+            .applicationContent(validApplicationContent(applicationId, UUID.randomUUID()))
+            .build();
+
+    for (String token :
+        List.of(
+            TestJwtDecoderConfig.BEARER_TOKEN,
+            TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN,
+            TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN,
+            TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN)) {
+      ResponseEntity<String> response =
+          restTemplate.postForEntity(
+              saveDraftUrl(), new HttpEntity<>(request, headers(token)), String.class);
+      assertThat(response.getStatusCode()).as(token).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+    assertThat(eventCount(applicationId)).isZero();
+  }
+
+  @Test
+  void givenUserScope_whenSubmittingExistingOrMissingDraft_thenForbidden() {
+    UUID applicationId = saveValidDraft();
+    for (String token :
+        List.of(TestJwtDecoderConfig.BEARER_TOKEN, TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN)) {
+      for (UUID id : List.of(applicationId, UUID.randomUUID())) {
+        ResponseEntity<String> response =
+            restTemplate.postForEntity(
+                submitUrl(id), new HttpEntity<>(null, headers(token)), String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+      }
+    }
+  }
+
+  @Test
+  void givenUserScope_whenUploadingToExistingOrMissingDraft_thenForbiddenWithoutStorage() {
+    UUID applicationId = saveValidDraft();
+    int before = eventCount(applicationId);
+    for (String token :
+        List.of(TestJwtDecoderConfig.BEARER_TOKEN, TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN)) {
+      for (UUID id : List.of(applicationId, UUID.randomUUID())) {
+        HttpEntity<MultiValueMap<String, Object>> request = uploadRequest("evidence.pdf");
+        request.getHeaders().setBearerAuth(token);
+        ResponseEntity<String> response =
+            restTemplate.postForEntity(applicationUrl(id) + "/documents", request, String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+      }
+    }
+    assertThat(eventCount(applicationId)).isEqualTo(before);
+    verify(sdsService, never()).saveEvidenceFile(any(), any(), any());
+  }
+
+  @Test
+  void givenNoProviderScope_whenDownloadingDraftDocument_thenNotFoundWithoutStorageRead() {
+    UUID applicationId = saveValidDraft();
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    UUID documentId = uploadDocument(applicationId, "evidence.pdf");
+    for (String token :
+        List.of(
+            TestJwtDecoderConfig.BEARER_TOKEN,
+            TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN,
+            TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)) {
+      ResponseEntity<String> response =
+          restTemplate.exchange(
+              documentUrl(applicationId, documentId),
+              HttpMethod.GET,
+              new HttpEntity<>(headers(token)),
+              String.class);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+    verify(sdsService, never()).getEvidenceFile(any(), any(), any());
+  }
+
+  @Test
+  void givenOtherOfficeProvider_whenWorkingOnDraft_thenAccessDeniedWithoutStorage() {
+    UUID applicationId = saveValidDraft();
+    HttpHeaders otherOffice = headers(TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN);
+    ResponseEntity<String> submit =
+        restTemplate.postForEntity(
+            submitUrl(applicationId), new HttpEntity<>(null, otherOffice), String.class);
+    assertThat(submit.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+    HttpEntity<MultiValueMap<String, Object>> request = uploadRequest("evidence.pdf");
+    request.getHeaders().setBearerAuth(TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN);
+    ResponseEntity<String> upload =
+        restTemplate.postForEntity(
+            applicationUrl(applicationId) + "/documents", request, String.class);
+    assertThat(upload.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    verify(sdsService, never()).saveEvidenceFile(any(), any(), any());
+  }
+
+  @Test
+  void givenCombinedScopesAndCaseworkerRole_whenWorkingOnDraft_thenProviderAccessApplies() {
+    UUID id = UUID.randomUUID();
+    CreateApplicationDraftRequest request =
+        CreateApplicationDraftRequest.builder()
+            .id(id)
+            .status(ApplicationStatus.APPLICATION_SUBMITTED)
+            .laaReference("LAA-123")
+            .applicationContent(validApplicationContent(id, UUID.randomUUID()))
+            .build();
+    HttpHeaders combined = headers(TestJwtDecoderConfig.COMBINED_BEARER_TOKEN);
+    assertThat(
+            restTemplate
+                .postForEntity(saveDraftUrl(), new HttpEntity<>(request, combined), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    HttpEntity<MultiValueMap<String, Object>> upload = uploadRequest("evidence.pdf");
+    upload.getHeaders().setBearerAuth(TestJwtDecoderConfig.COMBINED_BEARER_TOKEN);
+    ResponseEntity<String> uploaded =
+        restTemplate.postForEntity(applicationUrl(id) + "/documents", upload, String.class);
+    assertThat(uploaded.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    UUID documentId =
+        objectMapper
+            .readValue(uploaded.getBody(), UploadApplicationDocumentResponse.class)
+            .getDocumentId();
+    when(sdsService.getEvidenceFile(id, documentId, documentId + ".pdf"))
+        .thenReturn(new ByteArrayResource("%PDF-1.4\ncontent".getBytes()));
+    assertThat(
+            restTemplate
+                .exchange(
+                    documentUrl(id, documentId),
+                    HttpMethod.GET,
+                    new HttpEntity<>(combined),
+                    byte[].class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(
+            restTemplate
+                .postForEntity(submitUrl(id), new HttpEntity<>(null, combined), String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(
+            restTemplate
+                .exchange(
+                    documentUrl(id, documentId),
+                    HttpMethod.GET,
+                    new HttpEntity<>(headers(TestJwtDecoderConfig.BEARER_TOKEN)),
+                    byte[].class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(
+            restTemplate
+                .exchange(
+                    documentUrl(id, documentId),
+                    HttpMethod.GET,
+                    new HttpEntity<>(headers(TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN)),
+                    byte[].class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+  }
+
+  @Test
   void givenValidContent_whenSaveApplicationDraft_thenPersistsDraftAndReturnsCreated() {
     UUID applicationId = UUID.randomUUID();
     Map<String, Object> content = validApplicationContent(applicationId, UUID.randomUUID());
@@ -1163,10 +1323,14 @@ class ApplicationDraftIntegrationTest {
   }
 
   private HttpHeaders headers() {
+    return headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+  }
+
+  private HttpHeaders headers(String token) {
     HttpHeaders headers = new HttpHeaders();
     headers.set("X-Service-Name", "CIVIL_APPLY");
     headers.setContentType(MediaType.APPLICATION_JSON);
-    headers.setBearerAuth(TestJwtDecoderConfig.BEARER_TOKEN);
+    headers.setBearerAuth(token);
     return headers;
   }
 

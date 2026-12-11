@@ -459,7 +459,7 @@ public class ApplicationLinkingIntegrationTest {
     var response =
         restTemplate.postForEntity(
             "http://localhost:" + port + "/api/v0/application-drafts",
-            new HttpEntity<>(draft, headers()),
+            new HttpEntity<>(draft, headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             Void.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);

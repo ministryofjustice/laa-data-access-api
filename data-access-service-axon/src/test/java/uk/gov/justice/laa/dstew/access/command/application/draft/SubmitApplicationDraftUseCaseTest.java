@@ -17,7 +17,8 @@ class SubmitApplicationDraftUseCaseTest {
   @BeforeEach
   void setUp() {
     dispatcher = mock(RetryingCommandDispatcher.class);
-    useCase = new SubmitApplicationDraftUseCase(dispatcher);
+    useCase =
+        new SubmitApplicationDraftUseCase(dispatcher, mock(ApplicationDraftWriteAccess.class));
   }
 
   @Test

@@ -720,7 +720,7 @@ class PostgresAxonIntegrationTest {
                   + "/api/v0/application-drafts/"
                   + applicationId
                   + "/submit",
-              new HttpEntity<>(headers()),
+              new HttpEntity<>(headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
               String.class);
     } finally {
       jdbcTemplate.execute(
@@ -1169,7 +1169,7 @@ class PostgresAxonIntegrationTest {
         new HttpEntity<>(
             SubmittedApplicationFixture.draft(
                 validCreateApplicationRequest(applicationId, UUID.randomUUID())),
-            headers());
+            headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN));
 
     ResponseEntity<Void> firstResponse =
         restTemplate.postForEntity(
@@ -1313,7 +1313,9 @@ class PostgresAxonIntegrationTest {
     ApplicationCreateRequest request =
         validCreateApplicationRequest(applicationId, applyProceedingId);
     HttpEntity<uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest> entity =
-        new HttpEntity<>(SubmittedApplicationFixture.draft(request), headers());
+        new HttpEntity<>(
+            SubmittedApplicationFixture.draft(request),
+            headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN));
 
     CyclicBarrier barrier = new CyclicBarrier(2);
     ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -1625,7 +1627,7 @@ class PostgresAxonIntegrationTest {
   private ResponseEntity<Void> post(ApplicationCreateRequest request, HttpHeaders headers) {
     return restTemplate.postForEntity(
         "http://localhost:" + port + "/api/v0/application-drafts",
-        new HttpEntity<>(SubmittedApplicationFixture.draft(request), headers),
+        new HttpEntity<>(SubmittedApplicationFixture.draft(request), draftHeaders(headers)),
         Void.class);
   }
 
@@ -1633,8 +1635,18 @@ class PostgresAxonIntegrationTest {
       ApplicationCreateRequest request, HttpHeaders headers, Class<String> responseType) {
     return restTemplate.postForEntity(
         "http://localhost:" + port + "/api/v0/application-drafts",
-        new HttpEntity<>(SubmittedApplicationFixture.draft(request), headers),
+        new HttpEntity<>(SubmittedApplicationFixture.draft(request), draftHeaders(headers)),
         responseType);
+  }
+
+  private HttpHeaders draftHeaders(HttpHeaders headers) {
+    HttpHeaders draftHeaders = new HttpHeaders();
+    draftHeaders.putAll(headers);
+    if (("Bearer " + TestJwtDecoderConfig.BEARER_TOKEN)
+        .equals(draftHeaders.getFirst(HttpHeaders.AUTHORIZATION))) {
+      draftHeaders.setBearerAuth(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    }
+    return draftHeaders;
   }
 
   private UUID createSubmitted(ApplicationCreateRequest request, HttpHeaders headers) {

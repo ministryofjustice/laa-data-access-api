@@ -175,7 +175,7 @@ class ApplicationQueryHandlerTest {
     UUID documentId = UUID.randomUUID();
     ApplicationDocumentUploadedEvent uploaded = uploaded(documentId, "evidence.pdf");
     FindApplicationDocumentQuery query =
-        new FindApplicationDocumentQuery(APPLICATION_ID, documentId);
+        new FindApplicationDocumentQuery(APPLICATION_ID, documentId, true, Set.of(OFFICE_CODE));
 
     EvidenceDocument draftDocument = handler.handle(query, aggregateOf(draftStarted(), uploaded));
     EvidenceDocument submittedDocument =
@@ -189,7 +189,8 @@ class ApplicationQueryHandlerTest {
   @Test
   void givenUnknownDocumentOrApplication_whenDocumentQueried_thenReturnsNull() {
     FindApplicationDocumentQuery query =
-        new FindApplicationDocumentQuery(APPLICATION_ID, UUID.randomUUID());
+        new FindApplicationDocumentQuery(
+            APPLICATION_ID, UUID.randomUUID(), true, Set.of(OFFICE_CODE));
 
     assertThat(handler.handle(query, null)).isNull();
     assertThat(handler.handle(query, aggregateOf())).isNull();
@@ -208,7 +209,10 @@ class ApplicationQueryHandlerTest {
     documents.set(0, documents.getFirst().withDeleted(true));
 
     assertThat(
-            handler.handle(new FindApplicationDocumentQuery(APPLICATION_ID, documentId), aggregate))
+            handler.handle(
+                new FindApplicationDocumentQuery(
+                    APPLICATION_ID, documentId, true, Set.of(OFFICE_CODE)),
+                aggregate))
         .isNull();
   }
 

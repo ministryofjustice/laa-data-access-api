@@ -216,10 +216,7 @@ class CreateApplicationInMemoryTest {
   @Test
   void givenCaseworkerWithoutDelegatedScope_whenReadingApplications_thenReturnsForbidden() {
     for (String path :
-        List.of(
-            "/api/v0/applications",
-            "/api/v0/applications/" + UUID.randomUUID(),
-            "/api/v0/applications/" + UUID.randomUUID() + "/documents/" + UUID.randomUUID())) {
+        List.of("/api/v0/applications", "/api/v0/applications/" + UUID.randomUUID())) {
       assertThat(
               restTemplate
                   .exchange(
@@ -653,7 +650,9 @@ class CreateApplicationInMemoryTest {
     assertThat(
             restTemplate
                 .postForEntity(
-                    "/api/v0/application-drafts", new HttpEntity<>(draft, headers()), Void.class)
+                    "/api/v0/application-drafts",
+                    new HttpEntity<>(draft, headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
+                    Void.class)
                 .getStatusCode())
         .isEqualTo(HttpStatus.CREATED);
 
@@ -709,7 +708,9 @@ class CreateApplicationInMemoryTest {
     ResponseEntity<String> response =
         restTemplate.postForEntity(
             "/api/v0/application-drafts",
-            new HttpEntity<>(SubmittedApplicationFixture.draft(validRequest), headers()),
+            new HttpEntity<>(
+                SubmittedApplicationFixture.draft(validRequest),
+                headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
