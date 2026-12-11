@@ -22,7 +22,8 @@ PA create returns `201 Created` and submit returns `200 OK` once the write commi
 the same response body and `Location` header as before: a GET at that URI can immediately see
 the committed change. Submit no longer waits for the PA projection or returns `202 Accepted`
 on a projection timeout. A `200` therefore does not guarantee that the parent Application's
-PA summary already shows `SUBMITTED`; it may still show `DRAFT`.
+details already include the PA summary. Application details omit summaries with projected status
+`DRAFT`; the submitted PA appears there after its projection is updated.
 
 Keep list, search and work-list queries on indexed, eventually consistent projections. A new
 PA can be readable by ID before it appears in a list. This decision does not change how

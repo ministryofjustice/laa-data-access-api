@@ -50,6 +50,7 @@ import uk.gov.justice.laa.dstew.access.model.CreatePriorAuthorityDraftRequest;
 import uk.gov.justice.laa.dstew.access.model.DecisionStatusResponse;
 import uk.gov.justice.laa.dstew.access.model.DisbursementDetails;
 import uk.gov.justice.laa.dstew.access.model.MeritsDecisionStatusResponse;
+import uk.gov.justice.laa.dstew.access.model.PriorAuthorityResponse;
 import uk.gov.justice.laa.dstew.access.model.PriorAuthoritySummary;
 import uk.gov.justice.laa.dstew.access.model.PriorAuthorityType;
 import uk.gov.justice.laa.dstew.access.model.SavePriorAuthorityDraftResponse;
@@ -552,7 +553,7 @@ class GetApplicationsIntegrationTest {
     ResponseEntity<String> submitResponse =
         restTemplate.postForEntity(
             "http://localhost:" + port + "/api/v0/prior-authorities/" + submittedId + "/submit",
-            new HttpEntity<>(null, headers()),
+            new HttpEntity<>(null, providerHeaders()),
             String.class);
     assertThat(submitResponse.getStatusCode()).isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
     awaitPriorAuthoritySubmitted(submittedId);
@@ -586,10 +587,12 @@ class GetApplicationsIntegrationTest {
   }
 
   @Test
-  void givenPriorAuthority_whenGetById_thenIncludesSummary() {
+  void givenDraftAndSubmittedPriorAuthorities_whenGetById_thenOnlySubmittedIsVisible() {
     UUID applicationId = grantedApplication();
-    UUID priorAuthorityId = saveDisbursementDraft(applicationId);
-    awaitPriorAuthorityProjection(priorAuthorityId);
+    UUID draftId = saveDisbursementDraft(applicationId);
+    UUID submittedId = saveDisbursementDraft(applicationId);
+    awaitPriorAuthorityProjection(draftId);
+    awaitPriorAuthorityProjection(submittedId);
     String storedPriorAuthorityType =
         jdbcTemplate.queryForObject(
             "SELECT c.content #>> '{content,priorAuthorityType}'"
@@ -598,28 +601,46 @@ class GetApplicationsIntegrationTest {
                 + " WHERE e.aggregate_identifier = ?"
                 + " AND e.payload_type = 'access.PriorAuthorityDraftStarted'",
             String.class,
-            priorAuthorityId.toString());
+            draftId.toString());
     assertThat(storedPriorAuthorityType).isEqualTo("DISBURSEMENT");
 
-    ResponseEntity<ApplicationResponse> response =
-        restTemplate.exchange(
-            "http://localhost:" + port + "/api/v0/applications/" + applicationId,
-            HttpMethod.GET,
-            new HttpEntity<>(headers()),
-            ApplicationResponse.class);
+    for (HttpHeaders caller : List.of(headers(), providerHeaders())) {
+      ResponseEntity<ApplicationResponse> response = getApplication(applicationId, caller);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody().getPriorAuthorities()).isEmpty();
+    }
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody()).isNotNull();
-    assertThat(response.getBody().getPriorAuthorities())
-        .singleElement()
-        .satisfies(
-            summary -> {
-              assertThat(summary.getPriorAuthorityId()).isEqualTo(priorAuthorityId);
-              assertThat(summary.getStatus()).isEqualTo(PriorAuthoritySummary.StatusEnum.DRAFT);
-              assertThat(summary.getPriorAuthorityType())
-                  .isEqualTo(PriorAuthoritySummary.PriorAuthorityTypeEnum.DISBURSEMENT);
-              assertThat(summary.getCreatedAt()).isNotNull();
-            });
+    ResponseEntity<String> submitResponse =
+        restTemplate.postForEntity(
+            "http://localhost:" + port + "/api/v0/prior-authorities/" + submittedId + "/submit",
+            new HttpEntity<>(null, providerHeaders()),
+            String.class);
+    assertThat(submitResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+    ResponseEntity<PriorAuthorityResponse> detail =
+        restTemplate.exchange(
+            "http://localhost:" + port + "/api/v0/prior-authorities/" + submittedId,
+            HttpMethod.GET,
+            new HttpEntity<>(providerHeaders()),
+            PriorAuthorityResponse.class);
+    assertThat(detail.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(detail.getBody().getStatus()).isEqualTo(PriorAuthorityResponse.StatusEnum.SUBMITTED);
+
+    awaitPriorAuthoritySubmitted(submittedId);
+    for (HttpHeaders caller : List.of(headers(), providerHeaders())) {
+      ResponseEntity<ApplicationResponse> response = getApplication(applicationId, caller);
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody().getPriorAuthorities())
+          .singleElement()
+          .satisfies(
+              summary -> {
+                assertThat(summary.getPriorAuthorityId()).isEqualTo(submittedId);
+                assertThat(summary.getStatus())
+                    .isEqualTo(PriorAuthoritySummary.StatusEnum.SUBMITTED);
+                assertThat(summary.getPriorAuthorityType())
+                    .isEqualTo(PriorAuthoritySummary.PriorAuthorityTypeEnum.DISBURSEMENT);
+                assertThat(summary.getCreatedAt()).isNotNull();
+              });
+    }
   }
 
   @Test
@@ -771,7 +792,7 @@ class GetApplicationsIntegrationTest {
     ResponseEntity<SavePriorAuthorityDraftResponse> draftResponse =
         restTemplate.postForEntity(
             "http://localhost:" + port + "/api/v0/prior-authorities",
-            new HttpEntity<>(request, headers()),
+            new HttpEntity<>(request, providerHeaders()),
             SavePriorAuthorityDraftResponse.class);
     assertThat(draftResponse.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
     return draftResponse.getBody().getPriorAuthorityId();
@@ -828,11 +849,22 @@ class GetApplicationsIntegrationTest {
   }
 
   private ResponseEntity<ApplicationResponse> getApplication(UUID applicationId) {
+    return getApplication(applicationId, headers());
+  }
+
+  private ResponseEntity<ApplicationResponse> getApplication(
+      UUID applicationId, HttpHeaders caller) {
     return restTemplate.exchange(
         "http://localhost:" + port + "/api/v0/applications/" + applicationId,
         HttpMethod.GET,
-        new HttpEntity<>(headers()),
+        new HttpEntity<>(caller),
         ApplicationResponse.class);
+  }
+
+  private HttpHeaders providerHeaders() {
+    HttpHeaders headers = headers();
+    headers.setBearerAuth(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    return headers;
   }
 
   private HttpHeaders headers() {

@@ -14,6 +14,7 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.Opponent;
 import uk.gov.justice.laa.dstew.access.applicationcontent.Proceeding;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ScopeLimitation;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMeritsDecision;
+import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityStatus;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.model.AddressResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationDocumentResponse;
@@ -84,7 +85,11 @@ public class GetApplicationResponseMapper {
     response.setProceedings(
         toProceedings(application.getProceedings(), application.getMeritsDecisions()));
     response.setPotentialDuplicates(application.getPotentialDuplicates());
-    response.setPriorAuthorities(PriorAuthoritySummaryMapper.toSummaries(priorAuthorities));
+    response.setPriorAuthorities(
+        PriorAuthoritySummaryMapper.toSummaries(
+            priorAuthorities.stream()
+                .filter(pa -> !PriorAuthorityStatus.DRAFT.name().equals(pa.getStatus()))
+                .toList()));
     response.setUploadedDocuments(toUploadedDocuments(application));
     return response;
   }

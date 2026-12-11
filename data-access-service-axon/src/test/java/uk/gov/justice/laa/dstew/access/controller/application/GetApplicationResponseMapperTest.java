@@ -247,12 +247,20 @@ class GetApplicationResponseMapperTest {
             .decision("GRANTED")
             .createdAt(createdAt)
             .build();
+    PriorAuthorityReadModel draft =
+        PriorAuthorityReadModel.builder()
+            .priorAuthorityId(UUID.randomUUID())
+            .applicationId(applicationId)
+            .priorAuthorityType("EXPERT")
+            .status("DRAFT")
+            .createdAt(createdAt)
+            .build();
 
     var response =
         mapper.toResponse(
             readModel,
             group,
-            List.of(priorAuthority),
+            List.of(draft, priorAuthority),
             Map.of(
                 linkedApplicationId,
                 new LinkedApplicationMemberDetails(
