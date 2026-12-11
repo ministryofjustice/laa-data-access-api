@@ -1,6 +1,9 @@
 package uk.gov.justice.laa.dstew.access.command.application.priorauthority;
 
+import static uk.gov.justice.laa.dstew.access.security.SecurityHelper.ACCESS_AS_PROVIDER;
+
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
@@ -36,6 +39,9 @@ public class SubmitPriorAuthorityDraftUseCase {
    */
   @AllowApiCaseworker
   public void submit(SubmitPriorAuthorityDraftCommand command) {
+    if (!command.caller().delegatedScopes().contains(ACCESS_AS_PROVIDER)) {
+      throw new AccessDeniedException("Provider scope is required for draft writes");
+    }
     PriorAuthorityDraftSummary draft =
         queryGateway
             .query(

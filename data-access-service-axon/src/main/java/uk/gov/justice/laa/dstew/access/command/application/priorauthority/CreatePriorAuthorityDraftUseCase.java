@@ -1,5 +1,8 @@
 package uk.gov.justice.laa.dstew.access.command.application.priorauthority;
 
+import static uk.gov.justice.laa.dstew.access.security.SecurityHelper.ACCESS_AS_PROVIDER;
+
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
@@ -29,6 +32,9 @@ public class CreatePriorAuthorityDraftUseCase {
   @AllowApiCaseworker
   @Transactional
   public void execute(CreatePriorAuthorityDraftCommand command) {
+    if (!command.caller().delegatedScopes().contains(ACCESS_AS_PROVIDER)) {
+      throw new AccessDeniedException("Provider scope is required for draft writes");
+    }
     dispatcher.dispatch(new ValidateApplicationGrantedCommand(command.applicationId()));
     routeResolver
         .resolveGroupForPriorAuthorityCreation(command.applicationId())

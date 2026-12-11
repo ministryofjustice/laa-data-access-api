@@ -172,7 +172,8 @@ public abstract class AbstractProviderPactTests {
             .header("alg", "none")
             .subject(STATE_SETUP_PRINCIPAL)
             .claim("oid", PactIds.DEV_CASEWORKER.toString())
-            .claim("scp", ACCESS_AS_USER)
+            .claim("scp", ACCESS_AS_USER + " access_as_provider")
+            .claim("LAA_ACCOUNTS", List.of(PactApplicationFixtures.OFFICE_CODE))
             .issuedAt(issuedAt)
             .expiresAt(issuedAt.plusSeconds(300))
             .build();

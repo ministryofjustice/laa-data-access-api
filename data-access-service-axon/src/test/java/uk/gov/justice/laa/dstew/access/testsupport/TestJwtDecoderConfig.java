@@ -34,6 +34,7 @@ public class TestJwtDecoderConfig {
   public static final String AUTO_GRANT_BEARER_TOKEN = "test-auto-grant-service-token";
   public static final String OTHER_SERVICE_BEARER_TOKEN = "test-other-service-token";
   public static final String DELEGATED_WITHOUT_ROLE_BEARER_TOKEN = "test-obo-without-role-token";
+  public static final String COMBINED_SCOPES_BEARER_TOKEN = "combined-scopes-token";
   public static final UUID AUTO_GRANT_SERVICE_ID =
       UUID.fromString("33333333-3333-3333-3333-333333333333");
   public static final String ACCESS_AS_USER = "access_as_user";
@@ -79,6 +80,12 @@ public class TestJwtDecoderConfig {
             providerToken(OFFICE_C_BEARER_TOKEN, List.of("3C003D")),
             token(
                 COMBINED_BEARER_TOKEN,
+                "combined@example.com",
+                CASEWORKER_ID,
+                ACCESS_AS_USER + " " + ACCESS_AS_PROVIDER,
+                Map.of("LAA_ACCOUNTS", TEST_LAA_ACCOUNTS)),
+            token(
+                COMBINED_SCOPES_BEARER_TOKEN,
                 "combined@example.com",
                 CASEWORKER_ID,
                 ACCESS_AS_USER + " " + ACCESS_AS_PROVIDER,
