@@ -23,6 +23,16 @@ class ApplicationDraftV1CommandMapperTest {
       new ApplicationDraftV1CommandMapper(objectMapper);
 
   @Test
+  void givenCreateWithoutContent_whenMapping_thenStartsWithEmptyContent() {
+    var request = new CreateApplicationDraftV1Request().officeCode("1A001B");
+    request.setApplicationContent(null);
+
+    CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 1, null);
+
+    assertThat(command.applicationContent()).isEmpty();
+  }
+
+  @Test
   void
       givenCreateRequestWithStash_whenMappingToCommand_thenStashIsRetainedAndExcludedFromSerialisedRequest() {
     UUID applicationId = UUID.randomUUID();

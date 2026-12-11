@@ -16,6 +16,7 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMeritsDecision;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ready.ApplicationReadyForManualAssessmentEvent;
@@ -24,6 +25,27 @@ import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 
 /** Unit tests for {@link ApplicationEvolve} decision-fold behaviour. */
 class ApplicationEvolveTest {
+
+  @Test
+  void replacingDraftUpdatesModificationTimeAndPreservesCreationTime() {
+    UUID id = UUID.randomUUID();
+    Instant createdAt = Instant.parse("2026-01-01T10:00:00Z");
+    Instant modifiedAt = createdAt.plusSeconds(60);
+    ApplicationState state = new ApplicationState();
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDraftStartedEvent(
+            id, 1, null, createdAt, "1A001B", null, null, Map.of(), null, null, true));
+
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDraftReplacedEvent(
+            id, modifiedAt, 1L, "1A001B", "LAA-1", Map.of(), null, null));
+
+    assertThat(state.getCreatedAt()).isEqualTo(createdAt);
+    assertThat(state.getModifiedAt()).isEqualTo(modifiedAt);
+    assertThat(state.getApplicationVersion()).isEqualTo(1L);
+  }
 
   @Test
   void submittedVersionedDraftRetainsItsOriginalOwnerOnReplay() {

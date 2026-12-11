@@ -9,6 +9,7 @@ import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 public class CreateApplicationDraftV1UseCase {
 
   private final RetryingCommandDispatcher dispatcher;
+
   public CreateApplicationDraftV1UseCase(RetryingCommandDispatcher dispatcher) {
     this.dispatcher = dispatcher;
   }

@@ -1,6 +1,7 @@
 package uk.gov.justice.laa.dstew.access.controller.application;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -32,7 +33,7 @@ public class ApplicationDraftV1CommandMapper {
         UUID.randomUUID(),
         request.getOfficeCode(),
         request.getLaaReference(),
-        request.getApplicationContent(),
+        request.getApplicationContent() == null ? Map.of() : request.getApplicationContent(),
         serialiseBusinessRequest(request),
         schemaVersion,
         Instant.now(),

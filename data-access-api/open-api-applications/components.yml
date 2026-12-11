@@ -439,8 +439,6 @@ components:
 
     SaveApplicationDraftV1Request:
       type: object
-      required:
-        - applicationContent
       properties:
         applicationContent:
           type: object
@@ -482,6 +480,8 @@ components:
     UpdateApplicationDraftV1Request:
       allOf:
         - type: object
+          required:
+            - applicationContent
           properties:
             version:
               type: integer
