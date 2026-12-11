@@ -59,6 +59,7 @@ import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicati
 import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
+import uk.gov.justice.laa.dstew.access.model.ApplicationDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationHistoryResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationProceedingResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
@@ -529,6 +530,18 @@ class PostgresAxonIntegrationTest {
             String.class);
 
     assertThat(appliedVersions).containsExactlyElementsOf(expectedMigrationVersions());
+    assertThat(appliedVersions).contains("38", "41");
+    assertThat(
+            jdbcTemplate.queryForObject(
+                """
+                SELECT count(*)
+                FROM information_schema.columns
+                WHERE table_schema = 'axon'
+                  AND table_name = 'application_current_state'
+                  AND column_name = 'draft_document_filenames'
+                """,
+                Integer.class))
+        .isZero();
     assertThat(tables)
         .containsExactly(
             "application_current_state",
@@ -741,15 +754,18 @@ class PostgresAxonIntegrationTest {
                 Integer.class,
                 applicationId.toString()))
         .isEqualTo(1);
-    assertThat(
-            restTemplate
-                .exchange(
-                    "http://localhost:" + port + "/api/v0/applications/" + applicationId,
-                    HttpMethod.GET,
-                    new HttpEntity<>(headers()),
-                    String.class)
-                .getStatusCode())
-        .isEqualTo(HttpStatus.NOT_FOUND);
+    ResponseEntity<ApplicationDraftResponse> draftResponse =
+        restTemplate.exchange(
+            "http://localhost:" + port + "/api/v0/applications/" + applicationId,
+            HttpMethod.GET,
+            new HttpEntity<>(headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
+            ApplicationDraftResponse.class);
+    assertThat(draftResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+    ApplicationDraftResponse draft = draftResponse.getBody();
+    assertThat(draft).isNotNull();
+    assertThat(draft.getApplicationId()).isEqualTo(applicationId);
+    assertThat(draft.getVersion()).isZero();
+    assertThat(draft.getApplicationContent()).isEqualTo(submitted.getApplicationContent());
   }
 
   @Test

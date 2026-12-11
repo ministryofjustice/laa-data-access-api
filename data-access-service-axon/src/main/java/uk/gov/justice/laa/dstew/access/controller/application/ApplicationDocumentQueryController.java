@@ -59,6 +59,15 @@ public class ApplicationDocumentQueryController implements ApplicationDocumentQu
     if (download.document().documentType() != null) {
       response.header("X-Document-Type", download.document().documentType());
     }
+    if (download.document().fileSuffix() != null) {
+      response.header("X-Document-File-Suffix", download.document().fileSuffix());
+    }
+    if (download.document().sourceService() != null) {
+      response.header("X-Document-Source-Service", download.document().sourceService());
+    }
+    if (download.document().checksum() != null) {
+      response.header("X-Document-Checksum", download.document().checksum());
+    }
     return response.body(download.resource());
   }
 

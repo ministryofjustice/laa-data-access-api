@@ -1,8 +1,10 @@
 package uk.gov.justice.laa.dstew.access.command.application.handler;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -10,17 +12,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.axonframework.messaging.eventhandling.gateway.EventAppender;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDetailsFactory;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftCommand;
+import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV1Command;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.validation.JsonSchemaValidator;
+import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 
 @ExtendWith(MockitoExtension.class)
 class CreateApplicationDraftCommandHandlerTest {
@@ -28,6 +37,78 @@ class CreateApplicationDraftCommandHandlerTest {
   @Mock private ApplicationCreationDetailsFactory factory;
   @Mock private JsonSchemaValidator jsonSchemaValidator;
   @Mock private EventAppender eventAppender;
+
+  @Test
+  void v1CreateUsesInjectedEmptyAggregate() {
+    UUID applicationId = UUID.randomUUID();
+    var aggregate = mock(ApplicationAggregate.class);
+    when(aggregate.getState()).thenReturn(new ApplicationState());
+
+    assertThat(
+            new CreateApplicationDraftV1CommandHandler()
+                .handle(
+                    v1Command(applicationId, "1A001B"),
+                    aggregate,
+                    new OfficeCodeWriteAccessPolicy(),
+                    eventAppender))
+        .isZero();
+    verify(eventAppender)
+        .append(org.mockito.ArgumentMatchers.isA(ApplicationDraftCreatedEvent.class));
+  }
+
+  @Test
+  void v1CreateStartsDraftWhenNoAggregateIsInjected() {
+    UUID applicationId = UUID.randomUUID();
+
+    assertThat(
+            new CreateApplicationDraftV1CommandHandler()
+                .handle(
+                    v1Command(applicationId, "1A001B"),
+                    null,
+                    new OfficeCodeWriteAccessPolicy(),
+                    eventAppender))
+        .isZero();
+    verify(eventAppender)
+        .append(org.mockito.ArgumentMatchers.isA(ApplicationDraftCreatedEvent.class));
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = " ")
+  void v1CreateRejectsMissingOfficeCode(String officeCode) {
+    var accessPolicy = mock(OfficeCodeWriteAccessPolicy.class);
+
+    assertThatThrownBy(
+            () ->
+                new CreateApplicationDraftV1CommandHandler()
+                    .handle(
+                        v1Command(UUID.randomUUID(), officeCode),
+                        null,
+                        accessPolicy,
+                        eventAppender))
+        .isInstanceOfSatisfying(
+            ValidationException.class,
+            exception -> assertThat(exception.errors()).containsExactly("officeCode is required"));
+    verifyNoInteractions(accessPolicy, eventAppender);
+  }
+
+  private static CreateApplicationDraftV1Command v1Command(UUID applicationId, String officeCode) {
+    return new CreateApplicationDraftV1Command(
+        applicationId,
+        officeCode,
+        null,
+        Map.of(),
+        "{}",
+        1,
+        Instant.EPOCH,
+        List.of(),
+        Map.of(),
+        new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
+            java.util.Optional.empty(),
+            java.util.Set.of("access_as_user"),
+            java.util.Set.of(),
+            java.util.Set.of()));
+  }
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})

@@ -80,12 +80,15 @@ class WorkListProjectionTest {
         new ApplicationCreatedEvent(
             applicationId,
             5L,
+            3L,
             "fingerprint",
             "APPLICATION_SUBMITTED",
             1,
             submittedAt,
             List.of(),
             "1A",
+            null,
+            List.of(),
             null),
         message());
 
@@ -101,7 +104,7 @@ class WorkListProjectionTest {
     assertThat(row.getAutoGranted()).isEqualTo(AutoGrantedState.PENDING);
     assertThat(row.getApplicationStatus()).isEqualTo("APPLICATION_SUBMITTED");
     assertThat(row.getUpdatedAt()).isEqualTo(submittedAt);
-    assertThat(row.getItemVersion()).isZero();
+    assertThat(row.getItemVersion()).isEqualTo(3L);
     verify(applicationDataStore).get(applicationId, 5L);
   }
 

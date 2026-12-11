@@ -113,7 +113,7 @@ class ApplicationListIndexProjectionTest {
   @Test
   void givenCreatedEvent_whenHandled_thenInsertsIndexRowWithStatusAndLaaReference() {
     UUID applicationId = UUID.randomUUID();
-    ApplicationCreatedEvent event = applicationCreatedEvent(applicationId);
+    ApplicationCreatedEvent event = applicationCreatedEvent(applicationId, 3L);
     ApplicationDataPayload payload = payloadWithoutMatterType(applicationId);
     when(applicationDataStore.get(applicationId, event.applicationDataVersion()))
         .thenReturn(payload);
@@ -130,7 +130,7 @@ class ApplicationListIndexProjectionTest {
     assertThat(saved.getLaaReference()).isEqualTo(payload.laaReference());
     assertThat(saved.getCaseworkerId()).isNull();
     assertThat(saved.getMatterType()).isNull();
-    assertThat(saved.getStreamVersion()).isZero();
+    assertThat(saved.getStreamVersion()).isEqualTo(3L);
   }
 
   @Test

@@ -163,6 +163,32 @@ components:
           nullable: true
           description: Opponent organisation name
 
+    ApplicationDraftResponse:
+      type: object
+      required:
+        - applicationId
+        - applicationContent
+        - version
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+        applicationContent:
+          type: object
+          additionalProperties: true
+        stash:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: >-
+            Opaque data stored by the calling service while drafting, for its own use.
+            Not validated, interpreted or exposed to other consumers. Deleted on submit.
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Current application version, used to protect changes before and after submission
+
     ApplicationResponse:
       type: object
       required:
@@ -410,6 +436,87 @@ components:
         submittedAt:
           type: string
           format: date-time
+
+    SaveApplicationDraftV1Request:
+      type: object
+      properties:
+        applicationContent:
+          type: object
+          description: Application data accumulated so far on the draft, not contract-validated
+          additionalProperties: true
+        laaReference:
+          type: string
+          minLength: 1
+        potentialDuplicates:
+          type: array
+          description: List of potential duplicate applications
+          items:
+            $ref: "#/components/schemas/PotentialDuplicate"
+        stash:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: >-
+            Opaque data stored by the calling service while drafting, for its own use.
+            Not validated, interpreted or exposed to other consumers. Deleted on submit.
+
+    CreateApplicationDraftV1Request:
+      allOf:
+        - type: object
+          required:
+            - officeCode
+          properties:
+            officeCode:
+              type: string
+              pattern: '.*\S.*'
+              description: Immutable owning provider office code.
+            id:
+              type: string
+              format: uuid
+              deprecated: true
+              description: Ignored; the service generates the application ID.
+        - $ref: "#/components/schemas/SaveApplicationDraftV1Request"
+
+    UpdateApplicationDraftV1Request:
+      allOf:
+        - type: object
+          required:
+            - applicationContent
+          properties:
+            version:
+              type: integer
+              format: int64
+              minimum: 0
+              description: Last-read application version; required to update the draft.
+        - $ref: "#/components/schemas/SaveApplicationDraftV1Request"
+
+    SubmitApplicationDraftV1Request:
+      type: object
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Last-read application version.
+
+    SaveApplicationDraftV1Response:
+      type: object
+      required:
+        - applicationId
+        - savedAt
+        - version
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+        savedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Current application version after this write.
 
     ApplicationLinkType:
       type: string

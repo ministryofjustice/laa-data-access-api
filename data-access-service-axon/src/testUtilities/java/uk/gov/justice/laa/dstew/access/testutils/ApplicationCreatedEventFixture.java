@@ -23,8 +23,21 @@ public final class ApplicationCreatedEventFixture {
   /** Creates an event, carrying content and proceeding IDs, from the supplied details. */
   public static ApplicationCreatedEvent applicationCreatedEvent(
       UUID applicationId, ApplicationCreationDetails details) {
+    return applicationCreatedEvent(applicationId, details, 0L);
+  }
+
+  /** Creates an event with the supplied current application version. */
+  public static ApplicationCreatedEvent applicationCreatedEvent(
+      UUID applicationId, long applicationVersion) {
+    return applicationCreatedEvent(
+        applicationId, applicationCreationDetails(applicationId), applicationVersion);
+  }
+
+  /** Creates an event with content and the supplied current application version. */
+  public static ApplicationCreatedEvent applicationCreatedEvent(
+      UUID applicationId, ApplicationCreationDetails details, long applicationVersion) {
     return ApplicationDecider.decideSubmitDraft(
-        applicationId, 0L, PayloadFingerprint.compute("{}"), details);
+        applicationId, 0L, PayloadFingerprint.compute("{}"), details, applicationVersion);
   }
 
   /** Creates minimal creation details with stable values for the supplied identifier. */

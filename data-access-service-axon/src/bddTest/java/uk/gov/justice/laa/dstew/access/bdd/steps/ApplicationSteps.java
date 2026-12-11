@@ -1,12 +1,16 @@
 package uk.gov.justice.laa.dstew.access.bdd.steps;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import io.cucumber.java.en_scouse.Youseknowlikewhen;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import uk.gov.justice.laa.dstew.access.bdd.client.ApplicationApi;
 import uk.gov.justice.laa.dstew.access.bdd.config.BddConfiguration;
@@ -48,6 +52,80 @@ public final class ApplicationSteps {
                 context.proceedingId(),
                 configuration.providerOfficeCode())),
         201);
+  }
+
+  /** Creates an incomplete V1 draft and records its generated identifier and version. */
+  @When("I create an incomplete V1 application draft")
+  public void createIncompleteV1Draft() {
+    ApiResponse response =
+        applications.createDraftV1(
+            Map.of(
+                "officeCode", configuration.providerOfficeCode(),
+                "applicationContent", Map.of("client", Map.of("firstName", "Ada")),
+                "stash", Map.of("formState", "incomplete")));
+    assertStatus(context, "I create an incomplete V1 application draft", response, 201, 202);
+    String applicationId = response.body().path("applicationId").asText(null);
+    assertNotNull(applicationId, "The create response must contain the generated application ID");
+    context.applicationId(UUID.fromString(applicationId));
+    context.proceedingId(UUID.randomUUID());
+    context.applicationVersion(response.body().path("version").asLong());
+  }
+
+  /** Reads the open draft and checks its content, stash, identifier and version. */
+  @Then("the open draft is readable at version {int}")
+  public void openDraftIsReadableAtVersion(int expectedVersion) {
+    ApiResponse response = applications.get(context.applicationId());
+    assertStatus(context, "the open draft is readable", response, 200);
+    assertEquals(
+        context.applicationId().toString(), response.body().path("applicationId").asText());
+    assertEquals(expectedVersion, response.body().path("version").asInt());
+    assertTrue(response.body().path("applicationContent").isObject());
+    assertTrue(response.body().path("stash").isObject());
+    if (expectedVersion == 0) {
+      assertEquals(
+          "Ada",
+          response.body().path("applicationContent").path("client").path("firstName").asText());
+      assertEquals("incomplete", response.body().path("stash").path("formState").asText());
+    } else {
+      assertEquals(
+          configuration.providerOfficeCode(),
+          response.body().path("applicationContent").path("provider").path("officeCode").asText());
+      assertEquals("complete", response.body().path("stash").path("formState").asText());
+    }
+    context.applicationVersion(response.body().path("version").asLong());
+  }
+
+  /** Replaces the incomplete content with a complete body using the last-read version. */
+  @When("I save complete content to the draft")
+  public void saveCompleteContentToDraft() {
+    Map<String, Object> request =
+        new LinkedHashMap<>(
+            fixtures.versionedDraft(
+                context.applicationId(),
+                context.proceedingId(),
+                configuration.providerOfficeCode()));
+    request.put("version", context.applicationVersion());
+    ApiResponse response = applications.updateDraftV1(context.applicationId(), request);
+    assertStatus(context, "I save complete content to the draft", response, 200);
+    context.applicationVersion(response.body().path("version").asLong());
+  }
+
+  /** Submits the draft using its current version. */
+  @When("I submit the draft at its current version")
+  public void submitV1Draft() {
+    assertStatus(
+        context,
+        "I submit the draft at its current version",
+        applications.submitDraftV1(context.applicationId(), context.applicationVersion()),
+        200,
+        202);
+  }
+
+  /** Confirms the submitted Application response does not contain draft stash. */
+  @Then("draft stash is absent from the submitted application")
+  public void draftStashIsAbsentFromSubmittedApplication() {
+    assertNotNull(context.lastResponse(), "The submitted Application response must be available");
+    assertFalse(context.lastResponse().body().has("stash"));
   }
 
   @When("I upload a document to the application")

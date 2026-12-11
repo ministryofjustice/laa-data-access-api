@@ -13,10 +13,7 @@ import uk.gov.justice.laa.dstew.access.eventcontent.RedactedEventString;
 import uk.gov.justice.laa.dstew.access.eventcontent.RetainedField;
 import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
 
-/**
- * Event indicating that an Application draft has been started for the given ID. It carries the
- * draft's content, which is stored apart from the event so that it can be erased.
- */
+/** Event indicating that a legacy Application draft has been started for the given ID. */
 @Event(namespace = "access", name = "ApplicationDraftStarted")
 public record ApplicationDraftStartedEvent(
     @RetainedField @EventTag(key = "ApplicationAggregate") UUID applicationId,

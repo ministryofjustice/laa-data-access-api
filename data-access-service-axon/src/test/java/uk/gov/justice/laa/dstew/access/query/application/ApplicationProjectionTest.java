@@ -38,6 +38,7 @@ import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataI
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupDissolvedEvent;
@@ -185,7 +186,6 @@ class ApplicationProjectionTest {
       when(applicationDataStore.getAll(List.of(id))).thenReturn(Map.of(id, payload));
     } else {
       when(applicationDataStore.getAll(List.of(id))).thenReturn(Map.of());
-      application.setDraftDocumentFilenames(filenames);
     }
   }
 
@@ -198,6 +198,38 @@ class ApplicationProjectionTest {
     when(applicationReadRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
     projection.on(draftStarted(applicationId, occurredAt, officeCode));
+
+    ArgumentCaptor<ApplicationReadModel> saved =
+        ArgumentCaptor.forClass(ApplicationReadModel.class);
+    verify(applicationReadRepository).save(saved.capture());
+    assertThat(saved.getValue().getApplicationId()).isEqualTo(applicationId);
+    assertThat(saved.getValue().getStatus())
+        .isEqualTo(ApplicationStatus.APPLICATION_IN_PROGRESS.getValue());
+    assertThat(saved.getValue().getSchemaVersion()).isEqualTo(3);
+    assertThat(saved.getValue().getCreatedAt()).isEqualTo(occurredAt);
+    assertThat(saved.getValue().getModifiedAt()).isEqualTo(occurredAt);
+    assertThat(saved.getValue().getOfficeCode()).isEqualTo(officeCode);
+  }
+
+  @Test
+  void givenVersionedDraftStarted_whenProjected_thenCreatesReadableDraft() {
+    UUID applicationId = UUID.randomUUID();
+    Instant occurredAt = Instant.parse("2026-10-05T10:00:00Z");
+    String officeCode = "1A001B";
+    when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.empty());
+    when(applicationReadRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+    projection.on(
+        new ApplicationDraftCreatedEvent(
+            applicationId,
+            3,
+            "fingerprint",
+            occurredAt,
+            officeCode,
+            "LAA-123",
+            Map.of(),
+            List.of(),
+            Map.of()));
 
     ArgumentCaptor<ApplicationReadModel> saved =
         ArgumentCaptor.forClass(ApplicationReadModel.class);
@@ -252,7 +284,7 @@ class ApplicationProjectionTest {
   void givenDraftThenCreate_whenProjected_thenRetainsDraftCreatedAtAndEventSubmittedAt() {
     UUID applicationId = UUID.randomUUID();
     Instant draftStartedAt = Instant.parse("2026-07-14T10:00:00Z");
-    ApplicationCreatedEvent event = applicationCreatedEvent(applicationId);
+    ApplicationCreatedEvent event = applicationCreatedEvent(applicationId, 3L);
     ApplicationReadModel[] draft = new ApplicationReadModel[1];
     when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.empty());
     when(applicationReadRepository.save(any()))
@@ -267,14 +299,13 @@ class ApplicationProjectionTest {
 
     projection.on(draftStarted(applicationId, draftStartedAt, null));
     ApplicationReadModel savedDraft = draft[0];
-    savedDraft.setDraftDocumentFilenames(Map.of(UUID.randomUUID(), "draft evidence.pdf"));
     when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.of(savedDraft));
 
     projection.on(event);
 
     assertThat(draft[0].getCreatedAt()).isEqualTo(draftStartedAt);
     assertThat(draft[0].getSubmittedAt()).isEqualTo(event.occurredAt());
-    assertThat(draft[0].getDraftDocumentFilenames()).isNull();
+    assertThat(draft[0].getApplicationVersion()).isEqualTo(3L);
   }
 
   @Test
@@ -304,7 +335,7 @@ class ApplicationProjectionTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
-  void givenDocumentUploadWithFilename_whenProjected_thenRecordsFilenameOnlyForDrafts(
+  void givenDocumentUploadWithFilename_whenProjected_thenRecordsFilenameFreeMetadata(
       boolean submitted) {
     UUID applicationId = UUID.randomUUID();
     UUID earlierDocumentId = UUID.randomUUID();
@@ -313,24 +344,17 @@ class ApplicationProjectionTest {
         ApplicationReadModel.builder()
             .applicationId(applicationId)
             .submittedAt(submitted ? Instant.now() : null)
-            .draftDocumentFilenames(submitted ? null : Map.of(earlierDocumentId, "earlier.pdf"))
             .build();
     when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.of(application));
 
     projection.on(documentUploaded(applicationId, documentId, "evidence.pdf"));
     projection.on(documentUploaded(applicationId, UUID.randomUUID(), null));
 
-    if (submitted) {
-      assertThat(application.getDraftDocumentFilenames()).isNull();
-    } else {
-      assertThat(application.getDraftDocumentFilenames())
-          .containsExactlyInAnyOrderEntriesOf(
-              Map.of(earlierDocumentId, "earlier.pdf", documentId, "evidence.pdf"));
-    }
+    assertThat(application.getUploadedDocuments()).hasSize(2);
   }
 
   @Test
-  void givenFirstDraftUploadWithFilename_whenProjected_thenStartsFilenameMap() {
+  void givenFirstDraftUploadWithFilename_whenProjected_thenDoesNotProjectFilename() {
     UUID applicationId = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
     ApplicationReadModel application =
@@ -338,9 +362,6 @@ class ApplicationProjectionTest {
     when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.of(application));
 
     projection.on(documentUploaded(applicationId, documentId, "evidence.pdf"));
-
-    assertThat(application.getDraftDocumentFilenames())
-        .containsExactlyEntriesOf(Map.of(documentId, "evidence.pdf"));
   }
 
   private ApplicationDocumentUploadedEvent documentUploaded(

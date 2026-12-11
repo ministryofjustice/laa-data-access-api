@@ -35,8 +35,8 @@ public class ApplicationState {
   long assignmentVersion;
   List<DocumentMetadata> uploadedDocuments = new ArrayList<>();
   String laaReference;
-  // Draft content, held only until submission.
-  String draftStatus;
+  boolean versionedDraft;
+  @Nullable Map<String, Object> draftStash;
 
   @Getter(AccessLevel.NONE)
   @Nullable Map<String, Object> draftApplicationContent;

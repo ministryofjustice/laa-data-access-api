@@ -22,7 +22,9 @@ import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMerit
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionCommand;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeDecisionProceeding;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.CreateNoteCommand;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ready.MarkApplicationReadyCommand;
@@ -178,7 +180,8 @@ public final class ApplicationDecider {
       long applicationDataVersion) {
 
     if (state.applicationId != null) {
-      if (Objects.equals(state.requestFingerprint, fingerprint)
+      if (state.submissionRecorded
+          && Objects.equals(state.requestFingerprint, fingerprint)
           && state.schemaVersion == schemaVersion) {
         return Collections.emptyList();
       }
@@ -186,7 +189,8 @@ public final class ApplicationDecider {
     }
 
     return List.of(
-        buildApplicationCreatedEvent(applicationId, applicationDataVersion, fingerprint, details));
+        buildApplicationCreatedEvent(
+            applicationId, applicationDataVersion, fingerprint, details, 0L));
   }
 
   /**
@@ -222,6 +226,15 @@ public final class ApplicationDecider {
     return List.of(draft);
   }
 
+  /** Decides whether to start a versioned draft or treat the command as an idempotent retry. */
+  public static List<Object> decideStartDraft(
+      ApplicationState state, ApplicationDraftCreatedEvent draft) {
+    if (state.applicationId != null) {
+      return decideExistingDraft(state, draft.schemaVersion(), draft.requestFingerprint());
+    }
+    return List.of(draft);
+  }
+
   private static List<Object> decideExistingDraft(
       ApplicationState state, int schemaVersion, String fingerprint) {
     boolean stillDraft = state.status == null;
@@ -233,17 +246,33 @@ public final class ApplicationDecider {
     throw new ApplicationCreationConflictException(state.applicationId);
   }
 
+  /** Returns the {@link ApplicationDraftUpdatedEvent} recording a mutation of a draft body. */
+  public static ApplicationDraftUpdatedEvent decideDraftUpdated(
+      UUID applicationId, Instant occurredAt) {
+    return new ApplicationDraftUpdatedEvent(applicationId, occurredAt);
+  }
+
   /**
-   * Returns the {@link ApplicationCreatedEvent} for a draft being submitted — the same event type
-   * emitted by a direct {@link CreateApplicationCommand}, so the projection requires no changes.
+   * Returns the {@link ApplicationCreatedEvent} for a draft being submitted, using the same event
+   * type emitted by a direct {@link CreateApplicationCommand}.
    */
   public static ApplicationCreatedEvent decideSubmitDraft(
       UUID applicationId,
       long applicationDataVersion,
       String fingerprint,
       ApplicationCreationDetails details) {
+    return decideSubmitDraft(applicationId, applicationDataVersion, fingerprint, details, 0L);
+  }
+
+  /** Preserves the current application version when a versioned draft is submitted. */
+  public static ApplicationCreatedEvent decideSubmitDraft(
+      UUID applicationId,
+      long applicationDataVersion,
+      String fingerprint,
+      ApplicationCreationDetails details,
+      long applicationVersion) {
     return buildApplicationCreatedEvent(
-        applicationId, applicationDataVersion, fingerprint, details);
+        applicationId, applicationDataVersion, fingerprint, details, applicationVersion);
   }
 
   /**
@@ -425,10 +454,12 @@ public final class ApplicationDecider {
       UUID applicationId,
       long applicationDataVersion,
       String fingerprint,
-      ApplicationCreationDetails details) {
+      ApplicationCreationDetails details,
+      long applicationVersion) {
     return new ApplicationCreatedEvent(
         applicationId,
         applicationDataVersion,
+        applicationVersion,
         fingerprint,
         details.status(),
         details.schemaVersion(),
