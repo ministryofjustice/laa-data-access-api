@@ -7,10 +7,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.axonframework.messaging.core.annotation.Namespace;
 import org.axonframework.messaging.core.annotation.SequencingPolicy;
@@ -18,9 +15,6 @@ import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.axonframework.messaging.eventhandling.replay.annotation.ResetHandler;
 import org.axonframework.messaging.queryhandling.annotation.QueryHandler;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.applicationcontent.DecisionValue;
@@ -45,10 +39,7 @@ import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemType;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.eventcontent.ReadsEventContent;
-import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadModel;
-import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexAccessPolicy;
-import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadModel;
-import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexSpecification;
+import uk.gov.justice.laa.dstew.access.query.readmodel.ApplicationListReadQuery;
 
 /**
  * Independently replayable projection of the current state of each Application.
@@ -70,8 +61,8 @@ public class ApplicationProjection {
   private final ApplicationDataStore applicationDataStore;
   private final ApplicationReadQueryGateway applicationReadQueryGateway;
   private final ApplicationCurrentStateAccessPolicy currentStateAccessPolicy;
-  private final ApplicationListIndexAccessPolicy listIndexAccessPolicy;
   private final ApplicationReadModelAssembler assembler;
+  private final ApplicationListReadQuery applicationListReadQuery;
 
   /** Returns whether the projection has processed the Application's submission. */
   @QueryHandler
@@ -88,49 +79,23 @@ public class ApplicationProjection {
   }
 
   /**
-   * Returns a paginated, filtered list of Application projections.
+   * Returns a paginated, filtered list of Applications.
    *
-   * <p>Filtering, sorting, counting, and paging are pushed entirely to the database via {@code
-   * application_list_index}. After a page of index rows is returned, {@code application_data}
-   * payloads are bulk-loaded for only those application IDs, avoiding N+1 lookups. Group membership
-   * and linked prior authorities are similarly batch-fetched for the page and returned so the
-   * response mapper can populate {@code linkedApplications} and prior-authority summaries without
-   * additional queries.
+   * <p>Spike: filtering, sorting, counting and paging run on the per-aggregate read tables in
+   * {@code read_model}. Content is then bulk-loaded for the page only; prior authorities still
+   * come from their projection.
    */
   @QueryHandler
   public FindAllApplicationsResult handle(FindAllApplicationsQuery query) {
-    Sort sort = buildSort(query.sortBy(), query.orderBy());
-    Pageable pageable = PageRequest.of(Math.max(0, query.page() - 1), query.pageSize(), sort);
-
-    Page<ApplicationListIndexReadModel> indexPage =
-        applicationReadQueryGateway.findApplicationIndexPage(
-            ApplicationListIndexSpecification.from(query),
-            pageable,
-            listIndexAccessPolicy.restrictionFor(query.accessScope()));
-
-    List<UUID> pageIds =
-        indexPage.getContent().stream()
-            .map(ApplicationListIndexReadModel::getApplicationId)
-            .toList();
-
-    Map<UUID, ApplicationReadModel> stateById =
-        applicationReadQueryGateway
-            .findApplications(pageIds, currentStateAccessPolicy.restrictionFor(query.accessScope()))
-            .stream()
-            .collect(Collectors.toMap(ApplicationReadModel::getApplicationId, Function.identity()));
-
-    // Applications whose data payload is missing are dropped, preserving the index ordering.
-    List<ApplicationReadModel> content =
-        assembler.hydrate(pageIds.stream().map(stateById::get).filter(Objects::nonNull).toList());
-
-    Map<UUID, LinkedApplicationGroupReadModel> groupsByGroupId = assembler.fetchGroups(content);
-
+    ApplicationListReadQuery.Page page = applicationListReadQuery.find(query);
+    // Applications whose data payload is missing are dropped, preserving the page ordering.
+    List<ApplicationReadModel> content = assembler.hydrate(page.applications());
     return new FindAllApplicationsResult(
         content,
-        groupsByGroupId,
-        assembler.fetchLinkedMemberDetails(groupsByGroupId.values()),
+        page.groupsById(),
+        page.memberDetails(),
         assembler.fetchPriorAuthorities(content),
-        indexPage.getTotalElements(),
+        page.total(),
         query.page(),
         query.pageSize());
   }
@@ -471,12 +436,5 @@ public class ApplicationProjection {
   @ResetHandler
   public void reset() {
     applicationReadRepository.deleteAllInBatch();
-  }
-
-  private Sort buildSort(String sortBy, String orderBy) {
-    String property = "LAST_UPDATED_DATE".equalsIgnoreCase(sortBy) ? "modifiedAt" : "submittedAt";
-    Sort.Direction direction =
-        "DESC".equalsIgnoreCase(orderBy) ? Sort.Direction.DESC : Sort.Direction.ASC;
-    return Sort.by(direction, property).and(Sort.by(Sort.Direction.ASC, "applicationId"));
   }
 }
