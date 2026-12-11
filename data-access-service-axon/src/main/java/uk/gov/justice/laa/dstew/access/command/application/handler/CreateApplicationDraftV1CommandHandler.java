@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDecider;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
-import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV1Command;
 import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
@@ -34,18 +34,16 @@ public class CreateApplicationDraftV1CommandHandler {
     ApplicationState state = application == null ? new ApplicationState() : application.getState();
     ApplicationDecider.decideStartDraft(
             state,
-            new ApplicationDraftStartedEvent(
+            new ApplicationDraftCreatedEvent(
                 command.applicationId(),
                 command.schemaVersion(),
                 PayloadFingerprint.compute(command.serialisedRequest()),
                 command.occurredAt(),
                 command.officeCode(),
-                null,
                 command.laaReference(),
                 command.applicationContent(),
                 command.potentialDuplicates(),
-                command.stash(),
-                true))
+                command.stash()))
         .forEach(eventAppender::append);
     return 0L;
   }

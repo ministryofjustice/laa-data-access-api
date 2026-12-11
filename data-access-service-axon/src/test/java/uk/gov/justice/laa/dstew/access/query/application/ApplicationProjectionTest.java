@@ -38,6 +38,7 @@ import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataI
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupDissolvedEvent;
@@ -197,6 +198,38 @@ class ApplicationProjectionTest {
     when(applicationReadRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
     projection.on(draftStarted(applicationId, occurredAt, officeCode));
+
+    ArgumentCaptor<ApplicationReadModel> saved =
+        ArgumentCaptor.forClass(ApplicationReadModel.class);
+    verify(applicationReadRepository).save(saved.capture());
+    assertThat(saved.getValue().getApplicationId()).isEqualTo(applicationId);
+    assertThat(saved.getValue().getStatus())
+        .isEqualTo(ApplicationStatus.APPLICATION_IN_PROGRESS.getValue());
+    assertThat(saved.getValue().getSchemaVersion()).isEqualTo(3);
+    assertThat(saved.getValue().getCreatedAt()).isEqualTo(occurredAt);
+    assertThat(saved.getValue().getModifiedAt()).isEqualTo(occurredAt);
+    assertThat(saved.getValue().getOfficeCode()).isEqualTo(officeCode);
+  }
+
+  @Test
+  void givenVersionedDraftStarted_whenProjected_thenCreatesReadableDraft() {
+    UUID applicationId = UUID.randomUUID();
+    Instant occurredAt = Instant.parse("2026-10-05T10:00:00Z");
+    String officeCode = "1A001B";
+    when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.empty());
+    when(applicationReadRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+    projection.on(
+        new ApplicationDraftCreatedEvent(
+            applicationId,
+            3,
+            "fingerprint",
+            occurredAt,
+            officeCode,
+            "LAA-123",
+            Map.of(),
+            List.of(),
+            Map.of()));
 
     ArgumentCaptor<ApplicationReadModel> saved =
         ArgumentCaptor.forClass(ApplicationReadModel.class);

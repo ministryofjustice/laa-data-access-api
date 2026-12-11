@@ -22,6 +22,7 @@ import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMerit
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionCommand;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeDecisionProceeding;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.CreateNoteCommand;
@@ -219,6 +220,15 @@ public final class ApplicationDecider {
    */
   public static List<Object> decideStartDraft(
       ApplicationState state, ApplicationDraftStartedEvent draft) {
+    if (state.applicationId != null) {
+      return decideExistingDraft(state, draft.schemaVersion(), draft.requestFingerprint());
+    }
+    return List.of(draft);
+  }
+
+  /** Decides whether to start a versioned draft or treat the command as an idempotent retry. */
+  public static List<Object> decideStartDraft(
+      ApplicationState state, ApplicationDraftCreatedEvent draft) {
     if (state.applicationId != null) {
       return decideExistingDraft(state, draft.schemaVersion(), draft.requestFingerprint());
     }

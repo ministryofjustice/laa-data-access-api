@@ -30,6 +30,7 @@ import uk.gov.justice.laa.dstew.access.command.application.certificate.Applicati
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupDissolvedEvent;
@@ -371,22 +372,34 @@ public class ApplicationProjection {
   /** Creates the current-state row when an application draft is started. */
   @EventHandler
   public void on(ApplicationDraftStartedEvent event) {
+    createDraftReadModel(
+        event.applicationId(), event.schemaVersion(), event.occurredAt(), event.officeCode());
+  }
+
+  @EventHandler
+  public void on(ApplicationDraftCreatedEvent event) {
+    createDraftReadModel(
+        event.applicationId(), event.schemaVersion(), event.occurredAt(), event.officeCode());
+  }
+
+  private void createDraftReadModel(
+      UUID applicationId, int schemaVersion, Instant occurredAt, String officeCode) {
     ApplicationReadModel application =
         applicationReadRepository
-            .findById(event.applicationId())
+            .findById(applicationId)
             .orElseGet(
                 () ->
                     ApplicationReadModel.builder()
-                        .applicationId(event.applicationId())
+                        .applicationId(applicationId)
                         .status(ApplicationStatus.APPLICATION_IN_PROGRESS.getValue())
                         .applicationDataVersion(0L)
                         .applicationVersion(0L)
-                        .schemaVersion(event.schemaVersion())
-                        .createdAt(event.occurredAt())
-                        .modifiedAt(event.occurredAt())
+                        .schemaVersion(schemaVersion)
+                        .createdAt(occurredAt)
+                        .modifiedAt(occurredAt)
                         .build());
-    if (event.officeCode() != null) {
-      application.setOfficeCode(event.officeCode());
+    if (officeCode != null) {
+      application.setOfficeCode(officeCode);
     }
     applicationReadRepository.save(application);
   }

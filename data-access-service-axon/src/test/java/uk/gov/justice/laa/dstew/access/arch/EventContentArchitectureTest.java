@@ -40,11 +40,11 @@ class EventContentArchitectureTest {
               "ApplicationDecisionMadeEvent",
               Set.of("overallDecision", "autoGranted", "decisionRequestFingerprint")),
           entry("ApplicationDocumentUploadedEvent", Set.of("checksum", "applicationDataVersion")),
-          entry("ApplicationDraftReplacedEvent", Set.of("officeCode", "laaReference")),
+          entry("ApplicationDraftReplacedEvent", Set.of("laaReference")),
           entry(
               "ApplicationDraftStartedEvent",
-              Set.of(
-                  "requestFingerprint", "officeCode", "status", "laaReference", "versionedDraft")),
+              Set.of("requestFingerprint", "officeCode", "status", "laaReference")),
+          entry("ApplicationDraftCreatedEvent", Set.of("requestFingerprint", "laaReference")),
           entry("ApplicationUpdatedEvent", Set.of("previousStatus", "status")),
           entry(
               "LinkedApplicationGroupCreatedEvent",
@@ -113,7 +113,7 @@ class EventContentArchitectureTest {
     var events =
         classes.stream()
             .filter(javaClass -> javaClass.isAnnotatedWith(Event.class))
-            .<Class<?>>map(javaClass -> javaClass.reflect())
+            .<Class<?>>map(JavaClass::reflect)
             .toList();
     assertThat(events).isNotEmpty();
     // The separator keeps fields only for the event classes it is given.

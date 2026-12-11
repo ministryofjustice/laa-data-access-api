@@ -1,0 +1,18 @@
+{
+  "kept": {
+    "applicationId": "00000000-0000-0000-0000-000000000001",
+    "schemaVersion": 1,
+    "requestFingerprint": "5f24d002c5616385a7228c330722afebc0975a527d23b3b31cf473b0e8a465b8",
+    "occurredAt": "2026-12-11T12:29:13.545260Z",
+    "officeCode": "1A001B"
+  },
+  "content": {
+    "applicationContent": {
+      "secret": "value"
+    },
+    "potentialDuplicates": [],
+    "stash": {
+      "errors": "secret-error"
+    }
+  }
+}
