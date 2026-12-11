@@ -32,6 +32,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUp
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationEvolve;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
@@ -163,6 +164,9 @@ class RawReplayContractTest {
       case "access.ApplicationDraftStarted" ->
           ApplicationEvolve.apply(
               state, objectMapper.readValue(payload, ApplicationDraftStartedEvent.class));
+      case "access.ApplicationDraftCreated" ->
+          ApplicationEvolve.apply(
+              state, objectMapper.readValue(payload, ApplicationDraftCreatedEvent.class));
       case "access.ApplicationCreated" ->
           ApplicationEvolve.apply(
               state, objectMapper.readValue(payload, ApplicationCreatedEvent.class));

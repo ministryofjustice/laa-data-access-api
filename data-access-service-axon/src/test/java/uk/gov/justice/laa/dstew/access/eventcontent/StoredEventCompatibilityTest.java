@@ -30,6 +30,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationEvolve;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorAuthorityDocumentDeletedEvent;
@@ -322,6 +323,19 @@ class StoredEventCompatibilityTest {
     assertThat(content.certificate()).containsEntry("certificateNumber", "FIXTURE-CERT-001");
     assertThat(content.meritsDecisions()).containsKey(PROCEEDING_ID);
     assertThat(content.decisionEventDescription()).isEqualTo("Synthetic decision");
+  }
+
+  @Test
+  void givenStoredVersionedDraft_whenFolded_thenRestoresVersionedStateAndContent() {
+    ApplicationState state = new ApplicationState();
+
+    ApplicationEvolve.apply(state, load(ApplicationDraftCreatedEvent.class));
+
+    assertThat(state.getApplicationId()).isEqualTo(APPLICATION_ID);
+    assertThat(state.getOfficeCode()).isEqualTo("1A001B");
+    assertThat(state.isVersionedDraft()).isTrue();
+    assertThat(state.draftApplicationContent()).contains(Map.of("secret", "value"));
+    assertThat(state.getDraftStash()).containsEntry("errors", "secret-error");
   }
 
   private <T> T load(Class<T> type) {

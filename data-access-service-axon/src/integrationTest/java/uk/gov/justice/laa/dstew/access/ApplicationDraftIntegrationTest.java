@@ -30,6 +30,8 @@ import java.util.function.Supplier;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
@@ -824,10 +826,7 @@ class ApplicationDraftIntegrationTest {
   }
 
   @ParameterizedTest
-  @org.junit.jupiter.params.provider.CsvSource({
-    "projected.PDF,.PDF,application/pdf",
-    "README,'',application/octet-stream"
-  })
+  @CsvSource({"projected.PDF,.PDF,application/pdf", "README,'',application/octet-stream"})
   void givenUploadProjectionPaused_whenDownloaded_thenCommittedMetadataIsImmediatelyReadable(
       String filename, String suffix, String contentType) throws Exception {
     UUID applicationId = UUID.randomUUID();
@@ -898,7 +897,7 @@ class ApplicationDraftIntegrationTest {
   }
 
   @ParameterizedTest
-  @org.junit.jupiter.params.provider.ValueSource(strings = {"retry.pdf", "retry"})
+  @ValueSource(strings = {"retry.pdf", "retry"})
   void givenUploadConcurrencyRetriesExhausted_whenPosted_thenReturnsConflictAndRollsBack(
       String filename) {
     UUID applicationId = saveValidDraft();

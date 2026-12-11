@@ -23,6 +23,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreationDetailsFactory;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV1Command;
@@ -52,7 +53,7 @@ class CreateApplicationDraftCommandHandlerTest {
                     eventAppender))
         .isZero();
     verify(eventAppender)
-        .append(org.mockito.ArgumentMatchers.isA(ApplicationDraftStartedEvent.class));
+        .append(org.mockito.ArgumentMatchers.isA(ApplicationDraftCreatedEvent.class));
   }
 
   @Test
@@ -68,7 +69,7 @@ class CreateApplicationDraftCommandHandlerTest {
                     eventAppender))
         .isZero();
     verify(eventAppender)
-        .append(org.mockito.ArgumentMatchers.isA(ApplicationDraftStartedEvent.class));
+        .append(org.mockito.ArgumentMatchers.isA(ApplicationDraftCreatedEvent.class));
   }
 
   @ParameterizedTest

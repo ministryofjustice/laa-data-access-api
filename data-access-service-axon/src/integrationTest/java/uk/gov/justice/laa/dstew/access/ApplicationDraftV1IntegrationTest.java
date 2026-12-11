@@ -58,6 +58,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUpdatedEvent;
@@ -112,23 +113,29 @@ class ApplicationDraftV1IntegrationTest {
 
     @CommandHandler
     void handle(HistoricalDraftCommand command, EventAppender events) {
+      Instant occurredAt = Instant.now();
+      Map<String, Object> content = Map.of("incomplete", true);
+      if (command.owner() == null) {
+        events.append(
+            new ApplicationDraftStartedEvent(
+                command.id(), 1, null, occurredAt, null, null, null, content, List.of()));
+        return;
+      }
       events.append(
-          new ApplicationDraftStartedEvent(
+          new ApplicationDraftCreatedEvent(
               command.id(),
               1,
               null,
-              Instant.now(),
+              occurredAt,
               command.owner(),
               null,
-              null,
-              Map.of("incomplete", true),
+              content,
               List.of(),
-              Map.of(),
-              true));
+              Map.of()));
       events.append(
           new ApplicationDraftReplacedEvent(
               command.id(),
-              Instant.now(),
+              occurredAt,
               1,
               command.replacementOwner(),
               null,
@@ -144,18 +151,16 @@ class ApplicationDraftV1IntegrationTest {
       content.put(
           "provider", Map.of("officeCode", "3C003D", "contactEmail", "provider@example.com"));
       events.append(
-          new ApplicationDraftStartedEvent(
+          new ApplicationDraftCreatedEvent(
               command.id(),
               1,
               null,
               Instant.now(),
               "1A001B",
-              "APPLICATION_SUBMITTED",
               "LAA-123",
               content,
               List.of(),
-              Map.of(),
-              true));
+              Map.of()));
     }
   }
 
@@ -204,7 +209,7 @@ class ApplicationDraftV1IntegrationTest {
   void providerCannotCreateForAnotherOffice() {
     Integer count =
         jdbcTemplate.queryForObject(
-            "SELECT count(*) FROM axon.domain_event_entry WHERE payload_type = 'access.ApplicationDraftStarted'",
+            "SELECT count(*) FROM axon.domain_event_entry WHERE payload_type = 'access.ApplicationDraftCreated'",
             Integer.class);
     assertThat(
             create(
@@ -214,7 +219,7 @@ class ApplicationDraftV1IntegrationTest {
         .isEqualTo(HttpStatus.FORBIDDEN);
     assertThat(
             jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM axon.domain_event_entry WHERE payload_type = 'access.ApplicationDraftStarted'",
+                "SELECT count(*) FROM axon.domain_event_entry WHERE payload_type = 'access.ApplicationDraftCreated'",
                 Integer.class))
         .isEqualTo(count);
     assertThat(
@@ -309,11 +314,11 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(
             update(missing.toString(), replacement, TestJwtDecoderConfig.BEARER_TOKEN)
                 .getStatusCode())
-        .isEqualTo(HttpStatus.OK);
+        .isEqualTo(HttpStatus.CONFLICT);
   }
 
   @Test
-  void caseworkerCanCompleteAndSubmitHistoricalDraftWithoutOwner() {
+  void versionedEndpointsDoNotUpdateLegacyDraftWithoutOwner() {
     UUID id = UUID.randomUUID();
     commandGateway.sendAndWait(new HistoricalDraftCommand(id, null, null));
     var replacement =
@@ -328,13 +333,16 @@ class ApplicationDraftV1IntegrationTest {
             validApplicationContent(id, UUID.randomUUID()));
     assertThat(
             update(id.toString(), replacement, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
-        .isEqualTo(HttpStatus.OK);
-    assertThat(submit(id.toString(), 2, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
-        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
-    assertThat(submit(id.toString(), 2, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
-        .isEqualTo(HttpStatus.FORBIDDEN);
-    assertThat(submit(id.toString(), 2, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
-        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(submit(id.toString(), 0, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?"
+                    + " AND payload_type IN ('access.ApplicationDraftReplaced', 'access.ApplicationCreated')",
+                Integer.class,
+                id.toString()))
+        .isZero();
   }
 
   @Test
@@ -671,7 +679,7 @@ class ApplicationDraftV1IntegrationTest {
         jdbcTemplate.queryForMap(
             "SELECT e.event_identifier, convert_from(e.payload, 'UTF8') AS payload, c.content::text AS content"
                 + " FROM axon.domain_event_entry e JOIN axon.event_content c ON c.event_id = e.event_identifier"
-                + " WHERE e.aggregate_identifier = ? AND e.payload_type = 'access.ApplicationDraftStarted'",
+                + " WHERE e.aggregate_identifier = ? AND e.payload_type = 'access.ApplicationDraftCreated'",
             id);
     assertThat(started.get("payload").toString()).contains("1A001B").doesNotContain("secret");
     assertThat(started.get("content").toString()).contains("secret");
@@ -1086,7 +1094,7 @@ class ApplicationDraftV1IntegrationTest {
     eventContentStore.erase(
         jdbcTemplate.queryForList(
             "SELECT event_identifier FROM axon.domain_event_entry WHERE aggregate_identifier = ?"
-                + " AND payload_type IN ('access.ApplicationDraftStarted', 'access.ApplicationDraftReplaced')",
+                + " AND payload_type IN ('access.ApplicationDraftCreated', 'access.ApplicationDraftReplaced')",
             String.class,
             id));
     assertThat(submit(id, 1, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
@@ -1332,8 +1340,15 @@ class ApplicationDraftV1IntegrationTest {
         jdbcTemplate.queryForMap(
             "SELECT e.event_identifier, convert_from(e.payload, 'UTF8') AS payload, c.content::text AS content"
                 + " FROM axon.domain_event_entry e JOIN axon.event_content c ON c.event_id = e.event_identifier"
-                + " WHERE e.aggregate_identifier = ? AND e.payload_type = 'access.ApplicationDraftStarted'",
+                + " WHERE e.aggregate_identifier = ? AND e.payload_type = 'access.ApplicationDraftCreated'",
             id);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?"
+                    + " AND payload_type = 'access.ApplicationDraftStarted'",
+                Integer.class,
+                id))
+        .isZero();
     assertThat(row.get("payload").toString()).contains(id).doesNotContain("secret", "secret-error");
     assertThat(row.get("content").toString()).contains("secret", "secret-error");
     eventContentStore.erase(List.of((String) row.get("event_identifier")));

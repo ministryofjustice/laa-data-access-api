@@ -28,7 +28,7 @@ public final class ApplicationFixtureFactory {
         "BDD-" + applicationId.toString().substring(0, 8),
         "applicationContent",
         applicationContent(proceedingId, officeCode),
-        "metadata",
+        "stash",
         Map.of("formState", "complete"));
   }
 
