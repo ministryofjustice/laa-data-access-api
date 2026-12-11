@@ -117,9 +117,24 @@ runs:
         else
           export SPRING_PROFILE="preview"
         fi
-        
+
+        # Ephemeral (non-main) releases also run an OPA sidecar that makes endpoint
+        # permission decisions. The policies live next to the service code and are
+        # passed in as files so there is a single copy of them.
+        OPA_ARGS=()
+        if [ "$branch_name" != "main" ]; then
+          OPA_POLICIES=data-access-service-axon/opa/policies
+          OPA_ARGS=(
+            --set opa.enabled=true
+            --set opa.image="openpolicyagent/opa:1.23.2"
+            --set opa.clientIds.CIVIL_DECIDE_CLIENT_ID="dev-token-client"
+            --set-file opa.endpointRego="$OPA_POLICIES/authz/endpoint.rego"
+            --set-file opa.permissionsData="$OPA_POLICIES/permissions/data.json"
+          )
+        fi
 
         helm upgrade $RELEASE_NAME .helm/data-access-api \
+          "${OPA_ARGS[@]}" \
           --namespace ${KUBE_NAMESPACE} \
           --set image.repository="${ECR_REGISTRY}/${ECR_REPOSITORY}" \
           --set image.tag="${IMAGE_TAG}" \

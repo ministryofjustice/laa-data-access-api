@@ -26,6 +26,7 @@ import uk.gov.justice.laa.dstew.access.exception.FileConflictException;
 import uk.gov.justice.laa.dstew.access.exception.FileLengthRequiredException;
 import uk.gov.justice.laa.dstew.access.exception.InvalidApplicationStateException;
 import uk.gov.justice.laa.dstew.access.exception.LinkedApplicationGroupVersionConflictException;
+import uk.gov.justice.laa.dstew.access.exception.OpaUnavailableException;
 import uk.gov.justice.laa.dstew.access.exception.PriorAuthorityCreationConflictException;
 import uk.gov.justice.laa.dstew.access.exception.PriorAuthorityStatusConflictException;
 import uk.gov.justice.laa.dstew.access.exception.PriorAuthorityVersionConflictException;
@@ -304,6 +305,16 @@ public class ApplicationExceptionHandler {
         ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, exception.getMessage());
     problemDetail.setTitle("Virus Scan Error");
     return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(problemDetail);
+  }
+
+  /** Returns 503 when OPA cannot give a decision, so the request is denied rather than allowed. */
+  @ExceptionHandler(OpaUnavailableException.class)
+  ResponseEntity<ProblemDetail> handleOpaUnavailableException(OpaUnavailableException exception) {
+    errorReporter.report("OPA could not give an authorization decision", exception);
+    ProblemDetail problemDetail =
+        ProblemDetail.forStatusAndDetail(
+            HttpStatus.SERVICE_UNAVAILABLE, "Authorization decision unavailable");
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problemDetail);
   }
 
   /** Returns 500 when the SDS OAuth2 token cannot be obtained. */

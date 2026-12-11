@@ -225,3 +225,18 @@ app:
       client-secret: ${AUTH_CLIENT_SECRET}
       scope: ${AUTH_SCOPE}
       token-uri: ${SDS_API_TOKEN_URI:https://login.microsoftonline.com/${AUTH_TENANT_ID}/oauth2/v2.0/token}
+
+# OPA-backed endpoint permissions. Off by default. The role-to-operation table lives in OPA, in
+# opa/policies/permissions/data.json. Only who the caller is (client id) is configured here.
+endpoint-permissions:
+  enabled: ${ENDPOINT_PERMISSIONS_ENABLED:false}
+  # The calling app is taken from this token claim, matched against the client ids below.
+  # A caller whose client id is not listed is denied. Comma-separate ids to list several.
+  client-id-claim: azp
+  client-ids:
+    CIVIL_APPLY: ${CIVIL_APPLY_CLIENT_ID:}
+    CIVIL_DECIDE: ${CIVIL_DECIDE_CLIENT_ID:}
+    CIVIL_MANAGE: ${CIVIL_MANAGE_CLIENT_ID:}
+  opa:
+    base-url: ${OPA_BASE_URL:http://localhost:8181}
+    timeout: 2s

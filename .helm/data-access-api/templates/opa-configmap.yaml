@@ -1,0 +1,14 @@
+{{- if and .Values.opa .Values.opa.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "data-access-api.fullname" . }}-opa-policies
+  labels:
+    {{- include "data-access-api.labels" . | nindent 4 }}
+data:
+  manifest.json: '{"roots": ["authz", "permissions"]}'
+  endpoint.rego: |
+    {{- .Values.opa.endpointRego | nindent 4 }}
+  permissions.json: |
+    {{- .Values.opa.permissionsData | nindent 4 }}
+{{- end }}

@@ -45,6 +45,7 @@ import uk.gov.justice.laa.dstew.access.exception.FileConflictException;
 import uk.gov.justice.laa.dstew.access.exception.FileLengthRequiredException;
 import uk.gov.justice.laa.dstew.access.exception.InvalidApplicationStateException;
 import uk.gov.justice.laa.dstew.access.exception.LinkedApplicationGroupVersionConflictException;
+import uk.gov.justice.laa.dstew.access.exception.OpaUnavailableException;
 import uk.gov.justice.laa.dstew.access.exception.PriorAuthorityCreationConflictException;
 import uk.gov.justice.laa.dstew.access.exception.PriorAuthorityStatusConflictException;
 import uk.gov.justice.laa.dstew.access.exception.PriorAuthorityVersionConflictException;
@@ -433,6 +434,16 @@ class ApplicationExceptionHandlerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
     assertThat(response.getBody().getDetail()).isEqualTo("Virus scan gave a non-standard result");
+    verify(errorReporter).report(anyString(), same(exception));
+  }
+
+  @Test
+  void givenOpaUnavailable_whenHandled_thenReturnsServiceUnavailableAndReports() {
+    var exception = new OpaUnavailableException("OPA authorization request failed");
+    var response = handler.handleOpaUnavailableException(exception);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    assertThat(response.getBody().getDetail()).isEqualTo("Authorization decision unavailable");
     verify(errorReporter).report(anyString(), same(exception));
   }
 

@@ -66,6 +66,7 @@ public class SecurityConfig {
 
   private static final String AUTHORITY_PREFIX = "APPROLE_";
   private static final List<String> DEV_TOKEN_ACCOUNTS = List.of("0Z123A", "1A987X");
+  private static final String DEV_TOKEN_CLIENT_ID = "dev-token-client";
   private static final String DEV_TOKEN_ENTRA_OID = "00000000-0000-0000-0000-000000000001";
   private static final String SECOND_DEV_TOKEN_ENTRA_OID = "00000000-0000-0000-0000-000000000002";
   private static final String PROVIDER_DEV_TOKEN_ENTRA_OID = "00000000-0000-0000-0000-000000000003";
@@ -258,6 +259,7 @@ public class SecurityConfig {
             .header("alg", "none")
             .subject("dev-user")
             .claim("LAA_ACCOUNTS", DEV_TOKEN_ACCOUNTS)
+            .claim("azp", DEV_TOKEN_CLIENT_ID)
             .claim("scp", devToken.scope())
             .claim("oid", devToken.entraOid())
             .issuedAt(issuedAt)

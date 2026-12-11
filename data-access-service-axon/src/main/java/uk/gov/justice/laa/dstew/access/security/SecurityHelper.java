@@ -77,6 +77,13 @@ public final class SecurityHelper {
         .collect(Collectors.toUnmodifiableSet());
   }
 
+  /** Gets a string claim from the current JWT authentication, or empty when unavailable. */
+  public static Optional<String> getClaimAsString(String claimName) {
+    return getJwtAuthentication()
+        .map(JwtAuthenticationToken::getToken)
+        .map(jwt -> jwt.getClaimAsString(claimName));
+  }
+
   /**
    * Gets the Entra object identifier from the JWT for the current request.
    *

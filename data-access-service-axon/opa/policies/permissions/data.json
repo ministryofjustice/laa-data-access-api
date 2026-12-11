@@ -1,0 +1,95 @@
+{
+  "roles": {
+    "CA_AAU": [
+      "createApplication",
+      "getApplicationById",
+      "linkApplication",
+      "makeApplicationLead",
+      "recordAutoGrantOutcome",
+      "saveApplicationDraft",
+      "submitApplicationDraft",
+      "uploadApplicationDocument"
+    ],
+    "CA_AAP": [
+      "createApplication",
+      "getApplicationById",
+      "linkApplication",
+      "makeApplicationLead",
+      "recordAutoGrantOutcome",
+      "saveApplicationDraft",
+      "submitApplicationDraft",
+      "uploadApplicationDocument"
+    ],
+    "CD_AAU": [
+      "assignWorkListItem",
+      "createApplicationNotes",
+      "downloadApplicationDocument",
+      "downloadPriorAuthorityDocument",
+      "getApplicationById",
+      "getApplicationHistory",
+      "getApplicationNotes",
+      "getApplications",
+      "getCertificate",
+      "getIndividuals",
+      "getLinkCandidates",
+      "getPriorAuthority",
+      "getWorkListItems",
+      "linkApplication",
+      "makeApplicationLead",
+      "makeDecision",
+      "makePriorAuthorityDecision",
+      "recordAutoGrantOutcome",
+      "unassignWorkListItem",
+      "unlinkApplication"
+    ],
+    "CD_AAP": [
+      "assignWorkListItem",
+      "createApplicationNotes",
+      "downloadApplicationDocument",
+      "downloadPriorAuthorityDocument",
+      "getApplicationById",
+      "getApplicationHistory",
+      "getApplicationNotes",
+      "getApplications",
+      "getCertificate",
+      "getIndividuals",
+      "getLinkCandidates",
+      "getPriorAuthority",
+      "getWorkListItems",
+      "linkApplication",
+      "makeApplicationLead",
+      "makeDecision",
+      "makePriorAuthorityDecision",
+      "recordAutoGrantOutcome",
+      "unassignWorkListItem",
+      "unlinkApplication"
+    ],
+    "CM_AAU": [
+      "deletePriorAuthorityDocument",
+      "getApplicationById",
+      "getApplications",
+      "getPriorAuthority",
+      "recordAutoGrantOutcome",
+      "savePriorAuthorityDraft",
+      "submitPriorAuthorityDraft",
+      "updatePriorAuthorityDocumentType",
+      "updatePriorAuthorityDraft",
+      "uploadPriorAuthorityDocument"
+    ],
+    "CM_AAP": [
+      "deletePriorAuthorityDocument",
+      "getApplicationById",
+      "getApplications",
+      "getPriorAuthority",
+      "recordAutoGrantOutcome",
+      "savePriorAuthorityDraft",
+      "submitPriorAuthorityDraft",
+      "updatePriorAuthorityDocumentType",
+      "updatePriorAuthorityDraft",
+      "uploadPriorAuthorityDocument"
+    ]
+  },
+  "unrestricted": [
+    "getSdsHealth"
+  ]
+}

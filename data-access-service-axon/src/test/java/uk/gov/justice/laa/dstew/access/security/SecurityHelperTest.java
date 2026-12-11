@@ -102,6 +102,20 @@ class SecurityHelperTest {
         .isEqualTo(Optional.empty());
   }
 
+  @Test
+  void givenJwtAuthenticationWithClaim_whenRequested_thenReturnsClaimAsString() {
+    Jwt jwt = jwt().claim("azp", "client-id").build();
+    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+
+    assertThat(SecurityHelper.getClaimAsString("azp")).contains("client-id");
+    assertThat(SecurityHelper.getClaimAsString("missing")).isEmpty();
+  }
+
+  @Test
+  void givenNoJwtAuthentication_whenClaimRequested_thenReturnsEmpty() {
+    assertThat(SecurityHelper.getClaimAsString("azp")).isEmpty();
+  }
+
   private Jwt.Builder jwt() {
     Instant issuedAt = Instant.now();
     return Jwt.withTokenValue("token")

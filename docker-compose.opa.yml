@@ -1,0 +1,17 @@
+name: laa-data-access-opa
+
+# Local OPA sidecar for the endpoint permission check. Run the axon service on the host with
+# ENDPOINT_PERMISSIONS_ENABLED=true (OPA_BASE_URL defaults to http://localhost:8181).
+services:
+  opa:
+    image: openpolicyagent/opa:1.23.2
+    command:
+      - run
+      - --server
+      - --addr=0.0.0.0:8181
+      - --bundle
+      - /policies
+    ports:
+      - "127.0.0.1:8181:8181"
+    volumes:
+      - ./data-access-service-axon/opa/policies:/policies:ro
