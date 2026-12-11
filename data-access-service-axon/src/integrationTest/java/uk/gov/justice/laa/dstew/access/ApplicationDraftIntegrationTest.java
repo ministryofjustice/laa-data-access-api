@@ -876,13 +876,17 @@ class ApplicationDraftIntegrationTest {
               new HttpEntity<>(headers()),
               byte[].class);
       assertThat(beforeProjection.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(beforeProjection.getHeaders().getContentDisposition().getFilename()).isEqualTo(filename);
-      assertThat(beforeProjection.getHeaders().getFirst("X-Document-File-Suffix")).isEqualTo(suffix);
+      assertThat(beforeProjection.getHeaders().getContentDisposition().getFilename())
+          .isEqualTo(filename);
+      assertThat(beforeProjection.getHeaders().getFirst("X-Document-File-Suffix"))
+          .isEqualTo(suffix);
       assertThat(beforeProjection.getHeaders().getFirst("X-Document-Source-Service"))
           .isEqualTo("CIVIL_APPLY");
-      assertThat(beforeProjection.getHeaders().getFirst("X-Document-Checksum")).isEqualTo("checksum");
+      assertThat(beforeProjection.getHeaders().getFirst("X-Document-Checksum"))
+          .isEqualTo("checksum");
       assertThat(beforeProjection.getHeaders().getFirst("X-Document-Uploaded-At")).isNotBlank();
-      assertThat(beforeProjection.getHeaders().getFirst("X-Document-Type")).isEqualTo("GATEWAY_EVIDENCE");
+      assertThat(beforeProjection.getHeaders().getFirst("X-Document-Type"))
+          .isEqualTo("GATEWAY_EVIDENCE");
       assertThat(beforeProjection.getHeaders().getContentLength()).isEqualTo(content.length);
       assertThat(beforeProjection.getHeaders().getContentType())
           .isEqualTo(MediaType.parseMediaType(contentType));

@@ -530,6 +530,18 @@ class PostgresAxonIntegrationTest {
             String.class);
 
     assertThat(appliedVersions).containsExactlyElementsOf(expectedMigrationVersions());
+    assertThat(appliedVersions).contains("38", "41");
+    assertThat(
+            jdbcTemplate.queryForObject(
+                """
+                SELECT count(*)
+                FROM information_schema.columns
+                WHERE table_schema = 'axon'
+                  AND table_name = 'application_current_state'
+                  AND column_name = 'draft_document_filenames'
+                """,
+                Integer.class))
+        .isZero();
     assertThat(tables)
         .containsExactly(
             "application_current_state",

@@ -716,6 +716,38 @@ class ApplicationDraftV1IntegrationTest {
   }
 
   @Test
+  void draftCreatedWithoutContentCanBeReadAndUpdated() {
+    ResponseEntity<String> created =
+        create(Map.of("officeCode", "1A001B"), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+
+    assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    JsonNode saved = objectMapper.readTree(created.getBody());
+    String id = saved.path("applicationId").asText();
+    ResponseEntity<String> read =
+        get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    assertThat(read.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(objectMapper.readTree(read.getBody()).path("applicationContent").isEmpty()).isTrue();
+
+    ResponseEntity<String> updated =
+        update(
+            id,
+            Map.of("version", 0, "applicationContent", Map.of("incomplete", true)),
+            TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    assertThat(updated.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(
+            objectMapper
+                .readTree(
+                    get(
+                            created.getHeaders().getLocation(),
+                            TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                        .getBody())
+                .path("applicationContent")
+                .path("incomplete")
+                .asBoolean())
+        .isTrue();
+  }
+
+  @Test
   void incompleteDraftCanBeReadImmediatelyUsingLocation() {
     UUID suppliedId = UUID.randomUUID();
     ResponseEntity<String> created =
