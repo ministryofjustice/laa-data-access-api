@@ -22,11 +22,11 @@ All requests send the development token `Bearer swagger-caseworker-token` and th
 
 Applications are created sequentially through the draft API, not the deprecated direct application POST. Each application uses randomly generated applicant, address, provider, and proceeding data (via [datafaker](https://www.datafaker.net/)); pass the root `--seed <long>` option to make the generated random fields reproducible, otherwise a random seed is used each run. IDs and timestamps are generated independently. API-backed commands require the root `--api-url` option.
 
-`applications create-draft --count N [--office-code 1A234B] [--opponent-count N] [--opponent-type INDIVIDUAL|ORGANISATION]` creates complete, validated drafts without submitting them. Each result prints the `applicationId`, LAA reference, and `APPLICATION_DRAFT` lifecycle state. No additional application content is required before submission. The payload retains the intended final business status `APPLICATION_SUBMITTED`; draft lifecycle is separate from that status, and the API preserves it when submitting.
+`applications create-draft --count N --office-code 1A234B[,2B345C...] [--opponent-count N] [--opponent-type INDIVIDUAL|ORGANISATION]` creates complete, validated drafts without submitting them. Each result prints the `applicationId`, LAA reference, and `APPLICATION_DRAFT` lifecycle state. No additional application content is required before submission. The payload retains the intended final business status `APPLICATION_SUBMITTED`; draft lifecycle is separate from that status, and the API preserves it when submitting.
 
 `applications submit-draft --application-id UUID` submits an existing draft without replacing its content. Upload evidence through `POST /api/v0/applications/{id}/documents` before submitting, using multipart `file` and `documentType` fields. Submission seals the content and preserves uploaded evidence metadata. Uploads after submission are rejected. These tools do not provide an evidence-upload command.
 
-`applications create --count N [--office-code 1A234B] [--opponent-count N] [--opponent-type INDIVIDUAL|ORGANISATION] [--outcome submitted|manual|autogranted|granted|refused]` creates and submits complete drafts, then applies the selected outcome. The default `submitted` stops after submission. `manual` records a `MANUAL` auto-grant outcome without assignment or decision; `autogranted` records an `AUTOGRANTED` outcome with a certificate. `granted` and `refused` record `MANUAL`, assign the application, and make the corresponding decision. Outcome values are case-insensitive. Both commands create one opponent per application by default; `--opponent-count` sets how many are generated (0 produces an empty `opponents` array). Each opponent's type is random (individuals get `firstName`/`lastName`, organisations get `organisationName`) unless `--opponent-type` forces every opponent to one type. When supplied, `--office-code` is used as the provider office code for every application in the batch; otherwise one is generated for each application.
+`applications create --count N --office-code 1A234B[,2B345C...] [--opponent-count N] [--opponent-type INDIVIDUAL|ORGANISATION] [--outcome submitted|manual|autogranted|granted|refused]` creates and submits complete drafts, then applies the selected outcome. The default `submitted` stops after submission. `manual` records a `MANUAL` auto-grant outcome without assignment or decision; `autogranted` records an `AUTOGRANTED` outcome with a certificate. `granted` and `refused` record `MANUAL`, assign the application, and make the corresponding decision. Outcome values are case-insensitive. Both commands create one opponent per application by default; `--opponent-count` sets how many are generated (0 produces an empty `opponents` array). Each opponent's type is random (individuals get `firstName`/`lastName`, organisations get `organisationName`) unless `--opponent-type` forces every opponent to one type. `--office-code` is required. Pass one or more provider office codes, comma-separated or by repeating the option; applications in the batch use them in rotation. Consumer services look providers up in Provider Details API (PDA) by office code, so in UAT and Staging use office codes that exist in that environment's PDA. The tool only checks the format (`[0-9][A-Z][0-9]{3}[A-Z]`), not whether PDA knows the code.
 
 Draft creation accepts HTTP `201` or `202`; submission accepts `200` or `202`. A successful submission can precede read-model availability, so `GET /api/v0/applications/{id}` may briefly return `404`. Outcome workflows wait up to 30 seconds for that read model, retrying only `404` responses before continuing. A batch continues after a failed application and exits non-zero if any item failed. Failures include the application ID, failed stage, and last confirmed lifecycle state. A confirmed draft whose submission fails can be submitted later with `submit-draft`; do not recreate it. If a write times out, verify its result before retrying.
 
@@ -34,12 +34,12 @@ The previous creation commands have been removed, without compatibility aliases:
 
 | Previous command | Replacement |
 | --- | --- |
-| `applications create-manual --count N` | `applications create --count N --outcome manual` |
-| `applications create-autogranted --count N` | `applications create --count N --outcome autogranted` |
-| `applications create-granted --count N` | `applications create --count N --outcome granted` |
-| `applications create-refused --count N` | `applications create --count N --outcome refused` |
+| `applications create-manual --count N` | `applications create --count N --office-code 1A234B --outcome manual` |
+| `applications create-autogranted --count N` | `applications create --count N --office-code 1A234B --outcome autogranted` |
+| `applications create-granted --count N` | `applications create --count N --office-code 1A234B --outcome granted` |
+| `applications create-refused --count N` | `applications create --count N --office-code 1A234B --outcome refused` |
 
-Prior-authority commands require `--type` with `EXPERT`, `DISBURSEMENT`, `COUNSEL`, or `ALL`; `--count` is the number created for each selected type. `create-drafts` requires an existing granted application and leaves the generated prior authorities as drafts. `create-submitted` creates and submits a parent application through the draft API, waits for its read model, assigns it to the Swagger token's authenticated user, records a granted decision, creates a prior-authority draft, saves valid type-specific content, and submits it. Its optional `--office-code` is applied to each parent application it creates. Each result line labels its `applicationId`, `priorAuthorityId`, and state.
+Prior-authority commands require `--type` with `EXPERT`, `DISBURSEMENT`, `COUNSEL`, or `ALL`; `--count` is the number created for each selected type. `create-drafts` requires an existing granted application and leaves the generated prior authorities as drafts. `create-submitted` creates and submits a parent application through the draft API, waits for its read model, assigns it to the Swagger token's authenticated user, records a granted decision, creates a prior-authority draft, saves valid type-specific content, and submits it. Its required `--office-code` is applied to the parent applications it creates, using the same rotation rules. Each result line labels its `applicationId`, `priorAuthorityId`, and state.
 
 Assignment uses the public work-list API and therefore requires the current `assignmentVersion`; it returns a conflict if the item changes before the write. The `local` commands read the JDBC-backed Axon `domain_event_entry` table directly. They default to the `axon` schema and `postgres` credentials, accept `--axon-schema`, `--db-username`, and `--db-password` overrides, and may display sensitive event payloads.
 
@@ -47,7 +47,7 @@ Assignment uses the public work-list API and therefore requires the current `ass
 # Create complete drafts, leaving them available for evidence uploads
 data-access-tools/build/install/data-access-tools/bin/data-access-tools \
   --api-url http://localhost:8082 \
-  applications create-draft --count 1
+  applications create-draft --count 1 --office-code 1A234B
 
 # Upload evidence to the printed draft ID through the API before submission
 curl --fail-with-body \
@@ -65,37 +65,37 @@ data-access-tools/build/install/data-access-tools/bin/data-access-tools \
 # Create and submit applications without applying an outcome
 data-access-tools/build/install/data-access-tools/bin/data-access-tools \
   --api-url http://localhost:8082 \
-  applications create --count 10
+  applications create --count 10 --office-code 1A234B
 
-# Create drafts for a specific provider office
+# Create drafts spread across several provider offices
 data-access-tools/build/install/data-access-tools/bin/data-access-tools \
   --api-url http://localhost:8082 \
-  applications create-draft --count 10 --office-code 1A234B
+  applications create-draft --count 10 --office-code 1A234B,2B345C
 
 # Create granted applications (submitted, assigned, decided GRANTED)
 data-access-tools/build/install/data-access-tools/bin/data-access-tools \
   --api-url http://localhost:8082 \
-  applications create --count 10 --outcome granted
+  applications create --count 10 --office-code 1A234B --outcome granted
 
 # Create autogranted applications (no caseworker decision, granted with a certificate)
 data-access-tools/build/install/data-access-tools/bin/data-access-tools \
   --api-url http://localhost:8082 \
-  applications create --count 10 --outcome autogranted
+  applications create --count 10 --office-code 1A234B --outcome autogranted
 
 # Create refused applications (submitted, assigned, decided REFUSED)
 data-access-tools/build/install/data-access-tools/bin/data-access-tools \
   --api-url http://localhost:8082 \
-  applications create --count 10 --outcome refused
+  applications create --count 10 --office-code 1A234B --outcome refused
 
 # Create applications left awaiting a manual decision
 data-access-tools/build/install/data-access-tools/bin/data-access-tools \
   --api-url http://localhost:8082 \
-  applications create --count 10 --outcome manual
+  applications create --count 10 --office-code 1A234B --outcome manual
 
 # Reproducible batch: same --seed produces the same random applicant/proceeding data
 data-access-tools/build/install/data-access-tools/bin/data-access-tools \
   --api-url http://localhost:8082 --seed 42 \
-  applications create --count 10 --outcome granted
+  applications create --count 10 --office-code 1A234B --outcome granted
 
 # Create draft prior authorities of all types against an existing granted application
 data-access-tools/build/install/data-access-tools/bin/data-access-tools \

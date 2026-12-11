@@ -1,5 +1,6 @@
 package uk.gov.justice.laa.dstew.dataaccesstools.cli.applications;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Callable;
 import picocli.CommandLine;
@@ -27,9 +28,13 @@ public final class CreateApplicationsCommand implements Callable<Integer> {
 
   @CommandLine.Option(
       names = "--office-code",
+      required = true,
+      split = ",",
       converter = OfficeCodeConverter.class,
-      description = "Provider office code to use for every created application.")
-  private String officeCode;
+      description =
+          "Provider office code(s) known to PDA; comma-separated or repeated codes are used in"
+              + " rotation.")
+  private List<String> officeCodes;
 
   @CommandLine.Mixin private OpponentOptions opponents;
 
@@ -40,7 +45,7 @@ public final class CreateApplicationsCommand implements Callable<Integer> {
     }
     return applications
         .root()
-        .print(applications.creationWorkflow(officeCode, opponents).create(count, outcome));
+        .print(applications.creationWorkflow(officeCodes, opponents).create(count, outcome));
   }
 
   static final class OutcomeConverter implements CommandLine.ITypeConverter<Outcome> {

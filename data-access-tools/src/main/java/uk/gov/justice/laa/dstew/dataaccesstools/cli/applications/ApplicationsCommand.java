@@ -1,5 +1,6 @@
 package uk.gov.justice.laa.dstew.dataaccesstools.cli.applications;
 
+import java.util.List;
 import picocli.CommandLine;
 import uk.gov.justice.laa.dstew.dataaccesstools.cli.DataAccessToolsCommand;
 
@@ -22,13 +23,15 @@ public final class ApplicationsCommand {
   }
 
   ApplicationCreationWorkflow creationWorkflow() {
-    return creationWorkflow(null, new OpponentOptions());
+    return creationWorkflow(List.of(), new OpponentOptions());
   }
 
-  ApplicationCreationWorkflow creationWorkflow(String officeCode, OpponentOptions opponents) {
+  ApplicationCreationWorkflow creationWorkflow(
+      List<String> officeCodes, OpponentOptions opponents) {
     return new ApplicationCreationWorkflow(
         root.client(),
-        new ApplicationRequestFactory(root.seed(), officeCode, opponents.count(), opponents.type()),
+        new ApplicationRequestFactory(
+            root.seed(), officeCodes, opponents.count(), opponents.type()),
         new DecisionRequestFactory());
   }
 }

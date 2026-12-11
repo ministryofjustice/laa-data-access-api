@@ -71,18 +71,49 @@ class ApplicationsCommandTest {
   }
 
   @Test
+  void rotatesThroughSuppliedOfficeCodes() throws IOException {
+    assertEquals(0, execute("create-draft", "--count", "3", "--office-code", "1A234B,2B345C"));
+    var officeCodes = new ArrayList<String>();
+    for (var request : requests) {
+      officeCodes.add(
+          MAPPER
+              .readTree(request.body())
+              .required("applicationContent")
+              .required("provider")
+              .required("officeCode")
+              .asText());
+    }
+    assertEquals(List.of("1A234B", "2B345C", "1A234B"), officeCodes);
+  }
+
+  @Test
+  void acceptsRepeatedOfficeCodeOptions() {
+    assertEquals(
+        0,
+        execute(
+            "create-draft", "--count", "2", "--office-code", "1A234B", "--office-code", "2B345C"));
+    assertEquals(2, requests.size());
+  }
+
+  @Test
   void createsOneOpponentByDefaultAndHonoursOpponentCount() {
-    assertEquals(0, execute("create-draft", "--count", "1"));
+    assertEquals(0, execute("create-draft", "--count", "1", "--office-code", "1A234B"));
     assertEquals(1, onlyDraftOpponents().size());
 
     drafts.clear();
-    assertEquals(0, execute("create-draft", "--count", "1", "--opponent-count", "3"));
+    assertEquals(
+        0,
+        execute(
+            "create-draft", "--count", "1", "--opponent-count", "3", "--office-code", "1A234B"));
     assertEquals(3, onlyDraftOpponents().size());
   }
 
   @Test
   void allowsZeroOpponents() {
-    assertEquals(0, execute("create-draft", "--count", "1", "--opponent-count", "0"));
+    assertEquals(
+        0,
+        execute(
+            "create-draft", "--count", "1", "--opponent-count", "0", "--office-code", "1A234B"));
     assertEquals(0, onlyDraftOpponents().size());
   }
 
@@ -93,7 +124,15 @@ class ApplicationsCommandTest {
     assertEquals(
         0,
         execute(
-            "create-draft", "--count", "1", "--opponent-count", "5", "--opponent-type", option));
+            "create-draft",
+            "--count",
+            "1",
+            "--opponent-count",
+            "5",
+            "--opponent-type",
+            option,
+            "--office-code",
+            "1A234B"));
     JsonNode opponents = onlyDraftOpponents();
     assertEquals(5, opponents.size());
     opponents.forEach(
@@ -120,7 +159,10 @@ class ApplicationsCommandTest {
 
   @Test
   void randomisesOpponentTypesByDefault() {
-    assertEquals(0, execute("create-draft", "--count", "1", "--opponent-count", "50"));
+    assertEquals(
+        0,
+        execute(
+            "create-draft", "--count", "1", "--opponent-count", "50", "--office-code", "1A234B"));
     var types = new HashSet<String>();
     onlyDraftOpponents().forEach(opponent -> types.add(opponent.required("opponentType").asText()));
     assertEquals(Set.of("INDIVIDUAL", "ORGANISATION"), types);
@@ -128,7 +170,7 @@ class ApplicationsCommandTest {
 
   @Test
   void defaultCreateOnlyCreatesAndSubmits() {
-    assertEquals(0, execute("create", "--count", "1"));
+    assertEquals(0, execute("create", "--count", "1", "--office-code", "1A234B"));
     assertEquals(2, requests.size());
     assertEquals("/api/v0/application-drafts", requests.getFirst().path());
     UUID applicationId = drafts.keySet().iterator().next();
@@ -174,7 +216,8 @@ class ApplicationsCommandTest {
 
   @Test
   void acceptsMixedCaseOutcome() {
-    assertEquals(0, execute("create", "--count", "1", "--outcome", "MaNuAl"));
+    assertEquals(
+        0, execute("create", "--count", "1", "--outcome", "MaNuAl", "--office-code", "1A234B"));
     assertEquals("{\"outcome\":\"MANUAL\"}", requests.getLast().body());
   }
 
@@ -182,7 +225,7 @@ class ApplicationsCommandTest {
   @ValueSource(ints = {200, 202})
   void submitsExistingDraftWithoutReplacingContent(int responseStatus) {
     submissionStatus = responseStatus;
-    assertEquals(0, execute("create-draft", "--count", "1"));
+    assertEquals(0, execute("create-draft", "--count", "1", "--office-code", "1A234B"));
     UUID applicationId = drafts.keySet().iterator().next();
     JsonNode draft = drafts.get(applicationId);
     JsonNode original = draft.deepCopy();
@@ -200,7 +243,7 @@ class ApplicationsCommandTest {
   @Test
   void continuesBatchAndReturnsFailureExitCode() {
     failedDrafts = 1;
-    assertEquals(1, execute("create", "--count", "2"));
+    assertEquals(1, execute("create", "--count", "2", "--office-code", "1A234B"));
     assertEquals(3, requests.size());
     assertEquals(1, drafts.size());
   }
@@ -228,17 +271,28 @@ class ApplicationsCommandTest {
 
   static Stream<Arguments> invalidArguments() {
     return Stream.<String[]>of(
-            new String[] {"create", "--count", "0"},
-            new String[] {"create", "--count", "-1"},
-            new String[] {"create"},
-            new String[] {"create", "--count", "1", "--outcome", "unknown"},
+            new String[] {"create", "--count", "0", "--office-code", "1A234B"},
+            new String[] {"create", "--count", "-1", "--office-code", "1A234B"},
+            new String[] {"create", "--office-code", "1A234B"},
+            new String[] {"create", "--count", "1"},
+            new String[] {
+              "create", "--count", "1", "--outcome", "unknown", "--office-code", "1A234B"
+            },
             new String[] {"create", "--count", "1", "--office-code", "invalid"},
-            new String[] {"create-draft", "--count", "0"},
-            new String[] {"create-draft", "--count", "-1"},
-            new String[] {"create-draft"},
-            new String[] {"create", "--count", "1", "--opponent-type", "company"},
-            new String[] {"create", "--count", "1", "--opponent-count", "-1"},
-            new String[] {"create-draft", "--count", "1", "--opponent-count", "-1"},
+            new String[] {"create", "--count", "1", "--office-code", "1A234B,invalid"},
+            new String[] {"create-draft", "--count", "0", "--office-code", "1A234B"},
+            new String[] {"create-draft", "--count", "-1", "--office-code", "1A234B"},
+            new String[] {"create-draft", "--office-code", "1A234B"},
+            new String[] {"create-draft", "--count", "1"},
+            new String[] {
+              "create", "--count", "1", "--opponent-type", "company", "--office-code", "1A234B"
+            },
+            new String[] {
+              "create", "--count", "1", "--opponent-count", "-1", "--office-code", "1A234B"
+            },
+            new String[] {
+              "create-draft", "--count", "1", "--opponent-count", "-1", "--office-code", "1A234B"
+            },
             new String[] {"create-draft", "--count", "1", "--office-code", "invalid"},
             new String[] {"submit-draft"},
             new String[] {"submit-draft", "--application-id", "not-a-uuid"})

@@ -1,5 +1,6 @@
 package uk.gov.justice.laa.dstew.dataaccesstools.cli.priorauthorities;
 
+import java.util.List;
 import java.util.concurrent.Callable;
 import picocli.CommandLine;
 import uk.gov.justice.laa.dstew.dataaccesstools.cli.applications.ApplicationRequestFactory;
@@ -27,9 +28,13 @@ public final class CreateSubmittedPriorAuthoritiesCommand implements Callable<In
 
   @CommandLine.Option(
       names = "--office-code",
+      required = true,
+      split = ",",
       converter = OfficeCodeConverter.class,
-      description = "Provider office code to use for every created application.")
-  private String officeCode;
+      description =
+          "Provider office code(s) known to PDA; comma-separated or repeated codes are used in"
+              + " rotation.")
+  private List<String> officeCodes;
 
   @Override
   public Integer call() {
@@ -40,7 +45,7 @@ public final class CreateSubmittedPriorAuthoritiesCommand implements Callable<In
         new PriorAuthorityCreationWorkflow(
             priorAuthorities.root().client(),
             new PriorAuthorityRequestFactory(),
-            new ApplicationRequestFactory(priorAuthorities.root().seed(), officeCode),
+            new ApplicationRequestFactory(priorAuthorities.root().seed(), officeCodes),
             new DecisionRequestFactory());
     return priorAuthorities.root().print(workflow.createSubmitted(count, type));
   }
