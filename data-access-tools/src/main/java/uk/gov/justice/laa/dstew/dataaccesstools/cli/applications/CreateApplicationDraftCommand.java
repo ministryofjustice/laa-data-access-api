@@ -21,10 +21,11 @@ public final class CreateApplicationDraftCommand implements Callable<Integer> {
       names = "--office-code",
       required = true,
       split = ",",
+      defaultValue = "${LAA_OFFICE_CODE}",
       converter = OfficeCodeConverter.class,
       description =
           "Provider office code(s) known to PDA; comma-separated or repeated codes are used in"
-              + " rotation.")
+              + " rotation. Defaults to the LAA_OFFICE_CODE environment variable.")
   private List<String> officeCodes;
 
   @CommandLine.Mixin private OpponentOptions opponents;

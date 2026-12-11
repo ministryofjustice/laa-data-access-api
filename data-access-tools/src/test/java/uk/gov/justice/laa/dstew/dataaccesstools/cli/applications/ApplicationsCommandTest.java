@@ -35,6 +35,8 @@ import uk.gov.justice.laa.dstew.dataaccesstools.cli.DataAccessToolsCommand;
 
 class ApplicationsCommandTest {
   private static final ObjectMapper MAPPER = new ObjectMapper();
+  // Picocli resolves ${LAA_OFFICE_CODE} from system properties before environment variables.
+  private static final String OFFICE_CODE_VARIABLE = "LAA_OFFICE_CODE";
   private HttpServer server;
   private final List<Request> requests = new ArrayList<>();
   private final Map<UUID, JsonNode> drafts = new HashMap<>();
@@ -51,6 +53,7 @@ class ApplicationsCommandTest {
   @AfterEach
   void stopServer() {
     server.stop(0);
+    System.clearProperty(OFFICE_CODE_VARIABLE);
   }
 
   @Test
@@ -73,17 +76,7 @@ class ApplicationsCommandTest {
   @Test
   void rotatesThroughSuppliedOfficeCodes() throws IOException {
     assertEquals(0, execute("create-draft", "--count", "3", "--office-code", "1A234B,2B345C"));
-    var officeCodes = new ArrayList<String>();
-    for (var request : requests) {
-      officeCodes.add(
-          MAPPER
-              .readTree(request.body())
-              .required("applicationContent")
-              .required("provider")
-              .required("officeCode")
-              .asText());
-    }
-    assertEquals(List.of("1A234B", "2B345C", "1A234B"), officeCodes);
+    assertEquals(List.of("1A234B", "2B345C", "1A234B"), requestedOfficeCodes());
   }
 
   @Test
@@ -93,6 +86,27 @@ class ApplicationsCommandTest {
         execute(
             "create-draft", "--count", "2", "--office-code", "1A234B", "--office-code", "2B345C"));
     assertEquals(2, requests.size());
+  }
+
+  @Test
+  void usesOfficeCodesFromVariableWhenOptionOmitted() throws IOException {
+    System.setProperty(OFFICE_CODE_VARIABLE, "1A234B,2B345C");
+    assertEquals(0, execute("create-draft", "--count", "2"));
+    assertEquals(List.of("1A234B", "2B345C"), requestedOfficeCodes());
+  }
+
+  @Test
+  void prefersOfficeCodeOptionOverVariable() throws IOException {
+    System.setProperty(OFFICE_CODE_VARIABLE, "1A234B");
+    assertEquals(0, execute("create", "--count", "1", "--office-code", "9Z999Z"));
+    assertEquals(List.of("9Z999Z"), requestedOfficeCodes());
+  }
+
+  @Test
+  void rejectsInvalidOfficeCodeFromVariable() {
+    System.setProperty(OFFICE_CODE_VARIABLE, "invalid");
+    assertEquals(2, execute("create-draft", "--count", "1"));
+    assertTrue(requests.isEmpty());
   }
 
   @Test
@@ -315,6 +329,22 @@ class ApplicationsCommandTest {
 
   private JsonNode onlyDraftOpponents() {
     return drafts.values().iterator().next().required("applicationContent").required("opponents");
+  }
+
+  private List<String> requestedOfficeCodes() throws IOException {
+    var officeCodes = new ArrayList<String>();
+    for (var request : requests) {
+      if (request.path().equals("/api/v0/application-drafts")) {
+        officeCodes.add(
+            MAPPER
+                .readTree(request.body())
+                .required("applicationContent")
+                .required("provider")
+                .required("officeCode")
+                .asText());
+      }
+    }
+    return officeCodes;
   }
 
   private int execute(String... arguments) {
