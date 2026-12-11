@@ -151,9 +151,7 @@ class ApplicationDraftIntegrationTest {
             HttpMethod.GET,
             new HttpEntity<>(headers()),
             String.class);
-    assertThat(getResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(objectMapper.readTree(getResponse.getBody()).path("applicationId").asText())
-        .isEqualTo(applicationId.toString());
+    assertThat(getResponse.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
   }
 
   @Test

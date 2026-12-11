@@ -746,7 +746,7 @@ class PostgresAxonIntegrationTest {
         restTemplate.exchange(
             "http://localhost:" + port + "/api/v0/applications/" + applicationId,
             HttpMethod.GET,
-            new HttpEntity<>(headers()),
+            new HttpEntity<>(headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
             ApplicationDraftResponse.class);
     assertThat(draftResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
     ApplicationDraftResponse draft = draftResponse.getBody();

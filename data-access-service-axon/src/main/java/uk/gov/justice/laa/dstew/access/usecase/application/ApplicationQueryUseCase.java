@@ -24,6 +24,7 @@ import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHist
 import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHistoryResult;
 import uk.gov.justice.laa.dstew.access.query.application.history.FindApplicationHistoryQuery;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
+import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 
 /** Secured use case for Application read operations. */
 @Service
@@ -89,11 +90,14 @@ public class ApplicationQueryUseCase {
     return detail;
   }
 
-  /** Loads an open draft directly from its event stream for a provider or caseworker. */
+  /** Loads an open draft directly from its event stream. */
   public ApplicationDraftResult getDraft(UUID id) {
-    ApplicationDraftResult draft =
-        queryGateway.query(new FindApplicationDraftQuery(id), ApplicationDraftResult.class).join();
-    return draft;
+    if (!SecurityHelper.getScopes().contains(SecurityHelper.ACCESS_AS_PROVIDER)) {
+      return ApplicationDraftResult.NONE;
+    }
+    return queryGateway
+        .query(new FindApplicationDraftQuery(id), ApplicationDraftResult.class)
+        .join();
   }
 
   /** Returns the stored certificate for an application. */

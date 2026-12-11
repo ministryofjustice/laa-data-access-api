@@ -367,6 +367,14 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
     assertThat(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(
             update(
                     id,
                     Map.of(
@@ -390,9 +398,10 @@ class ApplicationDraftV1IntegrationTest {
         .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
     assertThat(restTemplate.postForEntity(url, request, String.class).getStatusCode())
         .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
-    JsonNode submitted =
-        objectMapper.readTree(
-            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+    ResponseEntity<String> readSubmitted =
+        get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN);
+    assertThat(readSubmitted.getStatusCode()).isEqualTo(HttpStatus.OK);
+    JsonNode submitted = objectMapper.readTree(readSubmitted.getBody());
     assertThat(submitted.path("status").asText()).isEqualTo("APPLICATION_SUBMITTED");
     assertThat(submitted.path("version").asLong()).isEqualTo(1);
     assertThat(submitted.toString()).doesNotContain("temporary", "stash");
@@ -513,7 +522,8 @@ class ApplicationDraftV1IntegrationTest {
           .isEqualTo(HttpStatus.CONFLICT);
       JsonNode draft =
           objectMapper.readTree(
-              get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+              get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                  .getBody());
       assertThat(draft.path("applicationContent").path("new").asBoolean()).isTrue();
       assertThat(
               jdbcTemplate.queryForObject(
@@ -626,7 +636,9 @@ class ApplicationDraftV1IntegrationTest {
       assertThat(
               objectMapper
                   .readTree(
-                      get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN)
+                      get(
+                              created.getHeaders().getLocation(),
+                              TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
                           .getBody())
                   .path("stash")
                   .path("errors")
@@ -721,7 +733,7 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(created.getHeaders().getLocation().getPath())
         .isEqualTo("/api/v0/applications/" + saved.path("applicationId").asText());
     ResponseEntity<String> read =
-        get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN);
+        get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
     assertThat(read.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(
             get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
@@ -757,7 +769,8 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(objectMapper.readTree(updated.getBody()).path("version").asLong()).isEqualTo(1);
     JsonNode draft =
         objectMapper.readTree(
-            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getBody());
     assertThat(draft.path("version").asLong()).isEqualTo(1);
     assertThat(draft.path("applicationContent").path("provider").path("officeCode").asText())
         .isEqualTo("1A001B");
@@ -784,7 +797,8 @@ class ApplicationDraftV1IntegrationTest {
         .isEqualTo(HttpStatus.CONFLICT);
     JsonNode draft =
         objectMapper.readTree(
-            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getBody());
     assertThat(draft.path("version").asLong()).isEqualTo(1);
     assertThat(draft.path("applicationContent").path("value").asInt()).isEqualTo(1);
     assertThat(
@@ -796,7 +810,8 @@ class ApplicationDraftV1IntegrationTest {
         .isEqualTo(HttpStatus.OK);
     JsonNode latest =
         objectMapper.readTree(
-            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getBody());
     assertThat(latest.path("version").asLong()).isEqualTo(2);
     assertThat(latest.path("applicationContent").path("value").asInt()).isEqualTo(3);
   }
@@ -842,7 +857,8 @@ class ApplicationDraftV1IntegrationTest {
       assertThat(attempts.get()).isEqualTo(3);
       JsonNode draft =
           objectMapper.readTree(
-              get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+              get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                  .getBody());
       assertThat(draft.path("version").asLong()).isEqualTo(1);
       assertThat(draft.path("applicationContent").path("value").asInt()).isEqualTo(2);
     } finally {
@@ -884,7 +900,7 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(row.get("content").toString()).contains("newSecret", "errorSecret");
     eventContentStore.erase(List.of((String) row.get("event_identifier")));
     assertThat(
-            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN)
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.NOT_FOUND);
     assertThat(
@@ -941,7 +957,8 @@ class ApplicationDraftV1IntegrationTest {
           .isZero();
       JsonNode draft =
           objectMapper.readTree(
-              get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+              get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                  .getBody());
       assertThat(draft.path("version").asLong()).isZero();
       assertThat(draft.path("applicationContent").path("original").asBoolean()).isTrue();
     } finally {
@@ -1133,11 +1150,11 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(objectMapper.readTree(first.getBody()).path("applicationId").asText())
         .isNotEqualTo(objectMapper.readTree(second.getBody()).path("applicationId").asText());
     assertThat(
-            get(first.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN)
+            get(first.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.OK);
     assertThat(
-            get(second.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN)
+            get(second.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.OK);
   }
@@ -1224,7 +1241,7 @@ class ApplicationDraftV1IntegrationTest {
   }
 
   @Test
-  void providersAndCaseworkersCanReadDraftAcrossOfficesButOtherCallersCannot() {
+  void onlyProvidersCanReadDrafts() {
     assertThat(
             create(
                     Map.of("applicationContent", Map.of()),
@@ -1243,10 +1260,24 @@ class ApplicationDraftV1IntegrationTest {
             TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
     assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     URI location = created.getHeaders().getLocation();
+    assertThat(get(location, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.OK);
     assertThat(get(location, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.OK);
     assertThat(get(location, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(
+            get(location, TestJwtDecoderConfig.DELEGATED_WITHOUT_ROLE_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(
+            get(location, TestJwtDecoderConfig.PROVIDER_WITHOUT_ROLE_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.OK);
+    assertThat(get(location, TestJwtDecoderConfig.BOTH_SCOPES_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    URI missing =
+        URI.create("http://localhost:" + port + "/api/v0/applications/" + UUID.randomUUID());
+    assertThat(get(missing, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
     assertThat(get(location, TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
     assertThat(get(location, TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN).getStatusCode())
@@ -1275,7 +1306,7 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(row.get("content").toString()).contains("secret", "secret-error");
     eventContentStore.erase(List.of((String) row.get("event_identifier")));
     assertThat(
-            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN)
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.NOT_FOUND);
     assertThat(
@@ -1340,7 +1371,8 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(directUpdate.getStatusCode().is2xxSuccessful()).isFalse();
     JsonNode draft =
         objectMapper.readTree(
-            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody());
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getBody());
     assertThat(draft.path("applicationContent").path("incomplete").asBoolean()).isTrue();
     assertThat(draft.path("applicationContent").has("changed")).isFalse();
   }
