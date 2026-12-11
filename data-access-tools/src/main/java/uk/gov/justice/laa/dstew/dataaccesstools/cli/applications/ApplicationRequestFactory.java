@@ -38,36 +38,40 @@ public final class ApplicationRequestFactory {
           new ScopeLimitation("Emergency hearing", "Limited to the emergency hearing only"));
 
   private final Faker faker;
-  private final String officeCode;
+  private final List<String> officeCodes;
   private final int opponentCount;
   private final OpponentType opponentType;
   private final Set<String> generatedReferences = new HashSet<>();
+  private int createdCount;
 
   public ApplicationRequestFactory() {
-    this(ThreadLocalRandom.current().nextLong(), null);
+    this(ThreadLocalRandom.current().nextLong(), List.of());
   }
 
   public ApplicationRequestFactory(long seed) {
-    this(seed, null);
+    this(seed, List.of());
   }
 
-  public ApplicationRequestFactory(long seed, String officeCode) {
-    this(seed, officeCode, 1, null);
+  public ApplicationRequestFactory(long seed, List<String> officeCodes) {
+    this(seed, officeCodes, 1, null);
   }
 
-  /** A null {@code opponentType} randomises the type of each generated opponent. */
+  /**
+   * Office codes are used in rotation; an empty list generates a random code per application. A
+   * null {@code opponentType} randomises the type of each generated opponent.
+   */
   public ApplicationRequestFactory(
-      long seed, String officeCode, int opponentCount, OpponentType opponentType) {
+      long seed, List<String> officeCodes, int opponentCount, OpponentType opponentType) {
     if (opponentCount < 0) {
       throw new IllegalArgumentException("opponentCount must not be negative");
     }
     this.opponentCount = opponentCount;
     this.opponentType = opponentType;
     this.faker = new Faker(new Random(seed));
-    if (officeCode != null && !officeCode.matches(OfficeCodeConverter.PATTERN)) {
+    if (officeCodes.stream().anyMatch(code -> !code.matches(OfficeCodeConverter.PATTERN))) {
       throw new IllegalArgumentException("officeCode must match " + OfficeCodeConverter.PATTERN);
     }
-    this.officeCode = officeCode;
+    this.officeCodes = List.copyOf(officeCodes);
   }
 
   public ApplicationData create() {
@@ -94,7 +98,7 @@ public final class ApplicationRequestFactory {
                 reference,
                 timestamp,
                 timestamp,
-                officeCode == null ? randomOfficeCode() : officeCode,
+                nextOfficeCode(),
                 faker.internet().emailAddress(),
                 faker.name().firstName(),
                 faker.name().lastName(),
@@ -144,6 +148,13 @@ public final class ApplicationRequestFactory {
       reference = faker.regexify(REFERENCE_PATTERN);
     } while (!generatedReferences.add(reference));
     return reference;
+  }
+
+  private String nextOfficeCode() {
+    if (officeCodes.isEmpty()) {
+      return randomOfficeCode();
+    }
+    return officeCodes.get(createdCount++ % officeCodes.size());
   }
 
   private String randomOfficeCode() {
