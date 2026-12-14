@@ -26,7 +26,7 @@ class DecisionRequestFactoryTest {
   @ValueSource(booleans = {false, true})
   void givenGeneratedApplication_whenGranted_thenCertificateContainsItsDetails(boolean autoGrant)
       throws Exception {
-    var application = new ApplicationRequestFactory(42, "1A234B", 2, null).create();
+    var application = new ApplicationRequestFactory(42, List.of("1A234B"), 2, null).create();
     JsonNode content = JSON.readTree(application.request()).required("applicationContent");
 
     JsonNode request =
