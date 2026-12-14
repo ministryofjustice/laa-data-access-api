@@ -9,8 +9,6 @@ import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorAuthorityAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorAuthorityDecider;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorAuthorityDocumentUploadCommand;
-import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDataPayload;
-import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDraftStore;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerResource;
 import uk.gov.justice.laa.dstew.access.security.OfficeCodeResourceWriteAccessResolver;
@@ -27,7 +25,6 @@ public class PriorAuthorityDocumentUploadCommandHandler {
   @RequireWriteAccess(resolver = OfficeCodeResourceWriteAccessResolver.class)
   public UUID handle(
       @AuthenticatedCallerResource PriorAuthorityDocumentUploadCommand command,
-      PriorAuthorityDraftStore draftStore,
       @InjectEntity(idProperty = "priorAuthorityId") @WriteAccessResolverResource
           PriorAuthorityAggregate priorAuthority,
       EventAppender eventAppender) {
@@ -41,15 +38,10 @@ public class PriorAuthorityDocumentUploadCommandHandler {
       throw new ValidationException(List.of("Document ID already records an upload"));
     }
 
-    PriorAuthorityDataPayload existingDraft = requireDraft(command.priorAuthorityId(), draftStore);
-    PriorAuthorityDataPayload updatedPayload =
-        existingDraft.withDocumentFilename(command.documentId(), command.originalFilename());
-    draftStore.upsert(
-        command.priorAuthorityId(),
-        existingDraft.applicationId(),
-        updatedPayload,
-        existingDraft.serialisedRequest(),
-        command.occurredAt());
+    if (priorAuthority.getState().draft().isEmpty()) {
+      throw new ResourceNotFoundException(
+          "Prior Authority draft not found: " + command.priorAuthorityId());
+    }
     eventAppender.append(
         PriorAuthorityDecider.decideDocumentUploaded(command, priorAuthority.getApplicationId()));
     return command.documentId();
@@ -60,15 +52,5 @@ public class PriorAuthorityDocumentUploadCommandHandler {
       throw new ValidationException(
           List.of("Documents can only be changed on a prior authority draft"));
     }
-  }
-
-  private static PriorAuthorityDataPayload requireDraft(
-      UUID priorAuthorityId, PriorAuthorityDraftStore draftStore) {
-    return draftStore
-        .find(priorAuthorityId)
-        .orElseThrow(
-            () ->
-                new ResourceNotFoundException(
-                    "Prior Authority draft not found: " + priorAuthorityId));
   }
 }

@@ -33,7 +33,7 @@ database volume on exit. It does not touch the separate stack started by
 | Build | Runs `./gradlew :data-access-service-axon:bootJar` for `Dockerfile.axon`. |
 | Start | Starts `docker-compose.smoke-test.yml` under Compose project `laa-data-access-smoke-test`, with a bounded healthcheck wait. |
 | Readiness | Checks the app's `/actuator/health` through the published host port with bounded retries. |
-| Test | Runs `./gradlew :data-access-service-axon:bddTest -Dcucumber.filter.tags='@smoke' --rerun-tasks --console=plain`. Browser downloads are disabled because the suite uses Playwright's HTTP client. |
+| Test | Runs `./gradlew :data-access-service-axon:bddTest -Dcucumber.filter.tags='@smoke' --rerun-tasks --console=plain`. |
 | Diagnostics | Collects Compose status and container logs before teardown, including on failure. |
 | Cleanup | Removes the stack, network and database volume via an exit trap, including after startup or test failure. |
 
@@ -154,7 +154,10 @@ the monitoring NetworkPolicy owned by that release.
 The smoke job runs under the `uat` environment, so its protection rules apply. It has a
 30-minute timeout. A final `always()` step runs `down` for the run, and diagnostics
 (pod status, events, and logs for each component) are included in the
-`smoke-test-reports` artifact.
+`smoke-test-reports` artifact. The Serenity report (open `index.html`) is uploaded
+separately as the `serenity-report` artifact. Its environment tag defaults to `local`
+(`serenity.properties`) and the workflow sets it to `uat` with
+`-Dreport.customfields.environment=uat`.
 
 The image tag is passed from `ecr-publish-service-image` (`published_image_version`).
 The workflow does not resolve a registry digest, so the tag is the immutable identity for

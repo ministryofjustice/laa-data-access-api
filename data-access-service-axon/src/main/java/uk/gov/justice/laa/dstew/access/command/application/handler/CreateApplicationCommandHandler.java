@@ -33,23 +33,21 @@ public class CreateApplicationCommandHandler {
     if (application == null) {
       ApplicationCreationDetails details = factory.prepare(command);
       long applicationDataVersion = 0L;
-      String fingerprint =
-          applicationDataStore.append(command.applicationId(), applicationDataVersion, details);
+      applicationDataStore.append(command.applicationId(), applicationDataVersion, details);
       ApplicationDecider.decideCreate(
               new ApplicationState(),
               command.applicationId(),
               command.schemaVersion(),
-              fingerprint,
+              command.requestFingerprint(),
               details,
               applicationDataVersion)
           .forEach(eventAppender::append);
     } else {
-      String fingerprint = ApplicationDataStore.fingerprint(command.serialisedRequest());
       ApplicationDecider.decideCreate(
           application.getState(),
           command.applicationId(),
           command.schemaVersion(),
-          fingerprint,
+          command.requestFingerprint(),
           null,
           0L);
     }

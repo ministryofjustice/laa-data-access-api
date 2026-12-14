@@ -71,6 +71,8 @@ import uk.gov.justice.laa.dstew.access.query.application.history.FindApplication
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.EventTypeNames;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.version.VersionToken;
 import util.ProjectionAwaiter;
 
@@ -1137,12 +1139,8 @@ public class ApplicationLinkMembershipIntegrationTest {
     content.put("provider", provider);
     request.setApplicationContent(content);
 
-    var response =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(request, headers()),
-            Void.class);
-    assertThat(response.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    SubmittedApplicationFixture.create(
+        restTemplate, "http://localhost:" + port, headers(), request);
     projectionAwaiter.awaitApplication(applicationId);
     awaitRoute(applicationId, ApplicationGroupRouteKind.STANDALONE);
     return applicationId;
@@ -1398,14 +1396,14 @@ public class ApplicationLinkMembershipIntegrationTest {
                 """,
         Long.class,
         groupId.toString(),
-        eventType.getName());
+        EventTypeNames.of(eventType));
   }
 
   private long countAllDomainEvents(Class<?> eventType) {
     return jdbcTemplate.queryForObject(
         "SELECT COUNT(*) FROM axon.domain_event_entry WHERE payload_type = ?",
         Long.class,
-        eventType.getName());
+        EventTypeNames.of(eventType));
   }
 
   private static String token(UUID groupId, long version) {

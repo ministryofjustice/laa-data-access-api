@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -14,6 +15,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupCreatedEvent;
@@ -49,8 +51,21 @@ public class GenesisIdsTest {
   public static Stream<Arguments> events() {
     return Stream.of(
         scoped(
-            new ApplicationCreatedEvent(APP, 1L, "fp", "S", 1, OCCURRED_AT, List.of(), "OFF"), APP),
-        scoped(new ApplicationDraftStartedEvent(APP, 1, "fp", OCCURRED_AT, "OFF"), APP),
+            new ApplicationCreatedEvent(
+                APP, 1L, "fp", "S", 1, OCCURRED_AT, List.of(), "OFF", "LAA-1"),
+            APP),
+        scoped(
+            new ApplicationDraftStartedEvent(
+                APP,
+                1,
+                "fp",
+                OCCURRED_AT,
+                "OFF",
+                "APPLICATION_SUBMITTED",
+                "LAA-1",
+                Map.of(),
+                List.of()),
+            APP),
         scoped(new ApplicationUpdatedEvent(APP, 1L, 1L, "A", "B", OCCURRED_AT), APP),
         scoped(new ApplicationReadyForManualAssessmentEvent(APP, 1L, 1L, OCCURRED_AT), APP),
         scoped(
@@ -58,11 +73,15 @@ public class GenesisIdsTest {
                 APP, 1L, 1L, "GRANTED", AutoGrantedState.MANUAL, OCCURRED_AT),
             APP),
         scoped(
+            new ApplicationCertificateUpdatedEvent(APP, 2L, OCCURRED_AT, Map.of("number", "123")),
+            APP),
+        scoped(new ApplicationCertificateUpdatedEvent(APP, 2L, OCCURRED_AT, null), APP),
+        scoped(
             new ApplicationDocumentUploadedEvent(APP, ID, "T", OCCURRED_AT, 1L, "ct", "cs", "svc"),
             APP),
         scoped(new NoteCreatedEvent(APP, 1L, OCCURRED_AT), APP),
         scoped(new PriorAuthorityDraftStartedEvent(ID, APP, "T", 1, OCCURRED_AT), APP),
-        scoped(new PriorAuthorityDraftUpdatedEvent(ID, APP, OCCURRED_AT), APP),
+        scoped(new PriorAuthorityDraftUpdatedEvent(ID, APP, OCCURRED_AT, null), APP),
         scoped(new PriorAuthoritySubmittedEvent(ID, APP, "T", 1, 1L, null, OCCURRED_AT, "B"), APP),
         scoped(
             new PriorAuthorityDecisionMadeEvent(

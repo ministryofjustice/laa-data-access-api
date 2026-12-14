@@ -39,11 +39,12 @@ class ApplicationUpdateDetailsFactoryTest {
     when(applicationContentParser.parse(content)).thenReturn(parsed);
     UpdateApplicationCommand command =
         new UpdateApplicationCommand(
-            applicationId, "APPLICATION_SUBMITTED", content, "{}", Instant.now());
+            applicationId, "APPLICATION_SUBMITTED", content, Instant.now());
     ApplicationDataPayload current =
         ApplicationDataPayload.from(applicationCreationDetails(applicationId));
 
-    ApplicationDataPayload updated = factory.prepare(command, current, false);
+    ApplicationDataPayload updated =
+        factory.prepare(factory.parse(command), command, current, false);
 
     assertThat(updated.categoryOfLawCode()).isEqualTo("MAT");
     assertThat(updated.matterTypeCode()).isEqualTo("KPBLW");

@@ -10,6 +10,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Component;
+import uk.gov.justice.laa.dstew.access.exception.ConcurrentWriteConflictException;
 
 /**
  * Wraps Axon's {@link CommandGateway} with a single retry on concurrent-write and lock failures.
@@ -19,7 +20,9 @@ import org.springframework.stereotype.Component;
  * PessimisticLockingFailureException}, a PostgreSQL deadlock ({@code 40P01}) or lock-not-available
  * ({@code 55P03}) SQL state, or a unique-constraint {@link DataIntegrityViolationException} (SQL
  * state {@code 23505}) is thrown. All but the unique-constraint failure are also recognised when
- * nested in a runtime exception. All other exceptions are propagated immediately.
+ * nested in a runtime exception. All other exceptions are propagated immediately. If the retry
+ * fails with another such failure, a {@link ConcurrentWriteConflictException} (HTTP 409) is thrown
+ * with that failure as its cause; any other retry failure is propagated unchanged.
  *
  * <p>A database failure aborts the surrounding PostgreSQL transaction, so callers that hold a
  * transaction must use {@link #dispatch(Supplier)} and start a new transaction inside the supplier.
@@ -63,7 +66,11 @@ public class RetryingCommandDispatcher {
         return dispatch.get();
       } catch (RuntimeException retry) {
         retry.addSuppressed(first);
-        throw retry;
+        if (retry instanceof ConcurrentWriteConflictException
+            || !isRetryableConcurrentWrite(retry)) {
+          throw retry;
+        }
+        throw new ConcurrentWriteConflictException(retry);
       }
     }
   }

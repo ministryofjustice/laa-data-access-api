@@ -1,0 +1,18 @@
+{
+  "kept": {
+    "priorAuthorityId": "00000000-0000-0000-0000-000000000012",
+    "applicationId": "00000000-0000-0000-0000-000000000001",
+    "priorAuthorityType": "DISBURSEMENT",
+    "dataVersion": 1,
+    "overallDecision": "GRANTED",
+    "occurredAt": "2026-11-24T09:48:25.626285Z"
+  },
+  "content": {
+    "expertFee": null,
+    "dateGranted": "2026-11-01T10:00:00Z",
+    "amountGranted": 175.50,
+    "decisionJustification": "Granted as per policy guidelines",
+    "disbursementInformation": null,
+    "apportionmentInformation": null
+  }
+}

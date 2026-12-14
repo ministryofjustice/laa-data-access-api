@@ -54,8 +54,8 @@ curl -i -X POST http://localhost:8082/api/v0/applications \
   }'
 ```
 
-Response: `201 Created` with a `Location: /api/v0/applications/{applicationId}` header once the
-projection is readable, or `202 Accepted` (same header) if the projection has not yet caught up.
+Response: `201 Created` with a `Location: /api/v0/applications/{applicationId}` header. The
+application is readable at that location at once; list views may take a moment to include it.
 Verified against a running instance: `HTTP/1.1 201` with
 `Location: http://localhost:8082/api/v0/applications/8c9e6c2e-4f1a-4e3a-9c2b-1a2b3c4d5e6f`.
 

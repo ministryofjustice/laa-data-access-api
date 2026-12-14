@@ -24,8 +24,6 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -48,7 +46,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.testcontainers.junit.jupiter.Container;
@@ -58,7 +55,6 @@ import tools.jackson.databind.ObjectMapper;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.route.ApplicationGroupRoute;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.route.ApplicationGroupRouteKind;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.route.ApplicationGroupRouteRepository;
-import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDraftStore;
 import uk.gov.justice.laa.dstew.access.model.ApplicationLinkRequest;
 import uk.gov.justice.laa.dstew.access.model.ApplicationLinkType;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
@@ -78,6 +74,7 @@ import uk.gov.justice.laa.dstew.access.model.UploadPriorAuthorityDocumentRespons
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.version.VersionToken;
 import util.ProjectionAwaiter;
 
@@ -110,8 +107,6 @@ class PriorAuthorityDraftIntegrationTest {
 
   @MockitoBean private SdsService sdsService;
 
-  @MockitoSpyBean private PriorAuthorityDraftStore draftStore;
-
   private ProjectionAwaiter projectionAwaiter;
 
   @PostConstruct
@@ -133,19 +128,13 @@ class PriorAuthorityDraftIntegrationTest {
         restTemplate.postForEntity(
             saveDraftUrl(), new HttpEntity<>(request, headers()), String.class);
 
-    assertThat(response.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     SavePriorAuthorityDraftResponse body =
         objectMapper.readValue(response.getBody(), SavePriorAuthorityDraftResponse.class);
     UUID priorAuthorityId = body.getPriorAuthorityId();
     assertThat(priorAuthorityId).isNotNull();
     assertThat(body.getSavedAt()).isNotNull();
 
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT application_id FROM axon.prior_authority_draft WHERE prior_authority_id = ?",
-                UUID.class,
-                priorAuthorityId))
-        .isEqualTo(applicationId);
     projectionAwaiter.awaitPriorAuthority(priorAuthorityId);
     assertThat(
             jdbcTemplate.queryForObject(
@@ -194,12 +183,7 @@ class PriorAuthorityDraftIntegrationTest {
             String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.prior_authority_draft WHERE application_id = ?",
-                Integer.class,
-                applicationId))
-        .isZero();
+    assertThat(countPriorAuthorityCreationEvents(applicationId)).isZero();
   }
 
   @Test
@@ -375,7 +359,7 @@ class PriorAuthorityDraftIntegrationTest {
       String operation, boolean failInsert) throws Exception {
     CreationRace scenario = creationRace(operation, true);
     ExecutorService executor = Executors.newFixedThreadPool(2);
-    try (EventGate gate = pauseEvent("PriorAuthorityDraftStartedEvent", failInsert)) {
+    try (EventGate gate = pauseEvent("PriorAuthorityDraftStarted", failInsert)) {
       CompletableFuture<ResponseEntity<String>> creation =
           CompletableFuture.supplyAsync(() -> createDraft(scenario.applicationId()), executor);
       int creationPid = awaitBlockedBy(gate.backendPid());
@@ -402,8 +386,6 @@ class PriorAuthorityDraftIntegrationTest {
       }
       if ("LEAD".equals(operation) || "LINK".equals(operation)) {
         assertAssociateRejection(createDraft(scenario.applicationId()));
-        assertThat(countPriorAuthorityDrafts(scenario.applicationId()))
-            .isEqualTo(failInsert ? 0 : 1);
         assertThat(countPriorAuthorityCreationEvents(scenario.applicationId()))
             .isEqualTo(failInsert ? 0 : 1);
       }
@@ -472,12 +454,7 @@ class PriorAuthorityDraftIntegrationTest {
             saveDraftUrl(), new HttpEntity<>(request, headers()), String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.prior_authority_draft WHERE application_id = ?",
-                Integer.class,
-                nonexistentApplicationId))
-        .isZero();
+    assertThat(countPriorAuthorityCreationEvents(nonexistentApplicationId)).isZero();
   }
 
   @Test
@@ -497,12 +474,7 @@ class PriorAuthorityDraftIntegrationTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     assertThat(response.getBody()).contains("GRANTED");
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.prior_authority_draft WHERE application_id = ?",
-                Integer.class,
-                applicationId))
-        .isZero();
+    assertThat(countPriorAuthorityCreationEvents(applicationId)).isZero();
   }
 
   @Test
@@ -562,6 +534,44 @@ class PriorAuthorityDraftIntegrationTest {
   }
 
   @Test
+  void givenErasedLatestDraftEvent_whenSubmitted_thenReadCopyDoesNotResurrectTheDraft() {
+    UUID id =
+        saveDraft(
+            grantedApplication(),
+            PriorAuthorityType.DISBURSEMENT,
+            "Interpreter costs",
+            validDisbursementRequest());
+    String eventId =
+        jdbcTemplate.queryForObject(
+            "SELECT event_identifier FROM axon.domain_event_entry WHERE aggregate_identifier = ?"
+                + " AND payload_type = 'access.PriorAuthorityDraftStarted'",
+            String.class,
+            id.toString());
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT content -> 'content' ->> 'justification' FROM axon.event_content WHERE event_id = ?",
+                String.class,
+                eventId))
+        .isEqualTo("Interpreter costs");
+    assertThat(
+            jdbcTemplate.update(
+                "UPDATE axon.event_content SET content = '{}'::jsonb, erased_at = now()"
+                    + " WHERE event_id = ?",
+                eventId))
+        .isOne();
+    ResponseEntity<String> response =
+        restTemplate.postForEntity(submitUrl(id), new HttpEntity<>(null, headers()), String.class);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(eventCount(id)).isOne();
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM axon.prior_authority_data WHERE prior_authority_id = ?",
+                Integer.class,
+                id))
+        .isZero();
+  }
+
+  @Test
   void givenDraftPayloadWithNullNestedFields_whenSavePriorAuthorityDraft_thenAcceptsDraft() {
     UUID applicationId = grantedApplication();
     CreatePriorAuthorityDraftRequest request =
@@ -575,7 +585,7 @@ class PriorAuthorityDraftIntegrationTest {
         restTemplate.postForEntity(
             saveDraftUrl(), new HttpEntity<>(request, headers()), String.class);
 
-    assertThat(response.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     SavePriorAuthorityDraftResponse body =
         objectMapper.readValue(response.getBody(), SavePriorAuthorityDraftResponse.class);
     assertThat(body.getPriorAuthorityId()).isNotNull();
@@ -596,31 +606,31 @@ class PriorAuthorityDraftIntegrationTest {
         restTemplate.postForEntity(
             submitUrl(priorAuthorityId), new HttpEntity<>(null, headers()), String.class);
 
-    assertThat(response.getStatusCode()).isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     SubmitPriorAuthorityDraftResponse body =
         objectMapper.readValue(response.getBody(), SubmitPriorAuthorityDraftResponse.class);
     assertThat(body.getPriorAuthorityId()).isEqualTo(priorAuthorityId);
     assertThat(body.getSubmittedAt()).isNotNull();
 
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT status FROM axon.prior_authority_current_state WHERE prior_authority_id = ?",
-                String.class,
-                priorAuthorityId))
-        .isEqualTo("SUBMITTED");
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.prior_authority_data"
-                    + " WHERE prior_authority_id = ? AND data_version = 0",
-                Integer.class,
-                priorAuthorityId))
-        .isEqualTo(1);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.prior_authority_draft WHERE prior_authority_id = ?",
-                Integer.class,
-                priorAuthorityId))
-        .isZero();
+    await()
+        .atMost(Duration.ofSeconds(15))
+        .untilAsserted(
+            () -> {
+              assertThat(
+                      jdbcTemplate.queryForObject(
+                          "SELECT status FROM axon.prior_authority_current_state"
+                              + " WHERE prior_authority_id = ?",
+                          String.class,
+                          priorAuthorityId))
+                  .isEqualTo("SUBMITTED");
+              assertThat(
+                      jdbcTemplate.queryForObject(
+                          "SELECT COUNT(*) FROM axon.prior_authority_data"
+                              + " WHERE prior_authority_id = ? AND data_version = 0",
+                          Integer.class,
+                          priorAuthorityId))
+                  .isEqualTo(1);
+            });
 
     ResponseEntity<String> getResponse =
         restTemplate.exchange(
@@ -656,12 +666,8 @@ class PriorAuthorityDraftIntegrationTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     assertThat(eventCount(priorAuthorityId)).isEqualTo(eventsBefore);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.prior_authority_draft WHERE prior_authority_id = ?",
-                Integer.class,
-                priorAuthorityId))
-        .isEqualTo(1);
+    assertThat(getPriorAuthority(priorAuthorityId).getStatus())
+        .isEqualTo(PriorAuthorityResponse.StatusEnum.DRAFT);
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM axon.prior_authority_data WHERE prior_authority_id = ?",
@@ -721,7 +727,7 @@ class PriorAuthorityDraftIntegrationTest {
             submitUrl(priorAuthorityId), new HttpEntity<>(null, headers()), String.class);
     assertThat(submitResponse.getStatusCode())
         .withFailMessage("Submit response: %s", submitResponse.getBody())
-        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+        .isEqualTo(HttpStatus.OK);
 
     PriorAuthorityResponse priorAuthority = awaitSubmittedPriorAuthority(priorAuthorityId);
     assertThat(priorAuthority.getUploadedDocuments())
@@ -799,14 +805,9 @@ class PriorAuthorityDraftIntegrationTest {
   }
 
   @org.junit.jupiter.params.ParameterizedTest
-  @org.junit.jupiter.params.provider.CsvSource({
-    "false,false",
-    "false,true",
-    "true,false",
-    "true,true"
-  })
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
   void givenUploadedDocument_whenDownloaded_thenStreamsContentWithOriginalFilename(
-      boolean submitted, boolean missingFilename) {
+      boolean submitted) {
     UUID applicationId = grantedApplication();
     UUID priorAuthorityId =
         saveDraft(
@@ -819,11 +820,6 @@ class PriorAuthorityDraftIntegrationTest {
     UUID documentId = uploadDocument(priorAuthorityId, "evidence.pdf");
     awaitDocument(priorAuthorityId, documentId);
     updateDocumentType(priorAuthorityId, documentId);
-    if (missingFilename) {
-      jdbcTemplate.update(
-          "UPDATE axon.prior_authority_draft SET payload = jsonb_set(payload, '{documentFilenames}', '{}'::jsonb) WHERE prior_authority_id = ?",
-          priorAuthorityId);
-    }
     if (submitted) {
       submitDraft(priorAuthorityId);
       awaitSubmittedPriorAuthority(priorAuthorityId);
@@ -844,7 +840,7 @@ class PriorAuthorityDraftIntegrationTest {
     assertThat(response.getHeaders().getContentLength()).isEqualTo(content.length);
     assertThat(response.getHeaders().getContentDisposition().getType()).isEqualTo("attachment");
     assertThat(response.getHeaders().getContentDisposition().getFilename())
-        .isEqualTo(missingFilename ? documentId.toString() : "evidence.pdf");
+        .isEqualTo("evidence.pdf");
     assertThat(response.getHeaders().getFirst("X-Document-Uploaded-At")).isNotBlank();
     assertThat(response.getHeaders().getFirst("X-Document-Type")).isEqualTo("GATEWAY_EVIDENCE");
     assertThat(response.getBody()).containsExactly(content);
@@ -880,26 +876,23 @@ class PriorAuthorityDraftIntegrationTest {
     UUID documentId = uploadDocument(priorAuthorityId, filename);
     awaitDocument(priorAuthorityId, documentId);
 
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT payload -> 'documentFilenames' ->> ? FROM axon.prior_authority_draft WHERE prior_authority_id = ?",
-                String.class,
-                documentId.toString(),
-                priorAuthorityId))
-        .isEqualTo(filename);
-
     String suffix =
         filename.substring(
             filename.lastIndexOf('.') < 0 ? filename.length() : filename.lastIndexOf('.'));
-    String eventPayload =
-        jdbcTemplate.queryForObject(
-            "SELECT convert_from(payload, 'UTF8') FROM axon.domain_event_entry WHERE aggregate_identifier = ? AND payload_type LIKE '%PriorAuthorityDocumentUploadedEvent'",
-            String.class, priorAuthorityId.toString());
-    assertThat(objectMapper.readTree(eventPayload).get("fileSuffix").asString()).isEqualTo(suffix);
-    assertThat(eventPayload).doesNotContain(filename);
-    jdbcTemplate.update(
-        "UPDATE axon.prior_authority_draft SET payload = jsonb_set(payload, '{documentFilenames}', '{}'::jsonb) WHERE prior_authority_id = ?",
-        priorAuthorityId);
+    Map<String, Object> stored =
+        jdbcTemplate.queryForMap(
+            "SELECT convert_from(e.payload, 'UTF8') AS payload, c.content::text AS content"
+                + " FROM axon.domain_event_entry e"
+                + " JOIN axon.event_content c ON c.event_id = e.event_identifier"
+                + " WHERE e.aggregate_identifier = ?"
+                + " AND e.payload_type = 'access.PriorAuthorityDocumentUploaded'",
+            priorAuthorityId.toString());
+    String eventPayload = stored.get("payload").toString();
+    String eventContent = stored.get("content").toString();
+    assertThat(objectMapper.readTree(eventContent).get("fileSuffix").asString()).isEqualTo(suffix);
+    assertThat(eventPayload).doesNotContain(filename).doesNotContain("fileSuffix");
+    assertThat(objectMapper.readTree(eventContent).get("originalFilename").asString())
+        .isEqualTo(filename);
 
     ResponseEntity<Void> deleteResponse =
         restTemplate.exchange(
@@ -1029,9 +1022,9 @@ class PriorAuthorityDraftIntegrationTest {
 
   @org.junit.jupiter.params.ParameterizedTest
   @org.junit.jupiter.params.provider.CsvSource({
-    "POST,PriorAuthorityDocumentUploadedEvent",
-    "PATCH,PriorAuthorityDocumentTypeUpdatedEvent",
-    "DELETE,PriorAuthorityDocumentDeletedEvent"
+    "POST,PriorAuthorityDocumentUploaded",
+    "PATCH,PriorAuthorityDocumentTypeUpdated",
+    "DELETE,PriorAuthorityDocumentDeleted"
   })
   void givenDocumentEventInsertFails_whenMutated_thenDraftAndEventsRollBack(
       String method, String eventType) {
@@ -1040,7 +1033,7 @@ class PriorAuthorityDraftIntegrationTest {
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
     UUID documentId = uploadDocument(priorAuthorityId, "existing.pdf");
     awaitDocument(priorAuthorityId, documentId);
-    Map<String, Object> draftBefore = draftRow(priorAuthorityId);
+    PriorAuthorityResponse before = getPriorAuthority(priorAuthorityId);
     int eventsBefore = eventCount(priorAuthorityId);
 
     rejectDocumentEvent(priorAuthorityId, eventType);
@@ -1054,7 +1047,7 @@ class PriorAuthorityDraftIntegrationTest {
       removeDocumentEventRejection();
     }
 
-    assertThat(draftRow(priorAuthorityId)).isEqualTo(draftBefore);
+    assertThat(getPriorAuthority(priorAuthorityId)).isEqualTo(before);
     assertThat(eventCount(priorAuthorityId)).isEqualTo(eventsBefore);
     assertThat(getPriorAuthority(priorAuthorityId).getUploadedDocuments())
         .singleElement()
@@ -1106,35 +1099,8 @@ class PriorAuthorityDraftIntegrationTest {
   void givenConcurrentUploads_whenRegistered_thenBothDocumentsAndFilenamesSurvive()
       throws Exception {
     UUID priorAuthorityId = saveDraft(grantedApplication(), PriorAuthorityType.EXPERT, null, null);
-    CyclicBarrier staleReads = new CyclicBarrier(2);
-    AtomicInteger writeAttempts = new AtomicInteger();
-    AtomicInteger staleReadCount = new AtomicInteger();
-    AtomicBoolean gateDraftReads = new AtomicBoolean();
-    CyclicBarrier storedFiles = new CyclicBarrier(2);
     when(sdsService.saveEvidenceFile(any(), any(), any()))
-        .thenAnswer(
-            invocation -> {
-              storedFiles.await(10, TimeUnit.SECONDS);
-              gateDraftReads.set(true);
-              return new SdsUploadResult(null, null, "checksum");
-            });
-    doAnswer(
-            invocation -> {
-              writeAttempts.incrementAndGet();
-              return invocation.callRealMethod();
-            })
-        .when(draftStore)
-        .upsert(any(), any(), any(), any(), any());
-    doAnswer(
-            invocation -> {
-              Object draft = invocation.callRealMethod();
-              if (gateDraftReads.get() && staleReadCount.incrementAndGet() <= 2) {
-                staleReads.await(10, TimeUnit.SECONDS);
-              }
-              return draft;
-            })
-        .when(draftStore)
-        .find(priorAuthorityId);
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
     int eventsBefore = eventCount(priorAuthorityId);
 
     List<ResponseEntity<String>> responses =
@@ -1158,22 +1124,6 @@ class PriorAuthorityDraftIntegrationTest {
             .toList();
     assertThat(documentIds).doesNotHaveDuplicates();
     assertThat(eventCount(priorAuthorityId)).isEqualTo(eventsBefore + 2);
-    assertThat(writeAttempts.get()).isEqualTo(3);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT version FROM axon.prior_authority_draft WHERE prior_authority_id = ?",
-                Long.class,
-                priorAuthorityId))
-        .isEqualTo(2L);
-    for (int index = 0; index < documentIds.size(); index++) {
-      assertThat(
-              jdbcTemplate.queryForObject(
-                  "SELECT payload -> 'documentFilenames' ->> ? FROM axon.prior_authority_draft WHERE prior_authority_id = ?",
-                  String.class,
-                  documentIds.get(index).toString(),
-                  priorAuthorityId))
-          .isEqualTo(index == 0 ? "first.pdf" : "second.PDF");
-    }
     await()
         .atMost(Duration.ofSeconds(15))
         .untilAsserted(
@@ -1199,17 +1149,6 @@ class PriorAuthorityDraftIntegrationTest {
     UUID documentId = uploadDocument(priorAuthorityId, "existing.pdf");
     awaitDocument(priorAuthorityId, documentId);
     int eventsBefore = eventCount(priorAuthorityId);
-    CyclicBarrier staleReads = new CyclicBarrier(2);
-    AtomicInteger writeAttempts = new AtomicInteger();
-    doAnswer(
-            invocation -> {
-              if (writeAttempts.incrementAndGet() <= 2) {
-                staleReads.await(10, TimeUnit.SECONDS);
-              }
-              return invocation.callRealMethod();
-            })
-        .when(draftStore)
-        .upsert(any(), any(), any(), any(), any());
 
     List<ResponseEntity<String>> responses =
         race(
@@ -1258,23 +1197,14 @@ class PriorAuthorityDraftIntegrationTest {
                 default -> assertThat(documents).isEmpty();
               }
             });
-    assertThat(
-            objectMapper
-                .readTree((String) draftRow(priorAuthorityId).get("payload"))
-                .get("documentFilenames")
-                .size())
-        .isEqualTo("POST".equals(method) ? 2 : "DELETE".equals(method) ? 0 : 1);
     assertThat(eventCount(priorAuthorityId))
         .withFailMessage(
             "Both successful writes must be recorded in the Prior Authority event stream")
         .isEqualTo(eventsBefore + 2);
-    assertThat(writeAttempts.get())
-        .withFailMessage("One of the two stale writes must roll back and retry against fresh state")
-        .isEqualTo(3);
     String eventPayload =
         jdbcTemplate.queryForObject(
             "SELECT convert_from(payload, 'UTF8') FROM axon.domain_event_entry"
-                + " WHERE aggregate_identifier = ? AND payload_type LIKE '%PriorAuthorityDraftUpdatedEvent'",
+                + " WHERE aggregate_identifier = ? AND payload_type LIKE '%PriorAuthorityDraftUpdated'",
             String.class, priorAuthorityId.toString());
     var eventJson = objectMapper.readTree(eventPayload);
     assertThat(eventJson.size()).isEqualTo(3);
@@ -1328,12 +1258,6 @@ class PriorAuthorityDraftIntegrationTest {
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
       assertThat(response.getBody()).contains("prior authority draft");
       assertThat(eventCount(priorAuthorityId)).isEqualTo(eventsAfterSubmission);
-      assertThat(
-              jdbcTemplate.queryForObject(
-                  "SELECT COUNT(*) FROM axon.prior_authority_draft WHERE prior_authority_id = ?",
-                  Integer.class,
-                  priorAuthorityId))
-          .isZero();
       assertThat(getPriorAuthority(priorAuthorityId).getUploadedDocuments()).isNullOrEmpty();
       assertThat(documentId.get()).isNotNull();
       verify(sdsService, never()).deleteEvidenceFile(any(), any(), any());
@@ -1367,12 +1291,6 @@ class PriorAuthorityDraftIntegrationTest {
         .atMost(Duration.ofSeconds(15))
         .untilAsserted(
             () -> assertThat(getPriorAuthority(priorAuthorityId).getUploadedDocuments()).isEmpty());
-    assertThat(
-            objectMapper
-                .readTree((String) draftRow(priorAuthorityId).get("payload"))
-                .get("documentFilenames")
-                .size())
-        .isZero();
   }
 
   @Test
@@ -1397,12 +1315,6 @@ class PriorAuthorityDraftIntegrationTest {
         .atMost(Duration.ofSeconds(15))
         .untilAsserted(
             () -> assertThat(getPriorAuthority(priorAuthorityId).getUploadedDocuments()).isEmpty());
-    assertThat(
-            objectMapper
-                .readTree((String) draftRow(priorAuthorityId).get("payload"))
-                .get("documentFilenames")
-                .size())
-        .isZero();
     verify(sdsService).deleteEvidenceFile(priorAuthorityId, documentId, documentId + ".pdf");
   }
 
@@ -1432,7 +1344,7 @@ class PriorAuthorityDraftIntegrationTest {
             submitUrl(priorAuthorityId), new HttpEntity<>(null, headers()), String.class);
     assertThat(submitResponse.getStatusCode())
         .withFailMessage("Submit response: %s", submitResponse.getBody())
-        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+        .isEqualTo(HttpStatus.OK);
 
     PriorAuthorityResponse priorAuthority = awaitSubmittedPriorAuthority(priorAuthorityId);
     assertThat(priorAuthority.getUploadedDocuments()).isEmpty();
@@ -1451,7 +1363,7 @@ class PriorAuthorityDraftIntegrationTest {
   }
 
   @Test
-  void givenSubmittedPriorAuthority_whenDeletePriorAuthorityDocument_thenReturnsNotFound() {
+  void givenSubmittedPriorAuthority_whenDeletePriorAuthorityDocument_thenReturnsBadRequest() {
     UUID applicationId = grantedApplication();
     UUID priorAuthorityId =
         saveDraft(
@@ -1477,7 +1389,7 @@ class PriorAuthorityDraftIntegrationTest {
             submitUrl(priorAuthorityId), new HttpEntity<>(null, headers()), String.class);
     assertThat(submitResponse.getStatusCode())
         .withFailMessage("Submit response: %s", submitResponse.getBody())
-        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+        .isEqualTo(HttpStatus.OK);
 
     ResponseEntity<String> deleteResponse =
         restTemplate.exchange(
@@ -1486,7 +1398,7 @@ class PriorAuthorityDraftIntegrationTest {
             new HttpEntity<>(headers()),
             String.class);
 
-    assertThat(deleteResponse.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(deleteResponse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
   }
 
   @Test
@@ -1501,12 +1413,8 @@ class PriorAuthorityDraftIntegrationTest {
             submitUrl(priorAuthorityId), new HttpEntity<>(null, headers()), String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.prior_authority_draft WHERE prior_authority_id = ?",
-                Integer.class,
-                priorAuthorityId))
-        .isEqualTo(1);
+    assertThat(getPriorAuthority(priorAuthorityId).getStatus())
+        .isEqualTo(PriorAuthorityResponse.StatusEnum.DRAFT);
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM axon.prior_authority_current_state WHERE prior_authority_id = ?",
@@ -1563,7 +1471,7 @@ class PriorAuthorityDraftIntegrationTest {
     ResponseEntity<String> response =
         restTemplate.postForEntity(
             saveDraftUrl(), new HttpEntity<>(request, headers()), String.class);
-    assertThat(response.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     UUID priorAuthorityId =
         objectMapper
             .readValue(response.getBody(), SavePriorAuthorityDraftResponse.class)
@@ -1590,13 +1498,6 @@ class PriorAuthorityDraftIntegrationTest {
         "SELECT COUNT(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
         Integer.class,
         priorAuthorityId.toString());
-  }
-
-  private Map<String, Object> draftRow(UUID priorAuthorityId) {
-    return jdbcTemplate.queryForMap(
-        "SELECT payload::text AS payload, payload_hash, created_at, updated_at"
-            + " FROM axon.prior_authority_draft WHERE prior_authority_id = ?",
-        priorAuthorityId);
   }
 
   private List<ResponseEntity<String>> race(
@@ -1720,7 +1621,7 @@ class PriorAuthorityDraftIntegrationTest {
             submitUrl(priorAuthorityId), new HttpEntity<>(null, headers()), String.class);
     assertThat(response.getStatusCode())
         .withFailMessage("Submit response: %s", response.getBody())
-        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+        .isEqualTo(HttpStatus.OK);
   }
 
   private PriorAuthorityResponse awaitSubmittedPriorAuthority(UUID priorAuthorityId) {
@@ -1751,13 +1652,11 @@ class PriorAuthorityDraftIntegrationTest {
   }
 
   private void createApplication(UUID applicationId, UUID applyProceedingId) {
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, applyProceedingId), headers()),
-            Void.class);
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate,
+        "http://localhost:" + port,
+        headers(),
+        validCreateApplicationRequest(applicationId, applyProceedingId));
   }
 
   private UUID grantedApplication() {
@@ -1826,18 +1725,11 @@ class PriorAuthorityDraftIntegrationTest {
                     .isEqualTo(leadApplicationId));
   }
 
-  private long countPriorAuthorityDrafts(UUID applicationId) {
-    return jdbcTemplate.queryForObject(
-        "SELECT COUNT(*) FROM axon.prior_authority_draft WHERE application_id = ?",
-        Long.class,
-        applicationId);
-  }
-
   private long countPriorAuthorityCreationEvents(UUID applicationId) {
     return jdbcTemplate.queryForObject(
         """
                 SELECT COUNT(*) FROM axon.domain_event_entry
-                                WHERE payload_type LIKE '%PriorAuthorityDraftStartedEvent'
+                                WHERE payload_type LIKE '%PriorAuthorityDraftStarted'
                     AND convert_from(payload, 'UTF8')::jsonb ->> 'applicationId' = ?
                 """,
         Long.class, applicationId.toString());
@@ -1864,7 +1756,6 @@ class PriorAuthorityDraftIntegrationTest {
   }
 
   private void assertNoPriorAuthorityWrites(UUID applicationId) {
-    assertThat(countPriorAuthorityDrafts(applicationId)).isZero();
     assertThat(countPriorAuthorityCreationEvents(applicationId)).isZero();
     assertThat(
             jdbcTemplate.queryForObject(
@@ -1877,20 +1768,20 @@ class PriorAuthorityDraftIntegrationTest {
   private UUID assertCreatedDraft(ResponseEntity<String> response, UUID applicationId) {
     assertThat(response.getStatusCode())
         .withFailMessage("Creation response: %s", response.getBody())
-        .isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+        .isEqualTo(HttpStatus.CREATED);
     UUID priorAuthorityId =
         objectMapper
             .readValue(response.getBody(), SavePriorAuthorityDraftResponse.class)
             .getPriorAuthorityId();
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT application_id FROM axon.prior_authority_draft WHERE prior_authority_id = ?",
-                UUID.class,
-                priorAuthorityId))
-        .isEqualTo(applicationId);
     assertThat(eventCount(priorAuthorityId)).isEqualTo(1);
     assertThat(countPriorAuthorityCreationEvents(applicationId)).isEqualTo(1);
-    assertThat(draftRow(priorAuthorityId).get("payload").toString())
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT c.content::text FROM axon.event_content c"
+                    + " JOIN axon.domain_event_entry e ON c.event_id = e.event_identifier"
+                    + " WHERE e.aggregate_identifier = ?",
+                String.class,
+                priorAuthorityId.toString()))
         .contains("Concurrency test content");
     return priorAuthorityId;
   }
@@ -1901,7 +1792,7 @@ class PriorAuthorityDraftIntegrationTest {
       UUID targetId = grantedApplication();
       return new CreationRace(
           sourceId,
-          "LinkedApplicationGroupCreatedEvent",
+          "LinkedApplicationGroupCreated",
           () -> linkApplication(sourceId, targetId, null));
     }
     LinkedApplications linked = grantedLinkedApplications();
@@ -1920,9 +1811,9 @@ class PriorAuthorityDraftIntegrationTest {
     }
     String eventType =
         switch (operation) {
-          case "LEAD" -> "LinkedApplicationGroupLeadChangedEvent";
-          case "UNLINK" -> "MemberRemovedFromGroupEvent";
-          default -> "LinkedApplicationGroupDissolvedEvent";
+          case "LEAD" -> "LinkedApplicationGroupLeadChanged";
+          case "UNLINK" -> "MemberRemovedFromGroup";
+          default -> "LinkedApplicationGroupDissolved";
         };
     UUID applicationId =
         creationFirst || "LEAD".equals(operation)

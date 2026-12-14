@@ -12,6 +12,8 @@ import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.decision.MakePriorAuthorityDecisionCommand;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.decision.PriorAuthorityDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.BillingType;
@@ -31,6 +33,8 @@ class PriorAuthorityDeciderTest {
       new AuthenticatedCaller(Optional.empty(), Set.of(), Set.of("1A001B"), Set.of());
 
   private static final Instant OCCURRED_AT = Instant.parse("2026-08-01T10:00:00Z");
+  private static final PriorAuthorityContent SUBMITTED_CONTENT =
+      new PriorAuthorityContent(PriorAuthorityType.COUNSEL, null, null, null, null);
 
   @Test
   void givenCommand_whenDecideStartDraft_thenReturnsEventWithExpectedFields() {
@@ -41,7 +45,6 @@ class PriorAuthorityDeciderTest {
             priorAuthorityId,
             applicationId,
             new PriorAuthorityContent(PriorAuthorityType.EXPERT, null, null, null, null),
-            "{}",
             1,
             "PriorAuthority.json",
             OCCURRED_AT,
@@ -55,6 +58,7 @@ class PriorAuthorityDeciderTest {
     assertThat(event.schemaVersion()).isEqualTo(1);
     assertThat(event.occurredAt()).isEqualTo(OCCURRED_AT);
     assertThat(event.officeCode()).isEqualTo("1A001B");
+    assertThat(event.content()).isEqualTo(command.content());
   }
 
   @Test
@@ -66,7 +70,6 @@ class PriorAuthorityDeciderTest {
             priorAuthorityId,
             applicationId,
             new PriorAuthorityContent(null, null, null, null, null),
-            "{}",
             1,
             "PriorAuthority.json",
             OCCURRED_AT,
@@ -79,7 +82,7 @@ class PriorAuthorityDeciderTest {
   }
 
   @Test
-  void givenSubmitCommand_whenDecideSubmit_thenAlwaysUsesDataVersionZero() {
+  void givenSubmitCommand_whenDecideSubmit_thenUsesDataVersionZeroAndCarriesSubmittedContent() {
     UUID priorAuthorityId = UUID.randomUUID();
     PriorAuthorityState state = new PriorAuthorityState();
     state.applicationId = UUID.randomUUID();
@@ -89,7 +92,13 @@ class PriorAuthorityDeciderTest {
         new SubmitPriorAuthorityDraftCommand(priorAuthorityId, OCCURRED_AT, CALLER);
 
     PriorAuthoritySubmittedEvent event =
-        PriorAuthorityDecider.decideSubmit(command, state, 4L, "FIXED_RATE");
+        PriorAuthorityDecider.decideSubmit(
+            command,
+            state,
+            4L,
+            "FIXED_RATE",
+            new PriorAuthorityDataPayload(
+                priorAuthorityId, state.applicationId, SUBMITTED_CONTENT, null));
 
     assertThat(event.priorAuthorityId()).isEqualTo(priorAuthorityId);
     assertThat(event.applicationId()).isEqualTo(state.applicationId);
@@ -99,6 +108,7 @@ class PriorAuthorityDeciderTest {
     assertThat(event.applicationDataVersion()).isEqualTo(4L);
     assertThat(event.occurredAt()).isEqualTo(OCCURRED_AT);
     assertThat(event.billingType()).isEqualTo("FIXED_RATE");
+    assertThat(event.content()).isEqualTo(SUBMITTED_CONTENT);
   }
 
   @Test
@@ -118,7 +128,6 @@ class PriorAuthorityDeciderTest {
             null,
             null,
             OCCURRED_AT,
-            "{\"decision\":\"GRANTED\"}",
             OCCURRED_AT);
 
     Optional<PriorAuthorityDecisionMadeEvent> result =
@@ -130,6 +139,7 @@ class PriorAuthorityDeciderTest {
     assertThat(result.get().priorAuthorityType()).isEqualTo(PriorAuthorityType.EXPERT.name());
     assertThat(result.get().dataVersion()).isEqualTo(5L);
     assertThat(result.get().overallDecision()).isEqualTo("GRANTED");
+    assertThat(result.get().decisionJustification()).isEqualTo("Recorded");
   }
 
   @Test
@@ -168,13 +178,46 @@ class PriorAuthorityDeciderTest {
             "expert.grantedTime is only permitted for EXPERT prior authorities with HOURLY billing");
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"HOURLY", "FIXED_RATE"})
+  void givenExpert_whenDecideDecisionWithGrantedTotalAmount_thenReturnsEvent(String billingType) {
+    PriorAuthorityState state = submittedState(UUID.randomUUID(), UUID.randomUUID(), 4L);
+    state.billingType = billingType;
+    MakePriorAuthorityDecisionCommand command =
+        decisionCommand(
+            state,
+            ExpertFeeInformation.builder().grantedTotalAmount(BigDecimal.valueOf(250)).build());
+
+    assertThat(PriorAuthorityDecider.decideDecision(state, command)).isPresent();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"DISBURSEMENT", "COUNSEL"})
+  void givenNonExpert_whenDecideDecisionWithGrantedTotalAmount_thenThrowsValidation(
+      String priorAuthorityType) {
+    PriorAuthorityState state = submittedState(UUID.randomUUID(), UUID.randomUUID(), 4L);
+    state.priorAuthorityType = priorAuthorityType;
+    MakePriorAuthorityDecisionCommand command =
+        decisionCommand(
+            state,
+            ExpertFeeInformation.builder().grantedTotalAmount(BigDecimal.valueOf(250)).build());
+
+    assertThatThrownBy(() -> PriorAuthorityDecider.decideDecision(state, command))
+        .isInstanceOf(ValidationException.class)
+        .extracting(ValidationException.class::cast)
+        .extracting(ValidationException::errors)
+        .asInstanceOf(InstanceOfAssertFactories.LIST)
+        .containsExactly(
+            "expert.grantedTotalAmount is only permitted for EXPERT prior authorities");
+  }
+
   @Test
   void givenFixedRateExpertWithoutTimeOverride_whenDecideDecision_thenReturnsEvent() {
     PriorAuthorityState state = submittedState(UUID.randomUUID(), UUID.randomUUID(), 4L);
     state.billingType = BillingType.FIXED_RATE.name();
     MakePriorAuthorityDecisionCommand command =
         decisionCommand(
-            state, ExpertFeeInformation.builder().newFixedRateAmount(BigDecimal.TEN).build());
+            state, ExpertFeeInformation.builder().grantedFixedRateAmount(BigDecimal.TEN).build());
 
     Optional<PriorAuthorityDecisionMadeEvent> result =
         PriorAuthorityDecider.decideDecision(state, command);
@@ -199,7 +242,6 @@ class PriorAuthorityDeciderTest {
             null,
             null,
             OCCURRED_AT,
-            "{}",
             OCCURRED_AT);
 
     assertThatThrownBy(() -> PriorAuthorityDecider.decideDecision(state, command))
@@ -260,7 +302,6 @@ class PriorAuthorityDeciderTest {
             null,
             null,
             OCCURRED_AT,
-            "{\"decision\":\"GRANTED\"}",
             OCCURRED_AT);
 
     assertThatThrownBy(() -> PriorAuthorityDecider.decideDecision(state, command))
@@ -285,7 +326,6 @@ class PriorAuthorityDeciderTest {
             null,
             null,
             null,
-            "{\"decision\":\"REFUSED\"}",
             OCCURRED_AT);
 
     assertThatThrownBy(() -> PriorAuthorityDecider.decideDecision(state, command))
@@ -310,7 +350,6 @@ class PriorAuthorityDeciderTest {
             null,
             null,
             OCCURRED_AT,
-            "{\"decision\":\"GRANTED\"}",
             OCCURRED_AT);
 
     assertThatThrownBy(() -> PriorAuthorityDecider.decideDecision(state, command))
@@ -335,7 +374,6 @@ class PriorAuthorityDeciderTest {
             null,
             null,
             OCCURRED_AT,
-            "{\"decision\":\"GRANTED\"}",
             OCCURRED_AT);
 
     assertThatThrownBy(() -> PriorAuthorityDecider.decideDecision(state, command))
@@ -344,8 +382,7 @@ class PriorAuthorityDeciderTest {
   }
 
   @Test
-  void
-      givenAlreadyDecidedWithNullDecisionSerialisedRequest_whenDecideDecision_thenThrowsConflict() {
+  void givenAlreadyDecidedAtCurrentVersion_whenDecideDecision_thenThrowsConflict() {
     UUID priorAuthorityId = UUID.randomUUID();
     UUID applicationId = UUID.randomUUID();
     PriorAuthorityState state = submittedState(priorAuthorityId, applicationId, 1L);
@@ -362,7 +399,6 @@ class PriorAuthorityDeciderTest {
             null,
             null,
             OCCURRED_AT,
-            "{\"decision\":\"GRANTED\"}",
             OCCURRED_AT);
 
     assertThatThrownBy(() -> PriorAuthorityDecider.decideDecision(state, command))
@@ -387,7 +423,6 @@ class PriorAuthorityDeciderTest {
             null,
             null,
             OCCURRED_AT,
-            "{\"decision\":\"GRANTED\"}",
             OCCURRED_AT);
 
     assertThatThrownBy(() -> PriorAuthorityDecider.decideDecision(state, command))
@@ -412,7 +447,6 @@ class PriorAuthorityDeciderTest {
             null,
             null,
             OCCURRED_AT,
-            "{\"decision\":\"GRANTED\"}",
             OCCURRED_AT);
 
     assertThatThrownBy(() -> PriorAuthorityDecider.decideDecision(state, command))
@@ -458,7 +492,6 @@ class PriorAuthorityDeciderTest {
         null,
         null,
         OCCURRED_AT,
-        "{\"decision\":\"GRANTED\"}",
         OCCURRED_AT);
   }
 
@@ -475,7 +508,6 @@ class PriorAuthorityDeciderTest {
         null,
         null,
         dateGranted,
-        "{}",
         OCCURRED_AT);
   }
 
@@ -506,6 +538,7 @@ class PriorAuthorityDeciderTest {
     assertThat(event.checksum()).isEqualTo("abc123");
     assertThat(event.parentApplicationId()).isEqualTo(applicationId);
     assertThat(event.sourceService()).isEqualTo("CIVIL_APPLY");
+    assertThat(event.originalFilename()).isEqualTo("evidence.pdf");
     assertThat(event.toString()).doesNotContain("evidence.pdf");
   }
 
@@ -533,7 +566,7 @@ class PriorAuthorityDeciderTest {
     UUID applicationId = UUID.randomUUID();
     PriorAuthorityDocumentTypeUpdateCommand command =
         new PriorAuthorityDocumentTypeUpdateCommand(
-            priorAuthorityId, documentId, "GATEWAY_EVIDENCE", "{}", OCCURRED_AT, CALLER);
+            priorAuthorityId, documentId, "GATEWAY_EVIDENCE", OCCURRED_AT, CALLER);
 
     PriorAuthorityDocumentTypeUpdatedEvent event =
         PriorAuthorityDecider.decideDocumentTypeUpdated(command, applicationId);
@@ -546,24 +579,32 @@ class PriorAuthorityDeciderTest {
   }
 
   @Test
-  void givenUpdateCommand_whenDecideDraftUpdated_thenMapsPointerFields() {
+  void givenUpdateCommand_whenDecideDraftUpdated_thenCarriesContentWithStartedType() {
     UUID priorAuthorityId = UUID.randomUUID();
     UUID applicationId = UUID.randomUUID();
+    PriorAuthorityState state = new PriorAuthorityState();
+    PriorAuthorityEvolve.apply(
+        state,
+        new PriorAuthorityDraftStartedEvent(
+            priorAuthorityId, applicationId, "EXPERT", 1, OCCURRED_AT, "1A001B"));
     UpdatePriorAuthorityDraftCommand command =
         new UpdatePriorAuthorityDraftCommand(
             priorAuthorityId,
             new PriorAuthorityContent(null, "need expert", null, null, null),
-            "{}",
             1,
             "PriorAuthority.json",
             OCCURRED_AT,
             CALLER);
 
     PriorAuthorityDraftUpdatedEvent event =
-        PriorAuthorityDecider.decideDraftUpdated(command, applicationId);
+        PriorAuthorityDecider.decideDraftUpdated(
+            command, state, PriorAuthorityDecider.updatedDraftContent(command, state));
 
     assertThat(event.priorAuthorityId()).isEqualTo(priorAuthorityId);
     assertThat(event.parentApplicationId()).isEqualTo(applicationId);
     assertThat(event.occurredAt()).isEqualTo(OCCURRED_AT);
+    assertThat(event.content())
+        .isEqualTo(
+            new PriorAuthorityContent(PriorAuthorityType.EXPERT, "need expert", null, null, null));
   }
 }

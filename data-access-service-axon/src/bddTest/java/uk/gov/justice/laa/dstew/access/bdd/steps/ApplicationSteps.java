@@ -3,13 +3,10 @@ package uk.gov.justice.laa.dstew.access.bdd.steps;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import io.cucumber.java.en_scouse.Youseknowlikewhen;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 import uk.gov.justice.laa.dstew.access.bdd.client.ApplicationApi;
 import uk.gov.justice.laa.dstew.access.bdd.config.BddConfiguration;
@@ -79,18 +76,6 @@ public final class ApplicationSteps {
     context.applicationVersion(response.body().path("version").asLong());
   }
 
-  @Then("the application appears in the search list with the current provider office code")
-  public void appearsInSearchListWithCurrentProviderOfficeCode() {
-    ApiResponse response = applications.searchByReference(reference());
-    assertStatus(context, "the application appears in the search list", response, 200);
-    JsonNode application = findApplication(response.body());
-    assertNotNull(
-        application,
-        "The application is not present in the provider-filtered search response: "
-            + response.body());
-    assertEquals(context.officeCode(), application.path("officeCode").asText());
-  }
-
   @When("the application auto-grant outcome is recorded as {string}")
   public void recordAutoGrantOutcome(String outcome) {
     assertStatus(
@@ -108,8 +93,6 @@ public final class ApplicationSteps {
 
   @When("I decide the application as {string}")
   public void decide(String decision) {
-    if (!"GRANTED".equals(decision))
-      throw new IllegalArgumentException("Only GRANTED is currently supported");
     ApiResponse latest = applications.get(context.applicationId());
     context.applicationVersion(latest.body().path("version").asLong());
     assertStatus(
@@ -117,19 +100,13 @@ public final class ApplicationSteps {
         "I decide the application as \"" + decision + "\"",
         applications.decide(
             context.applicationId(),
-            fixtures.grantDecision(context.proceedingId(), context.applicationVersion())),
+            fixtures.decision(context.proceedingId(), context.applicationVersion(), decision)),
         204);
   }
 
   @Then("the application is eventually decided as {string}")
   public void decided(String decision) {
     context.lastResponse(applications.awaitDecision(context.applicationId(), decision));
-  }
-
-  @Then("the application history eventually documents the complete lifecycle")
-  public void historyDocumentsCompleteLifecycle() {
-    context.lastResponse(
-        applications.awaitHistory(context.applicationId(), this::hasCompleteLifecycleHistory));
   }
 
   private static void assertStatus(
@@ -140,55 +117,5 @@ public final class ApplicationSteps {
           statuses[0],
           response.status(),
           "Step failed: " + step + ". Unexpected response: " + response.body());
-  }
-
-  private String reference() {
-    return "BDD-" + context.applicationId().toString().substring(0, 8);
-  }
-
-  private JsonNode findApplication(JsonNode response) {
-    for (JsonNode application : response.path("applications")) {
-      if (context.applicationId().toString().equals(application.path("applicationId").asText()))
-        return application;
-    }
-    return null;
-  }
-
-  private boolean hasCompleteLifecycleHistory(ApiResponse response) {
-    JsonNode history = response.body();
-    return eventTypes(history.path("events"))
-            .equals(
-                List.of(
-                    "APPLICATION_CREATED",
-                    "ASSIGN_APPLICATION_TO_CASEWORKER",
-                    "APPLICATION_MAKE_DECISION_GRANTED"))
-        && priorAuthorityHistory(history);
-  }
-
-  private boolean priorAuthorityHistory(JsonNode history) {
-    for (JsonNode priorAuthority : history.path("priorAuthorities")) {
-      if (context
-          .priorAuthorityId()
-          .toString()
-          .equals(priorAuthority.path("priorAuthorityId").asText())) {
-        return eventTypes(priorAuthority.path("events"))
-            .equals(
-                List.of(
-                    "PRIOR_AUTHORITY_SUBMITTED",
-                    "ASSIGN_APPLICATION_TO_CASEWORKER",
-                    "UNASSIGN_APPLICATION_TO_CASEWORKER",
-                    "ASSIGN_APPLICATION_TO_CASEWORKER",
-                    "PRIOR_AUTHORITY_MAKE_DECISION_GRANTED"));
-      }
-    }
-    return false;
-  }
-
-  private static List<String> eventTypes(JsonNode events) {
-    List<String> eventTypes = new ArrayList<>();
-    for (JsonNode event : events) {
-      eventTypes.add(event.path("domainEventType").asText(event.path("eventType").asText()));
-    }
-    return eventTypes;
   }
 }

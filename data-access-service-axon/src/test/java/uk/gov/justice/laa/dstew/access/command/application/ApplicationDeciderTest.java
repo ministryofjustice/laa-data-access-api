@@ -9,11 +9,12 @@ import java.lang.reflect.RecordComponent;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
-import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
+import uk.gov.justice.laa.dstew.access.applicationcontent.Proceeding;
+import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMeritsDecision;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionCommand;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeDecisionProceeding;
@@ -28,6 +29,7 @@ import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
 import uk.gov.justice.laa.dstew.access.exception.ApplicationCreationConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ApplicationVersionConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
+import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 
 /** Unit tests for {@link ApplicationDecider}. */
@@ -274,7 +276,7 @@ class ApplicationDeciderTest {
     ApplicationState state = new ApplicationState();
     UUID applicationId = UUID.randomUUID();
     ApplicationCreationDetails details = minimalDetails();
-    String fingerprint = ApplicationDataStore.fingerprint("{}");
+    String fingerprint = PayloadFingerprint.compute("{}");
 
     List<Object> events =
         ApplicationDecider.decideCreate(state, applicationId, 1, fingerprint, details, 0L);
@@ -287,12 +289,16 @@ class ApplicationDeciderTest {
     assertThat(event.schemaVersion()).isEqualTo(1);
     assertThat(event.applicationDataVersion()).isEqualTo(0L);
     assertThat(event.officeCode()).isEqualTo("1A001B");
+    assertThat(event.proceedingIds())
+        .isEqualTo(details.proceedings().stream().map(Proceeding::getId).toList());
+    assertThat(event.content().proceedings()).isEqualTo(details.proceedings());
+    assertThat(event.content().provider()).isEqualTo(details.provider());
   }
 
   @Test
   void givenExistingStateWithMatchingFingerprint_whenDecideCreate_thenReturnsEmptyList() {
     UUID applicationId = UUID.randomUUID();
-    String fingerprint = ApplicationDataStore.fingerprint("{}");
+    String fingerprint = PayloadFingerprint.compute("{}");
     ApplicationState state = stateAfterCreate(applicationId, fingerprint, 1);
 
     List<Object> events =
@@ -304,9 +310,9 @@ class ApplicationDeciderTest {
   @Test
   void givenExistingStateWithDifferentFingerprint_whenDecideCreate_thenThrowsConflict() {
     UUID applicationId = UUID.randomUUID();
-    String originalFingerprint = ApplicationDataStore.fingerprint("{}");
+    String originalFingerprint = PayloadFingerprint.compute("{}");
     ApplicationState state = stateAfterCreate(applicationId, originalFingerprint, 1);
-    String differentFingerprint = ApplicationDataStore.fingerprint("{\"different\":true}");
+    String differentFingerprint = PayloadFingerprint.compute("{\"different\":true}");
 
     assertThatThrownBy(
             () ->
@@ -318,7 +324,7 @@ class ApplicationDeciderTest {
   @Test
   void givenExistingStateWithDifferentSchemaVersion_whenDecideCreate_thenThrowsConflict() {
     UUID applicationId = UUID.randomUUID();
-    String fingerprint = ApplicationDataStore.fingerprint("{}");
+    String fingerprint = PayloadFingerprint.compute("{}");
     ApplicationState state = stateAfterCreate(applicationId, fingerprint, 1);
 
     assertThatThrownBy(
@@ -331,7 +337,7 @@ class ApplicationDeciderTest {
     ApplicationState state = new ApplicationState();
     UUID applicationId = UUID.randomUUID();
     ApplicationCreationDetails details = minimalDetails();
-    String fingerprint = ApplicationDataStore.fingerprint("{}");
+    String fingerprint = PayloadFingerprint.compute("{}");
 
     List<Object> events =
         ApplicationDecider.decideCreate(state, applicationId, 1, fingerprint, details, 0L);
@@ -349,7 +355,10 @@ class ApplicationDeciderTest {
             "schemaVersion",
             "occurredAt",
             "potentialDuplicates",
-            "officeCode");
+            "officeCode",
+            "laaReference",
+            "proceedingIds",
+            "content");
   }
 
   // ── decideStartDraft / decideSubmitDraft ─────────────────────
@@ -358,29 +367,41 @@ class ApplicationDeciderTest {
   void givenEmptyState_whenDecideStartDraft_thenReturnsDraftStartedEvent() {
     ApplicationState state = new ApplicationState();
     UUID applicationId = UUID.randomUUID();
-    String fingerprint = ApplicationDataStore.fingerprint("{}");
+    String fingerprint = PayloadFingerprint.compute("{}");
 
-    List<Object> events =
-        ApplicationDecider.decideStartDraft(state, applicationId, 1, fingerprint, TIMESTAMP);
+    ApplicationDraftStartedEvent draft =
+        new ApplicationDraftStartedEvent(
+            applicationId,
+            1,
+            fingerprint,
+            TIMESTAMP,
+            null,
+            "APPLICATION_SUBMITTED",
+            "LAA-123",
+            Map.of("key", "value"),
+            List.of());
 
-    assertThat(events).hasSize(1);
-    assertThat(events.getFirst()).isInstanceOf(ApplicationDraftStartedEvent.class);
-    ApplicationDraftStartedEvent event = (ApplicationDraftStartedEvent) events.getFirst();
-    assertThat(event.applicationId()).isEqualTo(applicationId);
-    assertThat(event.schemaVersion()).isEqualTo(1);
-    assertThat(event.officeCode()).isNull();
-    assertThat(event.requestFingerprint()).isEqualTo(fingerprint);
-    assertThat(event.occurredAt()).isEqualTo(TIMESTAMP);
+    List<Object> events = ApplicationDecider.decideStartDraft(state, draft);
+
+    assertThat(events).containsExactly(draft);
+  }
+
+  @Test
+  void givenEmptyState_whenDecideStartDraftRetry_thenThrows() {
+    assertThatThrownBy(
+            () ->
+                ApplicationDecider.decideStartDraft(
+                    new ApplicationState(), 1, PayloadFingerprint.compute("{}")))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   @Test
   void givenDraftStateWithMatchingFingerprint_whenDecideStartDraft_thenReturnsEmptyList() {
     UUID applicationId = UUID.randomUUID();
-    String fingerprint = ApplicationDataStore.fingerprint("{}");
+    String fingerprint = PayloadFingerprint.compute("{}");
     ApplicationState state = stateAfterStartDraft(applicationId, fingerprint, 1);
 
-    List<Object> events =
-        ApplicationDecider.decideStartDraft(state, applicationId, 1, fingerprint, TIMESTAMP);
+    List<Object> events = ApplicationDecider.decideStartDraft(state, 1, fingerprint);
 
     assertThat(events).isEmpty();
   }
@@ -388,41 +409,32 @@ class ApplicationDeciderTest {
   @Test
   void givenDraftStateWithDifferentFingerprint_whenDecideStartDraft_thenThrowsConflict() {
     UUID applicationId = UUID.randomUUID();
-    String originalFingerprint = ApplicationDataStore.fingerprint("{}");
+    String originalFingerprint = PayloadFingerprint.compute("{}");
     ApplicationState state = stateAfterStartDraft(applicationId, originalFingerprint, 1);
-    String differentFingerprint = ApplicationDataStore.fingerprint("{\"different\":true}");
+    String differentFingerprint = PayloadFingerprint.compute("{\"different\":true}");
 
-    assertThatThrownBy(
-            () ->
-                ApplicationDecider.decideStartDraft(
-                    state, applicationId, 1, differentFingerprint, TIMESTAMP))
+    assertThatThrownBy(() -> ApplicationDecider.decideStartDraft(state, 1, differentFingerprint))
         .isInstanceOf(ApplicationCreationConflictException.class);
   }
 
   @Test
   void givenDraftStateWithDifferentSchemaVersion_whenDecideStartDraft_thenThrowsConflict() {
     UUID applicationId = UUID.randomUUID();
-    String fingerprint = ApplicationDataStore.fingerprint("{}");
+    String fingerprint = PayloadFingerprint.compute("{}");
     ApplicationState state = stateAfterStartDraft(applicationId, fingerprint, 1);
 
-    assertThatThrownBy(
-            () ->
-                ApplicationDecider.decideStartDraft(
-                    state, applicationId, 2, fingerprint, TIMESTAMP))
+    assertThatThrownBy(() -> ApplicationDecider.decideStartDraft(state, 2, fingerprint))
         .isInstanceOf(ApplicationCreationConflictException.class);
   }
 
   @Test
   void givenFullyCreatedState_whenDecideStartDraft_thenThrowsConflictEvenWithMatchingFingerprint() {
     UUID applicationId = UUID.randomUUID();
-    String fingerprint = ApplicationDataStore.fingerprint("{}");
+    String fingerprint = PayloadFingerprint.compute("{}");
     ApplicationState state = stateAfterCreate(applicationId, fingerprint, 1);
     state.status = "APPLICATION_SUBMITTED";
 
-    assertThatThrownBy(
-            () ->
-                ApplicationDecider.decideStartDraft(
-                    state, applicationId, 1, fingerprint, TIMESTAMP))
+    assertThatThrownBy(() -> ApplicationDecider.decideStartDraft(state, 1, fingerprint))
         .isInstanceOf(ApplicationCreationConflictException.class);
   }
 
@@ -430,7 +442,7 @@ class ApplicationDeciderTest {
   void givenDetails_whenDecideSubmitDraft_thenReturnsCreatedEventWithVersionZero() {
     UUID applicationId = UUID.randomUUID();
     ApplicationCreationDetails details = applicationCreationDetails(applicationId);
-    String fingerprint = ApplicationDataStore.fingerprint(details.serialisedRequest());
+    String fingerprint = PayloadFingerprint.compute("{}");
 
     ApplicationCreatedEvent event =
         ApplicationDecider.decideSubmitDraft(applicationId, 0L, fingerprint, details);
@@ -452,7 +464,7 @@ class ApplicationDeciderTest {
     ApplicationState state = stateAfterCreate(applicationId, "fp", 1);
     state.applicationVersion = 0L;
     state.applicationDataVersion = 0L;
-    ApplicationDataPayload current = payloadWithProceeding(applicationId, proceedingId);
+    state.proceedingIds.add(proceedingId);
     Instant occurredAt = Instant.parse("2026-07-19T10:00:00Z");
 
     ApplicationDecisionMadeEvent event =
@@ -465,16 +477,21 @@ class ApplicationDeciderTest {
                 "REFUSED",
                 List.of(new MakeDecisionProceeding(proceedingId, "REFUSED", "reason", "just")),
                 null,
-                "{}",
+                PayloadFingerprint.compute("{}"),
                 "desc",
-                occurredAt),
-            current);
+                occurredAt));
 
     assertThat(event.applicationId()).isEqualTo(applicationId);
     assertThat(event.applicationVersion()).isEqualTo(1L);
     assertThat(event.applicationDataVersion()).isEqualTo(1L);
     assertThat(event.overallDecision()).isEqualTo("REFUSED");
     assertThat(event.occurredAt()).isEqualTo(occurredAt);
+    assertThat(event.decisionRequestFingerprint()).isEqualTo(PayloadFingerprint.compute("{}"));
+    assertThat(event.meritsDecisions())
+        .isEqualTo(
+            Map.of(proceedingId, new ApplicationMeritsDecision("REFUSED", "reason", "just")));
+    assertThat(event.certificate()).isNull();
+    assertThat(event.eventDescription()).isEqualTo("desc");
   }
 
   @Test
@@ -490,12 +507,12 @@ class ApplicationDeciderTest {
             "REFUSED",
             List.of(new MakeDecisionProceeding(UUID.randomUUID(), "REFUSED", "r", "just")),
             null,
-            "{}",
+            PayloadFingerprint.compute("{}"),
             null,
             TIMESTAMP);
-    ApplicationDataPayload current = payloadWithProceeding(applicationId, UUID.randomUUID());
+    state.proceedingIds.add(UUID.randomUUID());
 
-    assertThatThrownBy(() -> ApplicationDecider.decideDecision(state, command, current))
+    assertThatThrownBy(() -> ApplicationDecider.decideDecision(state, command))
         .isInstanceOf(ApplicationVersionConflictException.class);
   }
 
@@ -505,10 +522,18 @@ class ApplicationDeciderTest {
     ApplicationState state = stateAfterCreate(applicationId, "fp", 1);
     MakeApplicationDecisionCommand command =
         new MakeApplicationDecisionCommand(
-            applicationId, null, 0L, "REFUSED", List.of(), null, "{}", null, TIMESTAMP);
-    ApplicationDataPayload current = payloadWithProceeding(applicationId, UUID.randomUUID());
+            applicationId,
+            null,
+            0L,
+            "REFUSED",
+            List.of(),
+            null,
+            PayloadFingerprint.compute("{}"),
+            null,
+            TIMESTAMP);
+    state.proceedingIds.add(UUID.randomUUID());
 
-    assertThatThrownBy(() -> ApplicationDecider.decideDecision(state, command, current))
+    assertThatThrownBy(() -> ApplicationDecider.decideDecision(state, command))
         .isInstanceOf(ValidationException.class);
   }
 
@@ -525,12 +550,12 @@ class ApplicationDeciderTest {
             "GRANTED",
             List.of(new MakeDecisionProceeding(proceedingId, "GRANTED", "r", "just")),
             null, // missing certificate
-            "{}",
+            PayloadFingerprint.compute("{}"),
             null,
             TIMESTAMP);
-    ApplicationDataPayload current = payloadWithProceeding(applicationId, proceedingId);
+    state.proceedingIds.add(proceedingId);
 
-    assertThatThrownBy(() -> ApplicationDecider.decideDecision(state, command, current))
+    assertThatThrownBy(() -> ApplicationDecider.decideDecision(state, command))
         .isInstanceOf(ValidationException.class);
   }
 
@@ -548,12 +573,12 @@ class ApplicationDeciderTest {
             "REFUSED",
             List.of(new MakeDecisionProceeding(unknownProceedingId, "REFUSED", "r", "just")),
             null,
-            "{}",
+            PayloadFingerprint.compute("{}"),
             null,
             TIMESTAMP);
-    ApplicationDataPayload current = payloadWithProceeding(applicationId, knownProceedingId);
+    state.proceedingIds.add(knownProceedingId);
 
-    assertThatThrownBy(() -> ApplicationDecider.decideDecision(state, command, current))
+    assertThatThrownBy(() -> ApplicationDecider.decideDecision(state, command))
         .isInstanceOf(ResourceNotFoundException.class);
   }
 
@@ -572,12 +597,12 @@ class ApplicationDeciderTest {
             "REFUSED",
             List.of(proceeding, proceeding),
             null,
-            "{}",
+            PayloadFingerprint.compute("{}"),
             null,
             TIMESTAMP);
-    ApplicationDataPayload current = payloadWithProceeding(applicationId, proceedingId);
+    state.proceedingIds.add(proceedingId);
 
-    assertThatThrownBy(() -> ApplicationDecider.decideDecision(state, command, current))
+    assertThatThrownBy(() -> ApplicationDecider.decideDecision(state, command))
         .isInstanceOf(ValidationException.class);
   }
 
@@ -593,7 +618,15 @@ class ApplicationDeciderTest {
     ApplicationDecider.validateManualDecisionAssignment(
         state,
         new MakeApplicationDecisionCommand(
-            applicationId, caseworkerId, 0L, "REFUSED", List.of(), null, "{}", null, TIMESTAMP));
+            applicationId,
+            caseworkerId,
+            0L,
+            "REFUSED",
+            List.of(),
+            null,
+            PayloadFingerprint.compute("{}"),
+            null,
+            TIMESTAMP));
   }
 
   @Test
@@ -615,7 +648,7 @@ class ApplicationDeciderTest {
                         "REFUSED",
                         List.of(),
                         null,
-                        "{}",
+                        PayloadFingerprint.compute("{}"),
                         null,
                         TIMESTAMP)))
         .isInstanceOf(WorkItemAssignmentConflictException.class);
@@ -631,11 +664,12 @@ class ApplicationDeciderTest {
 
     NoteCreatedEvent event =
         ApplicationDecider.decideNote(
-            state, new CreateNoteCommand(applicationId, "My note", "{}", TIMESTAMP));
+            state, new CreateNoteCommand(applicationId, "My note", TIMESTAMP));
 
     assertThat(event.applicationId()).isEqualTo(applicationId);
     assertThat(event.applicationDataVersion()).isEqualTo(1L);
     assertThat(event.occurredAt()).isEqualTo(TIMESTAMP);
+    assertThat(event.noteText()).isEqualTo("My note");
   }
 
   // ── validateGranted ────────────────────────────────────────────────────────────
@@ -714,41 +748,7 @@ class ApplicationDeciderTest {
         null,
         null,
         List.of(),
-        "{}",
         Instant.parse("2026-07-15T08:00:00Z"),
         List.of());
-  }
-
-  private static ApplicationDataPayload payloadWithProceeding(
-      UUID applicationId, UUID proceedingId) {
-    ApplicationCreationDetails details =
-        new ApplicationCreationDetails(
-            "APPLICATION_SUBMITTED",
-            "LAA-123",
-            null,
-            uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationProvider.builder()
-                .officeCode("1A001B")
-                .build(),
-            null,
-            1,
-            Instant.parse("2026-07-14T12:30:00Z"),
-            false,
-            null,
-            null,
-            "MAT",
-            "KPBLW",
-            List.of(
-                uk.gov.justice.laa.dstew.access.applicationcontent.Proceeding.builder()
-                    .id(proceedingId)
-                    .leadProceeding(true)
-                    .description("Care order")
-                    .code("SE003")
-                    .categoryOfLawCode("MAT")
-                    .matterTypeCode("KPBLW")
-                    .build()),
-            "{}",
-            Instant.parse("2026-07-15T08:00:00Z"),
-            List.of());
-    return ApplicationDataPayload.from(details);
   }
 }

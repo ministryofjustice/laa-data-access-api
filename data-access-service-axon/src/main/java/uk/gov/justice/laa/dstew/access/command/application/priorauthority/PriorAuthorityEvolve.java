@@ -2,6 +2,8 @@ package uk.gov.justice.laa.dstew.access.command.application.priorauthority;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
+import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.decision.PriorAuthorityDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssigned;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
@@ -20,14 +22,30 @@ public final class PriorAuthorityEvolve {
     state.schemaVersion = event.schemaVersion();
     state.submitted = false;
     state.decided = false;
+    state.draftContent = event.content();
+    state.draftModifiedAt = event.occurredAt();
   }
 
-  /** Applies a {@link PriorAuthoritySubmittedEvent} to the given state. */
+  /** Applies a {@link PriorAuthorityDraftUpdatedEvent}, replacing the draft content. */
+  public static void apply(PriorAuthorityState state, PriorAuthorityDraftUpdatedEvent event) {
+    state.draftContent = event.content();
+    state.draftModifiedAt = event.occurredAt();
+  }
+
+  /**
+   * Applies a {@link PriorAuthoritySubmittedEvent}: the submitted content replaces the draft,
+   * keeping the retained draft document filenames, as version 0 of {@code prior_authority_data}
+   * does.
+   */
   public static void apply(PriorAuthorityState state, PriorAuthoritySubmittedEvent event) {
     state.priorAuthorityId = event.priorAuthorityId();
     state.applicationId = event.applicationId();
     state.priorAuthorityType = event.priorAuthorityType();
     state.billingType = event.billingType();
+    state.submission = submittedContent(state, event);
+    state.draftContent = null;
+    state.draftModifiedAt = null;
+    state.documentFilenames.clear();
     state.schemaVersion = event.schemaVersion();
     state.dataVersion = event.dataVersion();
     state.submitted = true;
@@ -42,6 +60,18 @@ public final class PriorAuthorityEvolve {
     state.dataVersion = event.dataVersion();
     state.submitted = true;
     state.decided = true;
+    if (state.submission != null) {
+      state.submission =
+          state.submission.withDecision(
+              new PriorAuthorityDataPayload.DecisionDetails(
+                  event.overallDecision(),
+                  event.decisionJustification(),
+                  event.amountGranted(),
+                  event.dateGranted(),
+                  event.expertFee(),
+                  event.disbursementInformation(),
+                  event.apportionmentInformation()));
+    }
   }
 
   /** Applies a generic direct PA assignment. */
@@ -69,6 +99,7 @@ public final class PriorAuthorityEvolve {
             event.sourceService(),
             false,
             event.fileSuffix()));
+    state.documentFilenames.put(event.documentId(), event.originalFilename());
   }
 
   /** Applies a {@link PriorAuthorityDocumentDeletedEvent} to the given state. */
@@ -78,15 +109,32 @@ public final class PriorAuthorityEvolve {
             document.documentId().equals(event.documentId())
                 ? document.withDeleted(true)
                 : document);
+    state.documentFilenames.remove(event.documentId());
   }
 
   /** Applies a {@link PriorAuthorityDocumentTypeUpdatedEvent} to the given state. */
   public static void apply(
       PriorAuthorityState state, PriorAuthorityDocumentTypeUpdatedEvent event) {
+    state.draftModifiedAt = event.occurredAt();
     state.uploadedDocuments.replaceAll(
         document ->
             document.documentId().equals(event.documentId())
                 ? document.withDocumentType(event.documentType())
                 : document);
+  }
+
+  private static @Nullable PriorAuthorityDataPayload submittedContent(
+      PriorAuthorityState state, PriorAuthoritySubmittedEvent event) {
+    if (event.content() == null) {
+      return null;
+    }
+    return new PriorAuthorityDataPayload(
+        event.priorAuthorityId(),
+        event.applicationId(),
+        event.content(),
+        event.occurredAt(),
+        null,
+        state.officeCode,
+        state.retainedFilenames());
   }
 }

@@ -49,6 +49,13 @@ Publication is intentionally best-effort and has no producer outbox or retry. An
 logged with `eventId`, `applicationId`, and `correlationId`; it does not roll back the committed
 Application. SNS-to-SQS delivery is at least once, so consumers must remain idempotent.
 
+Consumers read the Application back as soon as they receive the event.
+`GET /api/v0/applications/{id}` is answered from the sourced aggregate, so it returns the submitted
+Application once the command has committed. The after-commit callback still waits (up to
+`application.projection.timeout`, default 5s) for the Application projection to reflect the
+submission before publishing, so list and search views also include it. If the wait times out, the
+event is still published and a warning is logged.
+
 ## Authentication and configuration
 
 The AWS client follows the same mechanism as `laa-data-claims-event-service`: Spring Cloud AWS

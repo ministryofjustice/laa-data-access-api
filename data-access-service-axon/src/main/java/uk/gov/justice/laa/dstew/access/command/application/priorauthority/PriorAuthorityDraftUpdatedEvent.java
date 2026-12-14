@@ -5,27 +5,32 @@ import java.util.Set;
 import java.util.UUID;
 import org.axonframework.eventsourcing.annotation.EventTag;
 import org.axonframework.messaging.eventhandling.annotation.Event;
+import org.jspecify.annotations.Nullable;
 import uk.gov.justice.laa.dstew.access.command.GenesisScoped;
+import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityContent;
+import uk.gov.justice.laa.dstew.access.eventcontent.RedactedEventString;
+import uk.gov.justice.laa.dstew.access.eventcontent.RetainedField;
 
 /**
- * Persisted event emitted on every prior-authority draft-body mutation.
- *
- * <p>A thin, PII-free pointer carrying no draft content. Its sole purpose is to route every draft
- * write through the aggregate's per-stream optimistic-concurrency gate, so concurrent writers
- * (draft edit vs document upload, or edit vs edit) serialise and retry-converge instead of silently
- * last-write-wins dropping a change.
- *
- * <p>Plain {@code @Event} keeps the stored type name as the fully qualified class name, as before.
+ * Persisted event emitted on every prior-authority draft-body update. Carries the full replacement
+ * draft content as erasable event content, so the aggregate folds the current draft from its own
+ * stream. Routing every draft write through the aggregate also serialises concurrent writers.
  */
-@Event
+@Event(namespace = "access", name = "PriorAuthorityDraftUpdated")
 public record PriorAuthorityDraftUpdatedEvent(
-    @EventTag(key = "PriorAuthorityAggregate") UUID priorAuthorityId,
-    UUID parentApplicationId,
-    Instant occurredAt)
+    @RetainedField @EventTag(key = "PriorAuthorityAggregate") UUID priorAuthorityId,
+    @RetainedField UUID parentApplicationId,
+    @RetainedField Instant occurredAt,
+    @Nullable PriorAuthorityContent content)
     implements GenesisScoped {
 
   @Override
   public Set<UUID> genesisIds() {
     return GenesisScoped.ids(parentApplicationId);
+  }
+
+  @Override
+  public String toString() {
+    return RedactedEventString.of(this);
   }
 }

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.sql.SQLException;
+import org.axonframework.eventsourcing.eventstore.AppendEventsTransactionRejectedException;
 import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
 import org.axonframework.modelling.ConcurrencyException;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import uk.gov.justice.laa.dstew.access.exception.ConcurrentWriteConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 
 class RetryingCommandDispatcherTest {
@@ -130,17 +132,33 @@ class RetryingCommandDispatcherTest {
   }
 
   @Test
-  void givenOptimisticLockingRetryAlsoFails_whenDispatch_thenRethrowsSecondWithFirstSuppressed() {
+  void givenConcurrentWriteRetryAlsoFails_whenDispatch_thenThrowsConflictCausedBySecondFailure() {
     OptimisticLockingFailureException first =
         new OptimisticLockingFailureException("first stale draft version");
-    OptimisticLockingFailureException retry =
-        new OptimisticLockingFailureException("second stale draft version");
+    AppendEventsTransactionRejectedException retry =
+        new AppendEventsTransactionRejectedException("second concurrent append");
     when(commandGateway.sendAndWait(command)).thenThrow(first).thenThrow(retry);
 
     assertThatThrownBy(() -> dispatcher.dispatch(command))
-        .isSameAs(retry)
-        .satisfies(failure -> assertThat(failure.getSuppressed()).containsExactly(first));
+        .isInstanceOf(ConcurrentWriteConflictException.class)
+        .hasCause(retry)
+        .satisfies(
+            failure -> {
+              assertThat(failure.getCause().getSuppressed()).containsExactly(first);
+              assertThat(RetryingCommandDispatcher.isRetryableConcurrentWrite(failure)).isTrue();
+            });
     verify(commandGateway, times(2)).sendAndWait(command);
+  }
+
+  @Test
+  void givenNestedDispatcherAlreadyRaisedConflict_whenRetryFails_thenRethrowsItUnwrapped() {
+    ConcurrentWriteConflictException inner =
+        new ConcurrentWriteConflictException(new ConcurrencyException("inner"));
+    when(commandGateway.sendAndWait(command))
+        .thenThrow(new ConcurrencyException("first"))
+        .thenThrow(inner);
+
+    assertThatThrownBy(() -> dispatcher.dispatch(command)).isSameAs(inner);
   }
 
   @Test

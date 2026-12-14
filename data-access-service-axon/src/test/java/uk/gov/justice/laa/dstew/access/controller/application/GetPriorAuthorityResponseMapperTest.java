@@ -80,12 +80,13 @@ class GetPriorAuthorityResponseMapperTest {
         PriorAuthorityResult.builder()
             .priorAuthorityId(priorAuthorityId)
             .applicationId(applicationId)
+            .officeCode("1A001B")
             .justification("Expert is required")
             .status("SUBMITTED")
             .submittedAt(submittedAt)
             .decisionDetails(
                 new PriorAuthorityDataPayload.DecisionDetails(
-                    "GRANTED", "Decision recorded", null, null, null, null, null, "{}"))
+                    "GRANTED", "Decision recorded", null, null, null, null, null))
             .priorAuthorityType(PriorAuthorityType.EXPERT)
             .expertDetails(
                 new ExpertDetails(
@@ -105,6 +106,7 @@ class GetPriorAuthorityResponseMapperTest {
 
     assertThat(response.getPriorAuthorityId()).isEqualTo(priorAuthorityId);
     assertThat(response.getApplicationId()).isEqualTo(applicationId);
+    assertThat(response.getOfficeCode()).isEqualTo("1A001B");
     assertThat(response.getSubmittedAt()).isEqualTo(submittedAt.atOffset(ZoneOffset.UTC));
     assertThat(response.getPriorAuthorityType().getValue()).isEqualTo("EXPERT");
     assertThat(response.getStatus()).isEqualTo(PriorAuthorityResponse.StatusEnum.SUBMITTED);
@@ -207,7 +209,7 @@ class GetPriorAuthorityResponseMapperTest {
             .applicationId(UUID.randomUUID())
             .decisionDetails(
                 new PriorAuthorityDataPayload.DecisionDetails(
-                    "   ", null, null, null, null, null, null, "{}"))
+                    "   ", null, null, null, null, null, null))
             .build();
     PriorAuthorityResult invalidDecisionResult =
         PriorAuthorityResult.builder()
@@ -216,7 +218,7 @@ class GetPriorAuthorityResponseMapperTest {
             .status("SUBMITTED")
             .decisionDetails(
                 new PriorAuthorityDataPayload.DecisionDetails(
-                    "NOT_A_REAL_DECISION", null, null, null, null, null, null, "{}"))
+                    "NOT_A_REAL_DECISION", null, null, null, null, null, null))
             .build();
 
     var blankResponse = mapper.toResponse(blankDecisionResult);
@@ -244,15 +246,15 @@ class GetPriorAuthorityResponseMapperTest {
                     BigDecimal.valueOf(99.99),
                     decisionDate,
                     ExpertFeeInformation.builder()
-                        .newFixedRateAmount(BigDecimal.valueOf(250))
-                        .newHourlyRateAmount(BigDecimal.valueOf(175))
+                        .grantedFixedRateAmount(BigDecimal.valueOf(250))
+                        .grantedHourlyRateAmount(BigDecimal.valueOf(175))
                         .grantedTime(new TimeRequested(3, 15))
+                        .grantedTotalAmount(BigDecimal.valueOf(568.75))
                         .build(),
-                    DisbursementInformation.builder().newAmount(BigDecimal.valueOf(50)).build(),
+                    DisbursementInformation.builder().grantedAmount(BigDecimal.valueOf(50)).build(),
                     ApportionmentInformation.builder()
-                        .newClientShareAmount(BigDecimal.valueOf(25))
-                        .build(),
-                    "{}"))
+                        .grantedClientShareAmount(BigDecimal.valueOf(25))
+                        .build()))
             .uploadedDocuments(
                 List.of(
                     new DocumentMetadata(
@@ -289,20 +291,24 @@ class GetPriorAuthorityResponseMapperTest {
     assertThat(response.getDecisionDetails().getAmountGranted()).isEqualByComparingTo("99.99");
     assertThat(response.getDecisionDetails().getDateGranted())
         .isEqualTo(decisionDate.atOffset(ZoneOffset.UTC));
-    assertThat(response.getDecisionDetails().getExpert().getNewFixedRateAmount())
+    assertThat(response.getDecisionDetails().getExpert().getGrantedFixedRateAmount())
         .isEqualByComparingTo("250");
-    assertThat(response.getDecisionDetails().getExpert().getNewHourlyRateAmount())
+    assertThat(response.getDecisionDetails().getExpert().getGrantedHourlyRateAmount())
         .isEqualByComparingTo("175");
     assertThat(response.getDecisionDetails().getExpert().getGrantedTime().getHours()).isEqualTo(3);
     assertThat(response.getDecisionDetails().getExpert().getGrantedTime().getMinutes())
         .isEqualTo(15);
+    assertThat(response.getDecisionDetails().getExpert().getGrantedTotalAmount())
+        .isEqualByComparingTo("568.75");
+    assertThat(response.getExpertDetails().getExpertCosts().getTotalAmount())
+        .isEqualByComparingTo("300");
     assertThat(response.getExpertDetails().getExpertCosts().getTimeRequested().getHours())
         .isEqualTo(2);
     assertThat(response.getExpertDetails().getExpertCosts().getTimeRequested().getMinutes())
         .isEqualTo(30);
-    assertThat(response.getDecisionDetails().getDisbursement().getNewAmount())
+    assertThat(response.getDecisionDetails().getDisbursement().getGrantedAmount())
         .isEqualByComparingTo("50");
-    assertThat(response.getDecisionDetails().getApportionment().getClientShareAmount())
+    assertThat(response.getDecisionDetails().getApportionment().getGrantedClientShareAmount())
         .isEqualByComparingTo("25");
     assertThat(response.getUploadedDocuments()).hasSize(1);
     assertThat(response.getUploadedDocuments().getFirst().getDocumentType()).isNull();
@@ -319,15 +325,15 @@ class GetPriorAuthorityResponseMapperTest {
                     "Decision recorded",
                     null,
                     null,
-                    ExpertFeeInformation.builder().newHourlyRateAmount(BigDecimal.TEN).build(),
+                    ExpertFeeInformation.builder().grantedHourlyRateAmount(BigDecimal.TEN).build(),
                     null,
-                    null,
-                    "{}"))
+                    null))
             .build();
 
     var response = mapper.toResponse(result);
 
     assertThat(response.getDecisionDetails().getExpert().getGrantedTime()).isNull();
+    assertThat(response.getDecisionDetails().getExpert().getGrantedTotalAmount()).isNull();
   }
 
   @Test
@@ -402,7 +408,7 @@ class GetPriorAuthorityResponseMapperTest {
             .status("DECIDED")
             .decisionDetails(
                 new PriorAuthorityDataPayload.DecisionDetails(
-                    null, null, null, null, null, null, null, "{}"))
+                    null, null, null, null, null, null, null))
             .build();
 
     var response = mapper.toResponse(result);

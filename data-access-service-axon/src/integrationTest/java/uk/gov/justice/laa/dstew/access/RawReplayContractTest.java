@@ -38,6 +38,7 @@ import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /**
  * Contract test: verifies that events stored in {@code domain_event_entry} can be deserialised with
@@ -116,14 +117,11 @@ class RawReplayContractTest {
   void givenCreatedApplication_whenEventsReplayedFromJdbcWithoutAxon_thenStateMatchesOriginal()
       throws Exception {
     UUID applicationId = UUID.randomUUID();
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class);
-
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate,
+        "http://localhost:" + port,
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
 
     // Poll until the event is persisted (projection may be async but event storage is synchronous).
     List<Map<String, Object>> rows =
@@ -162,18 +160,18 @@ class RawReplayContractTest {
   private void dispatchEvent(ApplicationState state, String payloadType, byte[] payload)
       throws Exception {
     switch (payloadType) {
-      case "uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent" ->
+      case "access.ApplicationDraftStarted" ->
           ApplicationEvolve.apply(
               state, objectMapper.readValue(payload, ApplicationDraftStartedEvent.class));
-      case "uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent" ->
+      case "access.ApplicationCreated" ->
           ApplicationEvolve.apply(
               state, objectMapper.readValue(payload, ApplicationCreatedEvent.class));
-      case "uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent" ->
+      case "access.ApplicationDecisionMade" ->
           ApplicationEvolve.apply(
               state, objectMapper.readValue(payload, ApplicationDecisionMadeEvent.class));
-      case "uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent" ->
+      case "access.NoteCreated" ->
           ApplicationEvolve.apply(state, objectMapper.readValue(payload, NoteCreatedEvent.class));
-      case "uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent" ->
+      case "access.ApplicationDocumentUploaded" ->
           ApplicationEvolve.apply(
               state, objectMapper.readValue(payload, ApplicationDocumentUploadedEvent.class));
       default -> throw new IllegalArgumentException("Unknown event type: " + payloadType);

@@ -4,7 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationContentParser;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ParsedAppContentDetails;
@@ -17,22 +17,11 @@ import uk.gov.justice.laa.dstew.access.validation.ValidationException;
  * creation.
  */
 @Component
+@RequiredArgsConstructor
 public class ApplicationCreationDetailsFactory {
 
   private final ApplicationContentParser applicationContentParser;
   private final Clock clock;
-
-  /** Creates the factory using the system UTC clock. */
-  @Autowired
-  public ApplicationCreationDetailsFactory(ApplicationContentParser applicationContentParser) {
-    this(applicationContentParser, Clock.systemUTC());
-  }
-
-  ApplicationCreationDetailsFactory(
-      ApplicationContentParser applicationContentParser, Clock clock) {
-    this.applicationContentParser = applicationContentParser;
-    this.clock = clock;
-  }
 
   /** Parses the command payload into creation details. */
   public ApplicationCreationDetails prepare(CreateApplicationCommand command) {
@@ -40,7 +29,6 @@ public class ApplicationCreationDetailsFactory {
         command.status(),
         command.laaReference(),
         command.applicationContent(),
-        command.serialisedRequest(),
         command.schemaVersion(),
         command.potentialDuplicates());
   }
@@ -54,10 +42,8 @@ public class ApplicationCreationDetailsFactory {
       String status,
       String laaReference,
       Map<String, Object> applicationContent,
-      String serialisedRequest,
       int schemaVersion) {
-    return prepare(
-        status, laaReference, applicationContent, serialisedRequest, schemaVersion, List.of());
+    return prepare(status, laaReference, applicationContent, schemaVersion, List.of());
   }
 
   /**
@@ -69,12 +55,10 @@ public class ApplicationCreationDetailsFactory {
       String status,
       String laaReference,
       Map<String, Object> applicationContent,
-      String serialisedRequest,
       int schemaVersion,
       List<PotentialDuplicate> potentialDuplicates) {
     ParsedAppContentDetails parsed = applicationContentParser.parse(applicationContent);
-    return toCreationDetails(
-        status, laaReference, serialisedRequest, schemaVersion, parsed, potentialDuplicates);
+    return toCreationDetails(status, laaReference, schemaVersion, parsed, potentialDuplicates);
   }
 
   /**
@@ -91,7 +75,6 @@ public class ApplicationCreationDetailsFactory {
   private ApplicationCreationDetails toCreationDetails(
       String status,
       String laaReference,
-      String serialisedRequest,
       int schemaVersion,
       ParsedAppContentDetails parsed,
       List<PotentialDuplicate> potentialDuplicates) {
@@ -109,7 +92,6 @@ public class ApplicationCreationDetailsFactory {
         parsed.categoryOfLawCode(),
         parsed.matterTypeCode(),
         parsed.proceedings(),
-        serialisedRequest,
         Instant.now(clock),
         potentialDuplicates);
   }

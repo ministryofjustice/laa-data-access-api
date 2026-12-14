@@ -131,7 +131,7 @@ class PriorAuthorityCreationWorkflowTest {
         new PriorAuthorityCreationWorkflow(
                 client,
                 new PriorAuthorityRequestFactory(),
-                new ApplicationRequestFactory(42L, "1A234B"),
+                new ApplicationRequestFactory(42L, List.of("1A234B")),
                 new DecisionRequestFactory())
             .createSubmitted(1, PriorAuthorityTypeSelector.EXPERT);
 

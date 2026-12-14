@@ -16,4 +16,10 @@ public interface ApplicationReadRepository
 
   /** Returns whether the Application's submission has been projected; always queries the table. */
   boolean existsByApplicationIdAndSubmittedAtIsNotNull(UUID applicationId);
+
+  /**
+   * Returns whether the projection has reached the Application version; always queries the table.
+   */
+  boolean existsByApplicationIdAndApplicationVersionGreaterThanEqual(
+      UUID applicationId, long applicationVersion);
 }

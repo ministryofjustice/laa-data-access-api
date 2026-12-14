@@ -69,6 +69,18 @@ public class ProjectionReadinessGateway {
    */
   public boolean awaitProjection(Object readinessQuery, Runnable action) {
     action.run();
+    return awaitProjection(readinessQuery);
+  }
+
+  /**
+   * Polls the Boolean {@code readinessQuery} until it returns {@code true}, for work that has
+   * already committed.
+   *
+   * @return {@code true} when the projection is ready within the configured timeout; {@code false}
+   *     when the timeout expires.
+   * @throws IllegalStateException when the wait is interrupted (the interrupt flag is restored).
+   */
+  public boolean awaitProjection(Object readinessQuery) {
     long startNanos = System.nanoTime();
     long deadlineNanos = startNanos + timeout.toNanos();
     long pollIntervalNanos = INITIAL_POLL_INTERVAL.toNanos();

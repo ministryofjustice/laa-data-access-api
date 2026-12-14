@@ -5,11 +5,16 @@ import java.util.Set;
 import java.util.UUID;
 import org.axonframework.eventsourcing.annotation.EventTag;
 import org.axonframework.messaging.eventhandling.annotation.Event;
+import org.jspecify.annotations.Nullable;
 import uk.gov.justice.laa.dstew.access.command.GenesisScoped;
+import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityContent;
+import uk.gov.justice.laa.dstew.access.eventcontent.RedactedEventString;
+import uk.gov.justice.laa.dstew.access.eventcontent.RetainedField;
 
 /**
- * Thin-pointer event emitted when a Prior Authority draft is submitted. Contains no personal data —
- * PII remains in the prior_authority_data table at the referenced dataVersion.
+ * Event emitted when a Prior Authority draft is submitted. It carries the submitted content as
+ * erasable content; the same content is still written as version 0 of {@code prior_authority_data}
+ * for the existing read paths.
  *
  * <p>{@code applicationDataVersion} pins the parent application's immutable data version as it
  * stood when the PA was submitted, so the work-list projection can hydrate parent-application
@@ -18,16 +23,17 @@ import uk.gov.justice.laa.dstew.access.command.GenesisScoped;
  * absent is normalised to {@code 0L} — the parent application's original data version, which always
  * exists.
  */
-@Event
+@Event(namespace = "access", name = "PriorAuthoritySubmitted")
 public record PriorAuthoritySubmittedEvent(
-    @EventTag(key = "PriorAuthorityAggregate") UUID priorAuthorityId,
-    UUID applicationId,
-    String priorAuthorityType,
-    int schemaVersion,
-    long dataVersion,
-    Long applicationDataVersion,
-    Instant occurredAt,
-    String billingType)
+    @RetainedField @EventTag(key = "PriorAuthorityAggregate") UUID priorAuthorityId,
+    @RetainedField UUID applicationId,
+    @RetainedField(nullable = true) String priorAuthorityType,
+    @RetainedField int schemaVersion,
+    @RetainedField long dataVersion,
+    @RetainedField(nullable = true) Long applicationDataVersion,
+    @RetainedField Instant occurredAt,
+    @RetainedField(nullable = true) String billingType,
+    @Nullable PriorAuthorityContent content)
     implements GenesisScoped {
 
   /** Normalises a missing (pre-field) {@code applicationDataVersion} to {@code 0L}. */
@@ -37,8 +43,35 @@ public record PriorAuthoritySubmittedEvent(
     }
   }
 
+  /** Creates the event without submitted content, as though the content had been erased. */
+  public PriorAuthoritySubmittedEvent(
+      UUID priorAuthorityId,
+      UUID applicationId,
+      String priorAuthorityType,
+      int schemaVersion,
+      long dataVersion,
+      Long applicationDataVersion,
+      Instant occurredAt,
+      String billingType) {
+    this(
+        priorAuthorityId,
+        applicationId,
+        priorAuthorityType,
+        schemaVersion,
+        dataVersion,
+        applicationDataVersion,
+        occurredAt,
+        billingType,
+        null);
+  }
+
   @Override
   public Set<UUID> genesisIds() {
     return GenesisScoped.ids(applicationId);
+  }
+
+  @Override
+  public String toString() {
+    return RedactedEventString.of(this);
   }
 }

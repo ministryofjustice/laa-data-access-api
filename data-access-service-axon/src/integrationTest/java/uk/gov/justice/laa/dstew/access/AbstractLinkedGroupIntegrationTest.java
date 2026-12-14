@@ -28,6 +28,8 @@ import uk.gov.justice.laa.dstew.access.model.ManualOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.model.WorkListAssignRequest;
 import uk.gov.justice.laa.dstew.access.model.WorkListAssignResponse;
 import uk.gov.justice.laa.dstew.access.model.WorkListUnassignRequest;
+import uk.gov.justice.laa.dstew.access.testutils.EventTypeNames;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.version.VersionToken;
 
 /** Shared HTTP and database helpers for linked-group integration tests. */
@@ -60,10 +62,7 @@ public abstract class AbstractLinkedGroupIntegrationTest extends BaseIntegration
     content.put("provider", provider);
     request.setApplicationContent(content);
 
-    var created =
-        restTemplate.postForEntity(
-            url("/api/v0/applications"), new HttpEntity<>(request, headers()), Void.class);
-    assertThat(created.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    SubmittedApplicationFixture.create(restTemplate, url(""), headers(), request);
     awaitRoute(applicationId, ApplicationGroupRouteKind.STANDALONE);
     return applicationId;
   }
@@ -206,7 +205,7 @@ public abstract class AbstractLinkedGroupIntegrationTest extends BaseIntegration
             """,
             Long.class,
             aggregateId.toString(),
-            eventType.getName()));
+            EventTypeNames.of(eventType)));
   }
 
   /** Adds a trigger that rejects event appends for {@code aggregateId}. */

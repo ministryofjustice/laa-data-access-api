@@ -13,10 +13,10 @@ import java.util.Set;
 import java.util.UUID;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
-import uk.gov.justice.laa.dstew.access.command.application.CreateApplicationUseCase;
-import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDraftStore;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionUseCase;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftUseCase;
+import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkApplicationCommand;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkApplicationUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkType;
@@ -26,7 +26,6 @@ import uk.gov.justice.laa.dstew.access.command.application.ready.RecordAutoGrant
 import uk.gov.justice.laa.dstew.access.command.worklist.assign.AssignWorkItemCommand;
 import uk.gov.justice.laa.dstew.access.command.worklist.assign.AssignWorkItemUseCase;
 import uk.gov.justice.laa.dstew.access.controller.application.AutoGrantOutcomeCommandMapper;
-import uk.gov.justice.laa.dstew.access.controller.application.CreateApplicationCommandMapper;
 import uk.gov.justice.laa.dstew.access.controller.application.CreateNoteCommandMapper;
 import uk.gov.justice.laa.dstew.access.controller.application.MakeDecisionCommandMapper;
 import uk.gov.justice.laa.dstew.access.controller.application.SaveApplicationDraftCommandMapper;
@@ -39,14 +38,17 @@ import uk.gov.justice.laa.dstew.access.model.DecisionStatus;
 import uk.gov.justice.laa.dstew.access.model.ManualOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationNotesResult;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModel;
+import uk.gov.justice.laa.dstew.access.query.application.ApplicationSubmissionProjectedQuery;
 import uk.gov.justice.laa.dstew.access.query.application.FindAllApplicationsQuery;
 import uk.gov.justice.laa.dstew.access.query.application.FindAllApplicationsResult;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuery;
 import uk.gov.justice.laa.dstew.access.query.application.FindNotesForApplicationQuery;
+import uk.gov.justice.laa.dstew.access.query.utils.security.UnrestrictedReadAccessScope;
 import uk.gov.justice.laa.dstew.access.query.worklist.WorkListItemReadModel;
 import uk.gov.justice.laa.dstew.access.query.worklist.WorkListItemReadRepository;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
 import uk.gov.justice.laa.dstew.access.testutils.GeneratedRequestFactory;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /**
  * Puts applications into known lifecycle states by dispatching real commands through the real use
@@ -69,56 +71,50 @@ class ApplicationStateSeeder {
 
   private final QueryGateway queryGateway;
   private final WorkListItemReadRepository workListItemReadRepository;
-  private final CreateApplicationUseCase createApplicationUseCase;
   private final RecordAutoGrantOutcomeUseCase recordAutoGrantOutcomeUseCase;
   private final AssignWorkItemUseCase assignWorkItemUseCase;
   private final MakeApplicationDecisionUseCase makeApplicationDecisionUseCase;
   private final CreateNoteUseCase createNoteUseCase;
   private final LinkApplicationUseCase linkApplicationUseCase;
-  private final CreateApplicationCommandMapper createApplicationCommandMapper;
   private final AutoGrantOutcomeCommandMapper autoGrantOutcomeCommandMapper;
   private final MakeDecisionCommandMapper makeDecisionCommandMapper;
   private final CreateNoteCommandMapper createNoteCommandMapper;
   private final CreateApplicationDraftUseCase createApplicationDraftUseCase;
+  private final SubmitApplicationDraftUseCase submitApplicationDraftUseCase;
   private final SaveApplicationDraftCommandMapper saveApplicationDraftCommandMapper;
-  private final ApplicationDraftStore applicationDraftStore;
   private final GeneratedRequestFactory requestFactory = new GeneratedRequestFactory("pact");
 
   ApplicationStateSeeder(
       QueryGateway queryGateway,
       WorkListItemReadRepository workListItemReadRepository,
-      CreateApplicationUseCase createApplicationUseCase,
       RecordAutoGrantOutcomeUseCase recordAutoGrantOutcomeUseCase,
       AssignWorkItemUseCase assignWorkItemUseCase,
       MakeApplicationDecisionUseCase makeApplicationDecisionUseCase,
       CreateNoteUseCase createNoteUseCase,
       LinkApplicationUseCase linkApplicationUseCase,
-      CreateApplicationCommandMapper createApplicationCommandMapper,
       AutoGrantOutcomeCommandMapper autoGrantOutcomeCommandMapper,
       MakeDecisionCommandMapper makeDecisionCommandMapper,
       CreateNoteCommandMapper createNoteCommandMapper,
       CreateApplicationDraftUseCase createApplicationDraftUseCase,
-      SaveApplicationDraftCommandMapper saveApplicationDraftCommandMapper,
-      ApplicationDraftStore applicationDraftStore) {
+      SubmitApplicationDraftUseCase submitApplicationDraftUseCase,
+      SaveApplicationDraftCommandMapper saveApplicationDraftCommandMapper) {
     this.queryGateway = queryGateway;
     this.workListItemReadRepository = workListItemReadRepository;
-    this.createApplicationUseCase = createApplicationUseCase;
     this.recordAutoGrantOutcomeUseCase = recordAutoGrantOutcomeUseCase;
     this.assignWorkItemUseCase = assignWorkItemUseCase;
     this.makeApplicationDecisionUseCase = makeApplicationDecisionUseCase;
     this.createNoteUseCase = createNoteUseCase;
     this.linkApplicationUseCase = linkApplicationUseCase;
-    this.createApplicationCommandMapper = createApplicationCommandMapper;
     this.autoGrantOutcomeCommandMapper = autoGrantOutcomeCommandMapper;
     this.makeDecisionCommandMapper = makeDecisionCommandMapper;
     this.createNoteCommandMapper = createNoteCommandMapper;
     this.createApplicationDraftUseCase = createApplicationDraftUseCase;
+    this.submitApplicationDraftUseCase = submitApplicationDraftUseCase;
     this.saveApplicationDraftCommandMapper = saveApplicationDraftCommandMapper;
-    this.applicationDraftStore = applicationDraftStore;
   }
 
   /**
-   * A brand-new draft under a generated identifier: in the draft store, which is what submit and
+   * A brand-new draft under a generated identifier: in its aggregate, which is what submit and
    * document upload look up, and in the application projection. Every call creates another one, so
    * nothing an earlier interaction did can be observed. A draft is not returned by GET application
    * by id until it is submitted.
@@ -128,18 +124,17 @@ class ApplicationStateSeeder {
     String referenceSuffix = applicationId.toString().substring(0, 4).toUpperCase();
     CreateApplicationDraftRequest request =
         applicationDraft(applicationId, "LAA-REF-D" + referenceSuffix, "Dee", "Draft");
-    boolean projected =
-        createApplicationDraftUseCase.execute(
-            saveApplicationDraftCommandMapper.toCreateCommand(request, 1));
-    if (!projected) {
-      throw new IllegalStateException(
-          "Projection for application draft " + applicationId + " did not become readable in time");
-    }
+    createApplicationDraftUseCase.execute(
+        saveApplicationDraftCommandMapper.toCreateCommand(request, 1));
     await()
         .atMost(PROJECTION_WAIT)
         .pollInterval(POLL_INTERVAL)
-        .until(() -> applicationDraftStore.find(applicationId).isPresent());
+        .until(() -> draftExists(applicationId));
     return applicationId;
+  }
+
+  boolean draftExists(UUID applicationId) {
+    return queryGateway.query(new ApplicationDraftExistsQuery(applicationId), Boolean.class).join();
   }
 
   /**
@@ -161,13 +156,22 @@ class ApplicationStateSeeder {
     if (existing != null) {
       return existing;
     }
-    boolean projected =
-        createApplicationUseCase.execute(createApplicationCommandMapper.toCommand(request, 1));
-    if (!projected) {
-      throw new IllegalStateException(
-          "Projection for application " + request.getId() + " did not become readable in time");
-    }
-    return awaitApplication(request.getId(), Objects::nonNull);
+    SubmittedApplicationFixture.create(
+        createApplicationDraftUseCase,
+        submitApplicationDraftUseCase,
+        saveApplicationDraftCommandMapper,
+        request);
+    // Reads come from the aggregate at once; list states also need the projection to catch up.
+    await()
+        .atMost(PROJECTION_WAIT)
+        .pollInterval(POLL_INTERVAL)
+        .until(
+            () ->
+                queryGateway
+                    .query(new ApplicationSubmissionProjectedQuery(request.getId()), Boolean.class)
+                    .join(),
+            Boolean.TRUE::equals);
+    return find(request.getId());
   }
 
   /** Manual assessment recorded: on the work list, application version 1. */
@@ -199,7 +203,6 @@ class ApplicationStateSeeder {
             request.getId(),
             PactIds.DEV_CASEWORKER,
             item.getAssignmentVersion(),
-            null,
             "Assigned during Pact provider state setup",
             Instant.now()));
     return awaitApplication(
@@ -310,7 +313,9 @@ class ApplicationStateSeeder {
 
   private ApplicationNotesResult notes(UUID applicationId) {
     return queryGateway
-        .query(new FindNotesForApplicationQuery(applicationId), ApplicationNotesResult.class)
+        .query(
+            new FindNotesForApplicationQuery(applicationId, new UnrestrictedReadAccessScope()),
+            ApplicationNotesResult.class)
         .join();
   }
 }

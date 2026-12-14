@@ -6,8 +6,6 @@ import static uk.gov.justice.laa.dstew.access.pact.PactApplicationFixtures.submi
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import org.axonframework.common.configuration.AxonConfiguration;
-import org.axonframework.messaging.eventhandling.processing.streaming.StreamingEventProcessor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityResult;
@@ -22,19 +20,13 @@ import uk.gov.justice.laa.dstew.access.model.DecisionStatus;
 class ProviderStates {
 
   private static final Logger log = LoggerFactory.getLogger(ProviderStates.class);
-  private static final String APPLICATION_PROJECTION = "application-projection";
 
   private final ApplicationStateSeeder applications;
   private final PriorAuthorityStateSeeder priorAuthorities;
-  private final AxonConfiguration axonConfiguration;
 
-  ProviderStates(
-      ApplicationStateSeeder applications,
-      PriorAuthorityStateSeeder priorAuthorities,
-      AxonConfiguration axonConfiguration) {
+  ProviderStates(ApplicationStateSeeder applications, PriorAuthorityStateSeeder priorAuthorities) {
     this.applications = applications;
     this.priorAuthorities = priorAuthorities;
-    this.axonConfiguration = axonConfiguration;
   }
 
   // ─── Applications ────────────────────────────────────────────────────────────
@@ -123,24 +115,6 @@ class ProviderStates {
     return Map.of(
         "applicationId", applicationId.toString(),
         "leadApplicationId", leadApplicationId.toString());
-  }
-
-  /**
-   * Pauses the application projection so a create cannot observe its read model within the
-   * configured wait and returns 202 instead of 201. {@link #applicationReadModelCaughtUp()} must
-   * run afterwards.
-   */
-  void applicationReadModelLagging() {
-    log.info("State: {}", PactStates.APPLICATION_READ_MODEL_LAGGING);
-    applicationProjection().shutdown().join();
-  }
-
-  /** Teardown for {@link #applicationReadModelLagging()}: restarts the projection. */
-  void applicationReadModelCaughtUp() {
-    StreamingEventProcessor processor = applicationProjection();
-    if (!processor.isRunning()) {
-      processor.start().join();
-    }
   }
 
   // ─── Work list ───────────────────────────────────────────────────────────────
@@ -261,14 +235,5 @@ class ProviderStates {
   private static ApplicationCreateRequest application(
       UUID id, String referenceSuffix, String firstName, String lastName) {
     return submittedApplication(id, "LAA-REF-" + referenceSuffix, firstName, lastName);
-  }
-
-  private StreamingEventProcessor applicationProjection() {
-    StreamingEventProcessor processor =
-        axonConfiguration.getComponents(StreamingEventProcessor.class).get(APPLICATION_PROJECTION);
-    if (processor == null) {
-      throw new IllegalStateException("No event processor named " + APPLICATION_PROJECTION);
-    }
-    return processor;
   }
 }

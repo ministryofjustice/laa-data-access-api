@@ -4,10 +4,10 @@ import static uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStat
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -17,7 +17,6 @@ import org.axonframework.messaging.core.annotation.SequencingPolicy;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.axonframework.messaging.eventhandling.replay.annotation.ResetHandler;
 import org.axonframework.messaging.queryhandling.annotation.QueryHandler;
-import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -28,11 +27,9 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.DecisionValue;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
-import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataId;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
-import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDraftPayload;
-import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDraftStore;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupCreatedEvent;
@@ -46,45 +43,35 @@ import uk.gov.justice.laa.dstew.access.command.application.update.ApplicationUpd
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssigned;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemType;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
-import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
+import uk.gov.justice.laa.dstew.access.eventcontent.ReadsEventContent;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexAccessPolicy;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexSpecification;
 
-/** Independently replayable projection of the current state of each Application. */
+/**
+ * Independently replayable projection of the current state of each Application.
+ *
+ * <p>Reads event content. It stores the potential duplicates from {@link ApplicationCreatedEvent};
+ * the document type, size, content type, source service and file suffix of each document from
+ * {@link ApplicationDocumentUploadedEvent}; and, until the draft is submitted, each document's
+ * original filename from the same event. Erasure reaches this content through replay: resetting and
+ * replaying the projection after erasure rebuilds these values as absent.
+ */
 @Component
 @SequencingPolicy
 @RequiredArgsConstructor
 @Namespace("application-projection")
+@ReadsEventContent
 public class ApplicationProjection {
 
   private final ApplicationReadRepository applicationReadRepository;
   private final ApplicationDataStore applicationDataStore;
-  private final ApplicationDraftStore draftStore;
   private final ApplicationReadQueryGateway applicationReadQueryGateway;
   private final ApplicationCurrentStateAccessPolicy currentStateAccessPolicy;
   private final ApplicationListIndexAccessPolicy listIndexAccessPolicy;
   private final ApplicationReadModelAssembler assembler;
-
-  /** Returns the hydrated Application and its related data, or {@code null} if absent. */
-  @QueryHandler
-  public @Nullable ApplicationDetailResult handle(FindApplicationDetailQuery query) {
-    return applicationReadQueryGateway
-        .findApplication(
-            (root, criteriaQuery, cb) -> cb.equal(root.get("applicationId"), query.applicationId()),
-            currentStateAccessPolicy.restrictionFor(query.accessScope()))
-        .flatMap(assembler::hydrate)
-        .map(assembler::assembleDetail)
-        .orElse(null);
-  }
-
-  /** Returns whether the projection exists, including drafts without submitted content. */
-  @QueryHandler
-  public boolean handle(ApplicationProjectionExistsQuery query) {
-    return applicationReadRepository.existsById(query.applicationId());
-  }
 
   /** Returns whether the projection has processed the Application's submission. */
   @QueryHandler
@@ -93,54 +80,11 @@ public class ApplicationProjection {
         query.applicationId());
   }
 
-  /** Returns a live document with its filename hydrated when available, or null if absent. */
+  /** Returns whether the projection has processed the given Application version. */
   @QueryHandler
-  public @Nullable EvidenceDocument handle(FindApplicationDocumentQuery query) {
-    return applicationReadRepository
-        .findById(query.applicationId())
-        .flatMap(
-            application ->
-                application.getUploadedDocuments().stream()
-                    .filter(document -> document.documentId().equals(query.documentId()))
-                    .filter(document -> !document.deleted())
-                    .findFirst()
-                    .map(
-                        document ->
-                            evidenceDocument(
-                                document,
-                                documentFilename(application, document.documentId()).orElse(null))))
-        .orElse(null);
-  }
-
-  /** Returns the current-state projection for the requested Application. */
-  @QueryHandler
-  public @Nullable ApplicationReadModel handle(FindApplicationByIdQuery query) {
-    return applicationReadQueryGateway
-        .findApplication(
-            (root, criteriaQuery, cb) -> cb.equal(root.get("applicationId"), query.applicationId()),
-            currentStateAccessPolicy.restrictionFor(query.accessScope()))
-        .flatMap(assembler::hydrate)
-        .orElse(null);
-  }
-
-  /**
-   * Returns all notes for the requested Application, ordered by creation time ascending, or {@code
-   * null} if no application with the given ID exists.
-   */
-  @QueryHandler
-  public @Nullable ApplicationNotesResult handle(FindNotesForApplicationQuery query) {
-    return applicationReadQueryGateway
-        .findApplication(
-            (root, criteriaQuery, cb) -> cb.equal(root.get("applicationId"), query.applicationId()),
-            currentStateAccessPolicy.restrictionFor(query.accessScope()))
-        .map(
-            application -> {
-              ApplicationDataPayload data =
-                  applicationDataStore.get(
-                      application.getApplicationId(), application.getApplicationDataVersion());
-              return new ApplicationNotesResult(data == null ? List.of() : data.notes());
-            })
-        .orElse(null);
+  public boolean handle(ApplicationVersionProjectedQuery query) {
+    return applicationReadRepository.existsByApplicationIdAndApplicationVersionGreaterThanEqual(
+        query.applicationId(), query.applicationVersion());
   }
 
   /**
@@ -303,6 +247,18 @@ public class ApplicationProjection {
         event.occurredAt());
   }
 
+  /** Advances the referenced immutable data version after a certificate replacement. */
+  @EventHandler
+  public void on(ApplicationCertificateUpdatedEvent event) {
+    applicationReadRepository
+        .findById(event.applicationId())
+        .ifPresent(
+            application -> {
+              application.setApplicationDataVersion(event.applicationDataVersion());
+              applicationReadRepository.save(application);
+            });
+  }
+
   /** Advances the current-state row to the immutable data version containing manual readiness. */
   @EventHandler
   public void on(ApplicationReadyForManualAssessmentEvent event) {
@@ -406,6 +362,18 @@ public class ApplicationProjection {
             false,
             event.fileSuffix()));
     application.setUploadedDocuments(List.copyOf(documents));
+    if (application.getSubmittedAt() == null) {
+      String originalFilename = event.originalFilename();
+      if (originalFilename != null) {
+        Map<UUID, String> filenames =
+            new HashMap<>(
+                application.getDraftDocumentFilenames() == null
+                    ? Map.of()
+                    : application.getDraftDocumentFilenames());
+        filenames.put(event.documentId(), originalFilename);
+        application.setDraftDocumentFilenames(Map.copyOf(filenames));
+      }
+    }
     if (event.applicationDataVersion() != null) {
       application.setApplicationDataVersion(event.applicationDataVersion());
     }
@@ -497,36 +465,6 @@ public class ApplicationProjection {
                   data == null ? application.getAutoGranted() : data.autoGranted());
               applicationReadRepository.save(application);
             });
-  }
-
-  private Optional<String> documentFilename(ApplicationReadModel application, UUID documentId) {
-    ApplicationDataId id =
-        new ApplicationDataId(
-            application.getApplicationId(), application.getApplicationDataVersion());
-    ApplicationDataPayload data = applicationDataStore.getAll(List.of(id)).get(id);
-    // Drafts have no immutable content until submission.
-    Map<UUID, java.lang.String> filenames =
-        data != null
-            ? data.documentFilenames()
-            : draftStore
-                .find(application.getApplicationId())
-                .map(ApplicationDraftPayload::documentFilenames)
-                .orElse(Map.of());
-    return java.util.Optional.ofNullable(filenames.get(documentId));
-  }
-
-  private EvidenceDocument evidenceDocument(DocumentMetadata document, String fileName) {
-    return new EvidenceDocument(
-        document.documentId(),
-        document.documentType(),
-        fileName,
-        null,
-        document.contentType(),
-        document.size(),
-        document.uploadedAt(),
-        document.sourceService(),
-        document.checksum(),
-        document.fileSuffix());
   }
 
   /** Clears the disposable current-state table before replay. */

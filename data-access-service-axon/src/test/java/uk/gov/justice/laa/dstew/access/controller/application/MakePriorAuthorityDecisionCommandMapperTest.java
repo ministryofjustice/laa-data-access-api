@@ -1,7 +1,6 @@
 package uk.gov.justice.laa.dstew.access.controller.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -9,9 +8,6 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.decision.MakePriorAuthorityDecisionCommand;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.TimeRequested;
 import uk.gov.justice.laa.dstew.access.model.ApportionmentMakePriorAuthorityDecisionRequest;
@@ -29,8 +25,7 @@ class MakePriorAuthorityDecisionCommandMapperTest {
   private final AuthenticatedUserId authenticatedUserId = mock(AuthenticatedUserId.class);
 
   private final MakePriorAuthorityDecisionCommandMapper mapper =
-      new MakePriorAuthorityDecisionCommandMapper(
-          JsonMapper.builder().build(), authenticatedUserId);
+      new MakePriorAuthorityDecisionCommandMapper(authenticatedUserId);
 
   @Test
   void givenRequestWithEventDescription_whenMapped_thenUsesEventDescriptionAsJustification() {
@@ -44,16 +39,16 @@ class MakePriorAuthorityDecisionCommandMapperTest {
             .decisionJustification("Decision recorded")
             .expert(
                 ExpertMakePriorAuthorityDecisionRequest.builder()
-                    .newFixedRateAmount(BigDecimal.valueOf(450.25))
-                    .newHourlyRateAmount(BigDecimal.valueOf(125.75))
+                    .grantedFixedRateAmount(BigDecimal.valueOf(450.25))
+                    .grantedHourlyRateAmount(BigDecimal.valueOf(125.75))
                     .build())
             .disbursement(
                 DisbursementMakePriorAuthorityDecisionRequest.builder()
-                    .newAmount(BigDecimal.valueOf(300.00))
+                    .grantedAmount(BigDecimal.valueOf(300.00))
                     .build())
             .apportionment(
                 ApportionmentMakePriorAuthorityDecisionRequest.builder()
-                    .newClientShareAmount(BigDecimal.valueOf(200.00))
+                    .grantedClientShareAmount(BigDecimal.valueOf(200.00))
                     .build())
             .amountGranted(BigDecimal.valueOf(1200.50))
             .dateGranted(dateGranted)
@@ -70,19 +65,18 @@ class MakePriorAuthorityDecisionCommandMapperTest {
     assertThat(command.decisionJustification()).isEqualTo("Decision recorded");
     assertThat(command.amountGranted()).isEqualByComparingTo(BigDecimal.valueOf(1200.50));
     assertThat(command.expertFee()).isNotNull();
-    assertThat(command.expertFee().getNewFixedRateAmount())
+    assertThat(command.expertFee().getGrantedFixedRateAmount())
         .isEqualByComparingTo(BigDecimal.valueOf(450.25));
-    assertThat(command.expertFee().getNewHourlyRateAmount())
+    assertThat(command.expertFee().getGrantedHourlyRateAmount())
         .isEqualByComparingTo(BigDecimal.valueOf(125.75));
     assertThat(command.expertFee().getGrantedTime()).isNull();
     assertThat(command.disbursementInformation()).isNotNull();
-    assertThat(command.disbursementInformation().getNewAmount())
+    assertThat(command.disbursementInformation().getGrantedAmount())
         .isEqualByComparingTo(BigDecimal.valueOf(300.00));
     assertThat(command.apportionmentInformation()).isNotNull();
-    assertThat(command.apportionmentInformation().getNewClientShareAmount())
+    assertThat(command.apportionmentInformation().getGrantedClientShareAmount())
         .isEqualByComparingTo(BigDecimal.valueOf(200.00));
     assertThat(command.dateGranted()).isEqualTo(dateGranted.toInstant());
-    assertThat(command.serialisedRequest()).contains("\"decision\":\"GRANTED\"");
     assertThat(command.occurredAt()).isNotNull();
   }
 
@@ -101,7 +95,7 @@ class MakePriorAuthorityDecisionCommandMapperTest {
                 EventHistoryRequest.builder().eventDescription("Decision recorded").build())
             .expert(
                 ExpertMakePriorAuthorityDecisionRequest.builder()
-                    .newHourlyRateAmount(BigDecimal.valueOf(125.75))
+                    .grantedHourlyRateAmount(BigDecimal.valueOf(125.75))
                     .build())
             .disbursement(DisbursementMakePriorAuthorityDecisionRequest.builder().build())
             .apportionment(null)
@@ -111,14 +105,12 @@ class MakePriorAuthorityDecisionCommandMapperTest {
 
     assertThat(command.priorAuthorityId()).isEqualTo(priorAuthorityId);
     assertThat(command.expertFee()).isNotNull();
-    assertThat(command.expertFee().getNewFixedRateAmount()).isNull();
-    assertThat(command.expertFee().getNewHourlyRateAmount())
+    assertThat(command.expertFee().getGrantedFixedRateAmount()).isNull();
+    assertThat(command.expertFee().getGrantedHourlyRateAmount())
         .isEqualByComparingTo(BigDecimal.valueOf(125.75));
     assertThat(command.disbursementInformation()).isNotNull();
-    assertThat(command.disbursementInformation().getNewAmount()).isNull();
+    assertThat(command.disbursementInformation().getGrantedAmount()).isNull();
     assertThat(command.apportionmentInformation()).isNull();
-    assertThat(command.serialisedRequest()).contains("\"newFixedRateAmount\":null");
-    assertThat(command.serialisedRequest()).contains("\"newHourlyRateAmount\":125.75");
   }
 
   @Test
@@ -141,8 +133,29 @@ class MakePriorAuthorityDecisionCommandMapperTest {
     MakePriorAuthorityDecisionCommand command = mapper.toCommand(UUID.randomUUID(), request);
 
     assertThat(command.expertFee().getGrantedTime()).isEqualTo(new TimeRequested(3, 15));
-    assertThat(command.serialisedRequest())
-        .contains("\"grantedTime\":{\"hours\":3,\"minutes\":15}");
+  }
+
+  @Test
+  void givenGrantedTotalAmount_whenMapped_thenStoresGrantedTotalAmount() {
+    when(authenticatedUserId.get()).thenReturn(TestJwtDecoderConfig.CASEWORKER_ID);
+    MakePriorAuthorityDecisionRequest request =
+        MakePriorAuthorityDecisionRequest.builder()
+            .priorAuthorityVersion(7L)
+            .decision(DecisionStatus.GRANTED)
+            .amountGranted(BigDecimal.valueOf(250))
+            .dateGranted(OffsetDateTime.parse("2026-09-08T12:30:00Z"))
+            .eventHistory(
+                EventHistoryRequest.builder().eventDescription("Decision recorded").build())
+            .expert(
+                ExpertMakePriorAuthorityDecisionRequest.builder()
+                    .grantedFixedRateAmount(BigDecimal.valueOf(250))
+                    .grantedTotalAmount(BigDecimal.valueOf(250))
+                    .build())
+            .build();
+
+    MakePriorAuthorityDecisionCommand command = mapper.toCommand(UUID.randomUUID(), request);
+
+    assertThat(command.expertFee().getGrantedTotalAmount()).isEqualByComparingTo("250");
   }
 
   @Test
@@ -155,7 +168,7 @@ class MakePriorAuthorityDecisionCommandMapperTest {
             .decisionJustification("  Refusal reason  ")
             .expert(
                 ExpertMakePriorAuthorityDecisionRequest.builder()
-                    .newFixedRateAmount(BigDecimal.ZERO)
+                    .grantedFixedRateAmount(BigDecimal.ZERO)
                     .build())
             .disbursement(DisbursementMakePriorAuthorityDecisionRequest.builder().build())
             .apportionment(ApportionmentMakePriorAuthorityDecisionRequest.builder().build())
@@ -166,12 +179,13 @@ class MakePriorAuthorityDecisionCommandMapperTest {
 
     assertThat(command.expectedPriorAuthorityVersion()).isEqualTo(8L);
     assertThat(command.overallDecision()).isEqualTo("REFUSED");
+    assertThat(command.expertFee().getGrantedFixedRateAmount())
+        .isEqualByComparingTo(BigDecimal.ZERO);
+    assertThat(command.expertFee().getGrantedHourlyRateAmount()).isNull();
+    assertThat(command.disbursementInformation().getGrantedAmount()).isNull();
+    assertThat(command.apportionmentInformation().getGrantedClientShareAmount()).isNull();
     assertThat(command.amountGranted()).isNull();
     assertThat(command.dateGranted()).isNull();
-    assertThat(command.expertFee().getNewFixedRateAmount()).isEqualByComparingTo(BigDecimal.ZERO);
-    assertThat(command.expertFee().getNewHourlyRateAmount()).isNull();
-    assertThat(command.disbursementInformation().getNewAmount()).isNull();
-    assertThat(command.apportionmentInformation().getNewClientShareAmount()).isNull();
     assertThat(command.decisionJustification()).isEqualTo("Refusal reason");
   }
 
@@ -194,30 +208,5 @@ class MakePriorAuthorityDecisionCommandMapperTest {
     assertThat(command.decisionJustification()).isNull();
     assertThat(command.expertFee()).isNull();
     assertThat(command.disbursementInformation()).isNull();
-  }
-
-  @Test
-  void givenSerializationFailure_whenMapped_thenWrapsInIllegalStateException() throws Exception {
-    ObjectMapper objectMapper = mock(ObjectMapper.class);
-    AuthenticatedUserId authenticatedUserId = mock(AuthenticatedUserId.class);
-    MakePriorAuthorityDecisionCommandMapper failingMapper =
-        new MakePriorAuthorityDecisionCommandMapper(objectMapper, authenticatedUserId);
-    MakePriorAuthorityDecisionRequest request =
-        MakePriorAuthorityDecisionRequest.builder()
-            .priorAuthorityVersion(9L)
-            .decision(DecisionStatus.GRANTED)
-            .decisionJustification("Decision recorded")
-            .amountGranted(BigDecimal.valueOf(900.0))
-            .dateGranted(OffsetDateTime.parse("2026-09-08T12:50:00Z"))
-            .eventHistory(
-                EventHistoryRequest.builder().eventDescription("Decision recorded").build())
-            .build();
-    when(authenticatedUserId.get()).thenReturn(TestJwtDecoderConfig.CASEWORKER_ID);
-    when(objectMapper.writeValueAsString(request)).thenThrow(new JacksonException("boom") {});
-
-    assertThatThrownBy(() -> failingMapper.toCommand(UUID.randomUUID(), request))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("Unable to serialise MakePriorAuthorityDecisionRequest")
-        .hasCauseInstanceOf(JacksonException.class);
   }
 }

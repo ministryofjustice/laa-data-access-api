@@ -5,17 +5,22 @@ import java.util.Set;
 import java.util.UUID;
 import org.axonframework.eventsourcing.annotation.EventTag;
 import org.axonframework.messaging.eventhandling.annotation.Event;
+import org.jspecify.annotations.Nullable;
 import uk.gov.justice.laa.dstew.access.command.GenesisScoped;
+import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityContent;
+import uk.gov.justice.laa.dstew.access.eventcontent.RedactedEventString;
+import uk.gov.justice.laa.dstew.access.eventcontent.RetainedField;
 
-/** Event produced when a Prior Authority draft is first created. */
-@Event
+/** Event produced when a Prior Authority draft is first created; carries the draft content. */
+@Event(namespace = "access", name = "PriorAuthorityDraftStarted")
 public record PriorAuthorityDraftStartedEvent(
-    @EventTag(key = "PriorAuthorityAggregate") UUID priorAuthorityId,
-    UUID applicationId,
-    String priorAuthorityType,
-    int schemaVersion,
-    Instant occurredAt,
-    String officeCode)
+    @RetainedField @EventTag(key = "PriorAuthorityAggregate") UUID priorAuthorityId,
+    @RetainedField UUID applicationId,
+    @RetainedField(nullable = true) String priorAuthorityType,
+    @RetainedField int schemaVersion,
+    @RetainedField Instant occurredAt,
+    @RetainedField(nullable = true) String officeCode,
+    @Nullable PriorAuthorityContent content)
     implements GenesisScoped {
 
   public PriorAuthorityDraftStartedEvent(
@@ -27,8 +32,31 @@ public record PriorAuthorityDraftStartedEvent(
     this(priorAuthorityId, applicationId, priorAuthorityType, schemaVersion, occurredAt, null);
   }
 
+  /** Creates the event without draft content, as though the content had been erased. */
+  public PriorAuthorityDraftStartedEvent(
+      UUID priorAuthorityId,
+      UUID applicationId,
+      String priorAuthorityType,
+      int schemaVersion,
+      Instant occurredAt,
+      String officeCode) {
+    this(
+        priorAuthorityId,
+        applicationId,
+        priorAuthorityType,
+        schemaVersion,
+        occurredAt,
+        officeCode,
+        null);
+  }
+
   @Override
   public Set<UUID> genesisIds() {
     return GenesisScoped.ids(applicationId);
+  }
+
+  @Override
+  public String toString() {
+    return RedactedEventString.of(this);
   }
 }

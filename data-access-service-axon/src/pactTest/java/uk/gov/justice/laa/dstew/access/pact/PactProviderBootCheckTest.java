@@ -13,15 +13,18 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.awaitility.Awaitility;
+import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDraftStore;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.document.DeletePriorAuthorityDocumentUseCase;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityResult;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuery;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.FindPriorAuthorityByPriorAuthorityIdQuery;
+import uk.gov.justice.laa.dstew.access.query.lifecycle.LifecycleStreamReader;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
 
 /**
@@ -36,9 +39,9 @@ import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
 class PactProviderBootCheckTest extends AbstractProviderPactTests {
 
   @Autowired private QueryGateway queryGateway;
+  @Autowired private LifecycleStreamReader lifecycleStreamReader;
   @Autowired private DeletePriorAuthorityDocumentUseCase deleteDocumentUseCase;
   @Autowired private AuthenticatedCallerFactory authenticatedCallerFactory;
-  @Autowired private ApplicationDraftStore applicationDraftStore;
 
   @Test
   void everyApplicationStateCanBeSeeded() {
@@ -80,8 +83,8 @@ class PactProviderBootCheckTest extends AbstractProviderPactTests {
     UUID second = applicationDraft(states.newApplicationDraftExists());
 
     assertThat(first).isNotEqualTo(second);
-    assertThat(applicationDraftStore.find(first)).isPresent();
-    assertThat(applicationDraftStore.find(second)).isPresent();
+    assertThat(draftExists(first)).isTrue();
+    assertThat(draftExists(second)).isTrue();
   }
 
   @Test
@@ -97,6 +100,21 @@ class PactProviderBootCheckTest extends AbstractProviderPactTests {
       assertThat(application).isNotNull();
       assertThat(application.getLinkedGroupId()).isNull();
     }
+  }
+
+  @Test
+  void submittedApplicationStateStartsFromDraft() {
+    UUID applicationId =
+        UUID.fromString((String) states.newUnlinkedApplicationsExist().get("applicationId"));
+
+    Awaitility.await()
+        .atMost(ApplicationStateSeeder.PROJECTION_WAIT)
+        .pollInterval(ApplicationStateSeeder.POLL_INTERVAL)
+        .untilAsserted(
+            () ->
+                assertThat(lifecycleStreamReader.read(applicationId))
+                    .extracting(EventMessage::payload)
+                    .anyMatch(ApplicationDraftStartedEvent.class::isInstance));
   }
 
   @Test
@@ -185,14 +203,6 @@ class PactProviderBootCheckTest extends AbstractProviderPactTests {
   }
 
   @Test
-  void laggingReadModelStateRestoresTheProjection() {
-    states.applicationReadModelLagging();
-    states.applicationReadModelCaughtUp();
-    // Projection is back: a fresh state can still be seeded afterwards.
-    states.submittedApplicationExists();
-  }
-
-  @Test
   void everyCatalogueStateHasHandler() throws IllegalAccessException {
     Set<String> catalogue = catalogueStrings();
     Set<String> handled =
@@ -216,5 +226,9 @@ class PactProviderBootCheckTest extends AbstractProviderPactTests {
       strings.add((String) field.get(null));
     }
     return strings;
+  }
+
+  private boolean draftExists(UUID applicationId) {
+    return queryGateway.query(new ApplicationDraftExistsQuery(applicationId), Boolean.class).join();
   }
 }

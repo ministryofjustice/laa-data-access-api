@@ -1,5 +1,6 @@
 package uk.gov.justice.laa.dstew.access.observability;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -15,18 +16,28 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.UUID;
 import org.axonframework.messaging.core.Context;
+import org.axonframework.messaging.core.MessageType;
+import org.axonframework.messaging.eventhandling.GenericEventMessage;
 import org.axonframework.messaging.eventhandling.processing.errorhandling.ErrorContext;
 import org.axonframework.messaging.eventhandling.processing.errorhandling.ErrorHandler;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 
+@ExtendWith(MockitoExtension.class)
 class ReportingErrorHandlerTest {
 
   private static final Duration COOLDOWN = Duration.ofMinutes(5);
 
+  @Mock private ErrorReporter errorReporter;
+
   @Test
   void givenFirstFailure_whenHandled_thenReportsAndDelegates() throws Exception {
-    ErrorReporter errorReporter = mock(ErrorReporter.class);
     ErrorHandler delegate = mock(ErrorHandler.class);
     ReportingErrorHandler handler =
         new ReportingErrorHandler(
@@ -43,7 +54,6 @@ class ReportingErrorHandlerTest {
   @Test
   void givenSecondFailureWithinCooldown_whenHandled_thenDoesNotReportAgainButStillDelegates()
       throws Exception {
-    ErrorReporter errorReporter = mock(ErrorReporter.class);
     ErrorHandler delegate = mock(ErrorHandler.class);
     Instant start = Instant.EPOCH;
     MutableClock clock = new MutableClock(start);
@@ -65,7 +75,6 @@ class ReportingErrorHandlerTest {
 
   @Test
   void givenDifferentProcessor_whenHandled_thenReportsIndependently() throws Exception {
-    ErrorReporter errorReporter = mock(ErrorReporter.class);
     ErrorHandler delegate = mock(ErrorHandler.class);
     ReportingErrorHandler handler =
         new ReportingErrorHandler(
@@ -80,7 +89,6 @@ class ReportingErrorHandlerTest {
 
   @Test
   void givenDifferentExceptionType_whenHandled_thenReportsIndependently() throws Exception {
-    ErrorReporter errorReporter = mock(ErrorReporter.class);
     ErrorHandler delegate = mock(ErrorHandler.class);
     ReportingErrorHandler handler =
         new ReportingErrorHandler(
@@ -94,7 +102,6 @@ class ReportingErrorHandlerTest {
 
   @Test
   void givenCooldownElapsed_whenHandled_thenReportsAgain() throws Exception {
-    ErrorReporter errorReporter = mock(ErrorReporter.class);
     ErrorHandler delegate = mock(ErrorHandler.class);
     Instant start = Instant.EPOCH;
     MutableClock clock = new MutableClock(start);
@@ -111,7 +118,6 @@ class ReportingErrorHandlerTest {
 
   @Test
   void givenDelegateThrows_whenHandled_thenExceptionPropagates() throws Exception {
-    ErrorReporter errorReporter = mock(ErrorReporter.class);
     ErrorHandler delegate = mock(ErrorHandler.class);
     RuntimeException failure = new RuntimeException("will abort segment");
     doThrow(failure).when(delegate).handleError(any());
@@ -126,7 +132,6 @@ class ReportingErrorHandlerTest {
 
   @Test
   void givenReportingThrows_whenHandled_thenDelegateIsStillInvoked() throws Exception {
-    ErrorReporter errorReporter = mock(ErrorReporter.class);
     doThrow(new RuntimeException("sentry unavailable"))
         .when(errorReporter)
         .report(anyString(), any());
@@ -143,7 +148,6 @@ class ReportingErrorHandlerTest {
 
   @Test
   void givenMultipleFailedEvents_whenHandled_thenReportsOnlyOnce() throws Exception {
-    ErrorReporter errorReporter = mock(ErrorReporter.class);
     ErrorHandler delegate = mock(ErrorHandler.class);
     ReportingErrorHandler handler =
         new ReportingErrorHandler(
@@ -155,6 +159,26 @@ class ReportingErrorHandlerTest {
     handler.handleError(errorContext);
 
     verify(errorReporter, times(1)).report(anyString(), any());
+  }
+
+  @Test
+  void givenFailedEventWithContent_whenReported_thenReportOmitsTheContent() throws Exception {
+    ErrorHandler delegate = mock(ErrorHandler.class);
+    ReportingErrorHandler handler =
+        new ReportingErrorHandler(
+            errorReporter, delegate, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC), COOLDOWN);
+    var event = new NoteCreatedEvent(UUID.randomUUID(), 1L, Instant.EPOCH, "Client disclosed");
+    var message = new GenericEventMessage(new MessageType(NoteCreatedEvent.class), event);
+    var error = new RuntimeException("failed");
+
+    handler.handleError(
+        new ErrorContext("application-projection", error, List.of(message), Context.empty()));
+
+    var reported = ArgumentCaptor.forClass(String.class);
+    verify(errorReporter).report(reported.capture(), same(error));
+    assertThat(reported.getValue())
+        .isEqualTo("Event processor [application-projection] failed to process 1 event(s)");
+    assertThat(message.toString()).doesNotContain("Client disclosed");
   }
 
   private ErrorContext errorContext(String eventProcessor, Throwable error) {

@@ -67,15 +67,19 @@ For [application history](projections-and-replay.md#application-history), only t
 pointers are projected. The query loads the referenced events, maps them to public entries
 and hydrates descriptions when needed. There is no stored history response.
 
-Endpoints that need read-your-writes, such as application creation, dispatch the command and then
-use `ProjectionReadinessGateway` to poll a Boolean readiness query (for example
+Single-resource reads of an Application or Prior Authority (detail, by id, notes and documents)
+are answered from the sourced aggregate, so they see a write as soon as its command commits.
+Creating, saving or submitting either therefore returns `201 Created` or `200 OK` without waiting
+for a projection. List, search and work-list reads still come from tracking projections and can
+lag. In an Application's detail, the linked group and Prior Authority summaries also come from read
+models, because group events are not sourced by the Application aggregate.
+
+Code that must wait for a projection, such as the `ApplicationSubmitted` integration-event router,
+uses `ProjectionReadinessGateway` to poll a Boolean readiness query (for example
 `ApplicationSubmissionProjectedQuery`) against the shared read model with a capped backoff. Polling is used instead of subscription queries because, without Axon Server,
 subscription updates are in-memory: with multiple replicas the instance that owns the processor
 segment is often not the one handling the request. Each wait is recorded on the `projection.await`
-timer, tagged by query and `ready`/`timeout` outcome. It returns:
-
-- `201 Created` when the projection becomes readable within the configured timeout;
-- `202 Accepted` with the same `Location` when projection processing takes longer.
+timer, tagged by query and `ready`/`timeout` outcome.
 
 ## The two version numbers
 

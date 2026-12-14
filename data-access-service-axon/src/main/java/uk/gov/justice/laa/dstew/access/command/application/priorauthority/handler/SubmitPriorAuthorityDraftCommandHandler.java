@@ -10,7 +10,6 @@ import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorA
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.SubmitPriorAuthorityDraftCommand;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDataStore;
-import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDraftStore;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityContent;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerResource;
@@ -28,7 +27,6 @@ public class SubmitPriorAuthorityDraftCommandHandler {
   @RequireWriteAccess(resolver = OfficeCodeResourceWriteAccessResolver.class)
   public void handle(
       @AuthenticatedCallerResource SubmitPriorAuthorityDraftCommand command,
-      PriorAuthorityDraftStore draftStore,
       PriorAuthorityDataStore dataStore,
       ApplicationDataStore applicationDataStore,
       JsonSchemaValidator jsonSchemaValidator,
@@ -37,8 +35,9 @@ public class SubmitPriorAuthorityDraftCommandHandler {
       EventAppender eventAppender) {
 
     PriorAuthorityDataPayload payload =
-        draftStore
-            .find(command.priorAuthorityId())
+        priorAuthority
+            .getState()
+            .draft()
             .orElseThrow(
                 () ->
                     new ResourceNotFoundException(
@@ -53,7 +52,6 @@ public class SubmitPriorAuthorityDraftCommandHandler {
         0L,
         priorAuthority.getApplicationId(),
         payload.withSubmittedAt(command.occurredAt()),
-        payload.serialisedRequest(),
         command.occurredAt());
 
     long applicationDataVersion =
@@ -64,14 +62,12 @@ public class SubmitPriorAuthorityDraftCommandHandler {
             command,
             priorAuthority.getState(),
             applicationDataVersion,
-            billingTypeOf(payload.content())));
-
-    draftStore.delete(command.priorAuthorityId());
+            billingTypeOf(payload.content()),
+            payload));
   }
 
   private static String billingTypeOf(PriorAuthorityContent content) {
-    if (content == null
-        || content.expertDetails() == null
+    if (content.expertDetails() == null
         || content.expertDetails().expertCosts() == null
         || content.expertDetails().expertCosts().billingType() == null) {
       return null;

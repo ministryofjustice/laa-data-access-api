@@ -111,9 +111,9 @@ sendAndWait completed
   does not mean: every query projection is already current
 ```
 
-Application creation polls its projection through `ProjectionReadinessGateway` to wait briefly
-for it to become readable. It returns
-`202 Accepted` if the durable write succeeds but the projection is not visible within the timeout.
+Application creation does not wait for a projection. Single-application reads come from the
+sourced `ApplicationAggregate`, so the created application is readable once the command commits;
+list views catch up when the tracking projection does.
 
 Application creation does not dispatch linked-group commands. Explicit link requests use durable
 route rows, maintained by `ApplicationGroupRouteProjection`, so the command handler can validate

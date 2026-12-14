@@ -8,6 +8,7 @@ import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreatedEventF
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -24,9 +25,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.testcontainers.junit.jupiter.Container;
@@ -46,11 +45,13 @@ import uk.gov.justice.laa.dstew.access.command.application.note.CreateNoteComman
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationProjection;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModel;
+import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModelAssembler;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadRepository;
-import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuery;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexProjection;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
+import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 
 @Testcontainers
 @SpringBootTest(
@@ -71,6 +72,7 @@ class ApplicationProjectionSequencingIntegrationTest {
   @Autowired private ApplicationReadRepository applications;
   @Autowired private ApplicationListIndexReadRepository listIndex;
   @Autowired private ApplicationProjection applicationProjection;
+  @Autowired private ApplicationReadModelAssembler assembler;
   @Autowired private ApplicationDataStore applicationDataStore;
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private ObjectMapper objectMapper;
@@ -88,16 +90,26 @@ class ApplicationProjectionSequencingIntegrationTest {
         new ApplicationCreatedEvent(
             applicationId,
             0L,
-            ApplicationDataStore.fingerprint(details.serialisedRequest()),
+            PayloadFingerprint.compute("{}"),
             details.status(),
             details.schemaVersion(),
             createdAt,
             List.of(),
-            details.provider().getOfficeCode());
+            details.provider().getOfficeCode(),
+            "LAA-123");
 
     applicationProjection.reset();
     applicationProjection.on(
-        new ApplicationDraftStartedEvent(applicationId, 1, "fingerprint", draftStartedAt, null));
+        new ApplicationDraftStartedEvent(
+            applicationId,
+            1,
+            "fingerprint",
+            draftStartedAt,
+            null,
+            "APPLICATION_SUBMITTED",
+            "LAA-123",
+            Map.of(),
+            List.of()));
     applicationProjection.on(event);
 
     await()
@@ -119,22 +131,22 @@ class ApplicationProjectionSequencingIntegrationTest {
     legacyPayload.remove(List.of("categoryOfLawCode", "matterTypeCode"));
     jdbcTemplate.update(
         "INSERT INTO axon.application_data "
-            + "(application_id, version, payload, payload_hash, created_at) "
-            + "VALUES (?, 0, ?::jsonb, ?, ?)",
+            + "(application_id, version, payload, created_at) "
+            + "VALUES (?, 0, ?::jsonb, ?)",
         applicationId,
         legacyPayload.toString(),
-        ApplicationDataStore.fingerprint(details.serialisedRequest()),
         Timestamp.from(details.occurredAt()));
     ApplicationCreatedEvent event =
         new ApplicationCreatedEvent(
             applicationId,
             0L,
-            ApplicationDataStore.fingerprint(details.serialisedRequest()),
+            PayloadFingerprint.compute("{}"),
             details.status(),
             details.schemaVersion(),
             createdAt,
             List.of(),
-            details.provider().getOfficeCode());
+            details.provider().getOfficeCode(),
+            "LAA-123");
 
     applicationProjection.reset();
     applicationProjection.on(event);
@@ -144,7 +156,9 @@ class ApplicationProjectionSequencingIntegrationTest {
         .untilAsserted(
             () -> {
               ApplicationReadModel row =
-                  applicationProjection.handle(new FindApplicationByIdQuery(applicationId));
+                  assembler
+                      .hydrate(List.of(applications.findById(applicationId).orElseThrow()))
+                      .getFirst();
               assertThat(row.getSubmittedAt()).isEqualTo(createdAt);
               assertThat(row.getCategoryOfLawCode()).isEqualTo("MAT");
               assertThat(row.getMatterTypeCode()).isEqualTo("KPBLW");
@@ -195,9 +209,7 @@ class ApplicationProjectionSequencingIntegrationTest {
     gate.arm(
         NoteCreatedEvent.class, applicationId, LinkedApplicationGroupCreatedEvent.class, groupId);
     try {
-      commands.sendAndWait(
-          new CreateNoteCommand(
-              applicationId, "test note", "{\"note\":\"test note\"}", Instant.now()));
+      commands.sendAndWait(new CreateNoteCommand(applicationId, "test note", Instant.now()));
       gate.awaitBlocked();
       commands.sendAndWait(
           new EstablishLinkedApplicationGroupCommand(
@@ -344,15 +356,8 @@ class ApplicationProjectionSequencingIntegrationTest {
     headers.set("X-Service-Name", "CIVIL_APPLY");
     headers.set("X-Schema-Version", "1");
     headers.setBearerAuth(TestJwtDecoderConfig.BEARER_TOKEN);
-    assertThat(
-            restTemplate
-                .postForEntity(
-                    "/api/v0/applications",
-                    new HttpEntity<>(
-                        validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers),
-                    Void.class)
-                .getStatusCode())
-        .isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    SubmittedApplicationFixture.create(
+        restTemplate, "", headers, validCreateApplicationRequest(applicationId, UUID.randomUUID()));
   }
 
   @TestConfiguration

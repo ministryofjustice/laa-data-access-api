@@ -46,15 +46,24 @@ group lead and membership. Do not duplicate group membership rules in controller
 
 ### Events are persisted contracts
 
-An event record is not an ordinary refactorable DTO. Its fully qualified type name, serialized
-fields, revision, and meaning may be stored for years. Read [Event evolution](event-evolution.md)
+An event record is not an ordinary refactorable DTO. Its `@Event` name, serialized fields,
+`@RetainedField` set, revision, and meaning may be stored for years. Read [Event evolution](event-evolution.md)
 before renaming, moving, or changing one.
 
 ### Keep events thin and reviewed
 
-Do not add application content, individuals, proceedings, certificates, note text, serialized
-requests, or free-text descriptions to events. Append them to `application_data` and reference the
-new version. Identifiers may still be personal data and also require review.
+Do not add application content, individuals, proceedings, certificates, note text, or free-text
+descriptions to events as kept fields. Carry them as erasable content and, while readers still
+hydrate from it, also append them to `application_data` and reference the new version. Do not
+store raw serialized requests in events or data stores; carry a request fingerprint when a retry
+must be recognised. Identifiers may still be personal data and also require review. A component
+the event does not mark `@RetainedField` is content: it must be a plain `@Nullable` type on the
+event and a nullable field with an `Optional` accessor in aggregate state; no decider rule may
+depend on it. A retained field must be non-null on append
+unless it is marked `@RetainedField(nullable = true)`; the separator rejects it otherwise. Never
+delete an `event_content` row: erasure
+replaces its content with `{}`, and a missing row fails loading (see
+[ADR 0007](adr/0007-event-content-is-stored-beside-its-event.md)).
 
 ### Do not nest events inside events
 
@@ -70,9 +79,9 @@ serialized shape and order.
 
 ### `sendAndWait` does not make tracking projections current
 
-It waits for command completion. Tracking processors can still lag. Use
-`ProjectionReadinessGateway` where the API explicitly needs read-your-write behaviour, or return an
-asynchronous result such as the creation endpoint's `202 Accepted`.
+It waits for command completion. Tracking processors can still lag. For read-your-writes on a
+single resource, read from its sourced aggregate, as the Application and Prior Authority detail
+reads do. Use `ProjectionReadinessGateway` only where code must observe a projection itself.
 
 ### Do not use subscription queries to wait for projections
 
@@ -90,8 +99,8 @@ projected.
 Readiness conditions must be monotonic: once true, a later event must not make them false. Check
 for the target state or any later state (for example, `SUBMITTED` or `DECIDED`), not an exact
 current status, or a fast follow-up event leaves the request waiting until timeout. The gateway
-bounds each poll by the remaining deadline, so a stalled query falls back to `202 Accepted` rather
-than holding the request.
+bounds each poll by the remaining deadline, so a stalled query times out rather than holding the
+caller.
 
 ### Understand the split linking failure semantics
 
@@ -167,8 +176,8 @@ processor details. Keep exception translation in `ApplicationExceptionHandler`.
 
 ### Distinguish rejection from projection delay
 
-A command exception means no successful commit. `202 Accepted` means the command committed but its
-projection was not visible before the timeout.
+A command exception means no successful commit. A successful response with a list view that does
+not yet show the change means the command committed and its projection is still catching up.
 
 ## Data and transaction rules
 

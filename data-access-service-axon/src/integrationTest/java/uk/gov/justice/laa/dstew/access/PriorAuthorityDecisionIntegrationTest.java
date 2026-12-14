@@ -22,6 +22,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import tools.jackson.databind.ObjectMapper;
+import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
 import uk.gov.justice.laa.dstew.access.model.ApplicationHistoryResponse;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantedOutcomeRequest;
@@ -43,6 +44,7 @@ import uk.gov.justice.laa.dstew.access.model.PriorAuthorityType;
 import uk.gov.justice.laa.dstew.access.model.SavePriorAuthorityDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.TimeRequested;
 import uk.gov.justice.laa.dstew.access.model.WorkListAssignRequest;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import util.ProjectionAwaiter;
 
 /** Full HTTP/Postgres/Axon integration tests for Prior Authority decision handling. */
@@ -54,6 +56,8 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
   @Autowired private ObjectMapper objectMapper;
 
   @Autowired private QueryGateway queryGateway;
+
+  @Autowired private EventContentStore eventContentStore;
 
   private ProjectionAwaiter projectionAwaiter;
 
@@ -137,6 +141,73 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
         .isEqualTo(HttpStatus.NO_CONTENT);
     assertThat(patchDecision(priorAuthorityId, refuse).getStatusCode())
         .isEqualTo(HttpStatus.CONFLICT);
+  }
+
+  @Test
+  void givenDecision_whenStored_thenSubmissionAndDecisionDetailsAreEventContent() {
+    var priorAuthorityId = submittedAndAssigned(expertDraft(hourlyCosts()));
+    var request =
+        decisionRequest(DecisionStatus.GRANTED, "Granted for Jane Doe", BigDecimal.valueOf(200))
+            .expert(
+                new ExpertMakePriorAuthorityDecisionRequest()
+                    .grantedTime(DecisionTimeRequested.builder().hours(3).minutes(15).build()));
+
+    assertThat(patchDecision(priorAuthorityId, request).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+
+    var submitted = storedEvent(priorAuthorityId, "access.PriorAuthoritySubmitted");
+    assertThat(submitted.get("payload").toString())
+        .contains("\"dataVersion\":0", "\"billingType\":\"HOURLY\"")
+        .doesNotContain("Jane Smith", "Expert witness for case");
+    assertThat(submitted.get("content").toString())
+        .contains("Jane Smith", "Expert witness for case");
+
+    var decided = storedEvent(priorAuthorityId, "access.PriorAuthorityDecisionMade");
+    assertThat(decided.get("payload").toString())
+        .contains("\"overallDecision\":\"GRANTED\"")
+        .doesNotContain("Jane Doe", "grantedTime");
+    assertThat(decided.get("content").toString()).contains("Jane Doe", "grantedTime");
+
+    projectionAwaiter.awaitDecidedPriorAuthority(priorAuthorityId);
+    var response = getPriorAuthority(priorAuthorityId);
+    assertThat(response.getDecisionJustification()).isEqualTo("Granted for Jane Doe");
+    assertThat(response.getDecisionDetails().getExpert().getGrantedTime().getHours()).isEqualTo(3);
+    assertOriginalTimeRequested(response);
+  }
+
+  @Test
+  void givenErasedSubmittedContent_whenDecided_thenReturnsNotFoundWithoutWriting() {
+    var priorAuthorityId = submittedAndAssigned(disbursementDraft());
+    eraseContent(priorAuthorityId, "access.PriorAuthoritySubmitted");
+
+    var request = decisionRequest(DecisionStatus.GRANTED, "Granted", BigDecimal.valueOf(150));
+
+    assertThat(patchDecision(priorAuthorityId, request).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(decisionDataVersionCount(priorAuthorityId)).isZero();
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?"
+                    + " AND payload_type = 'access.PriorAuthorityDecisionMade'",
+                Integer.class,
+                priorAuthorityId.toString()))
+        .isZero();
+  }
+
+  @Test
+  void givenDecidedPriorAuthorityWithErasedContent_whenDecidedAgain_thenStillConflicts() {
+    var priorAuthorityId = submittedAndAssigned(disbursementDraft());
+    var grant = decisionRequest(DecisionStatus.GRANTED, "Granted", BigDecimal.valueOf(150));
+    assertThat(patchDecision(priorAuthorityId, grant).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    eraseContent(priorAuthorityId, "access.PriorAuthoritySubmitted");
+    eraseContent(priorAuthorityId, "access.PriorAuthorityDecisionMade");
+
+    var refuse = decisionRequest(DecisionStatus.REFUSED, "Refused", null).priorAuthorityVersion(1L);
+
+    assertThat(patchDecision(priorAuthorityId, refuse).getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(decisionDataVersionCount(priorAuthorityId)).isOne();
   }
 
   @Test
@@ -267,6 +338,66 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
   }
 
   @Test
+  void givenHourlyExpert_whenDecisionWithGrantedTotalAmount_thenRecordedAndOriginalUnchanged() {
+    var priorAuthorityId = submittedAndAssigned(expertDraft(hourlyCosts()));
+    var request =
+        decisionRequest(DecisionStatus.GRANTED, "Granted", BigDecimal.valueOf(162.50))
+            .expert(
+                new ExpertMakePriorAuthorityDecisionRequest()
+                    .grantedHourlyRateAmount(BigDecimal.valueOf(50))
+                    .grantedTime(DecisionTimeRequested.builder().hours(3).minutes(15).build())
+                    .grantedTotalAmount(BigDecimal.valueOf(162.50)));
+
+    assertThat(patchDecision(priorAuthorityId, request).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+
+    projectionAwaiter.awaitDecidedPriorAuthority(priorAuthorityId);
+    var response = getPriorAuthority(priorAuthorityId);
+    assertThat(response.getDecisionDetails().getExpert().getGrantedTotalAmount())
+        .isEqualByComparingTo("162.50");
+    assertThat(response.getExpertDetails().getExpertCosts().getTotalAmount())
+        .isEqualByComparingTo("250");
+  }
+
+  @Test
+  void givenFixedRateExpert_whenDecisionWithGrantedTotalAmount_thenRecordedAndOriginalUnchanged() {
+    var priorAuthorityId = submittedAndAssigned(expertDraft(fixedRateCosts()));
+    var request =
+        decisionRequest(DecisionStatus.GRANTED, "Granted", BigDecimal.valueOf(1200))
+            .expert(
+                new ExpertMakePriorAuthorityDecisionRequest()
+                    .grantedFixedRateAmount(BigDecimal.valueOf(1200))
+                    .grantedTotalAmount(BigDecimal.valueOf(1200)));
+
+    assertThat(patchDecision(priorAuthorityId, request).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+
+    projectionAwaiter.awaitDecidedPriorAuthority(priorAuthorityId);
+    var response = getPriorAuthority(priorAuthorityId);
+    assertThat(response.getDecisionDetails().getExpert().getGrantedTotalAmount())
+        .isEqualByComparingTo("1200");
+    assertThat(response.getExpertDetails().getExpertCosts().getTotalAmount())
+        .isEqualByComparingTo("1500");
+  }
+
+  @Test
+  void givenDisbursement_whenDecisionWithGrantedTotalAmount_thenReturnsBadRequest() {
+    var priorAuthorityId = submittedAndAssigned(disbursementDraft());
+    var request =
+        decisionRequest(DecisionStatus.GRANTED, "Granted", BigDecimal.valueOf(150))
+            .expert(
+                new ExpertMakePriorAuthorityDecisionRequest()
+                    .grantedTotalAmount(BigDecimal.valueOf(150)));
+
+    var response = patchDecision(priorAuthorityId, request);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(response.getBody())
+        .contains("expert.grantedTotalAmount is only permitted for EXPERT prior authorities");
+    assertThat(decisionDataVersionCount(priorAuthorityId)).isZero();
+  }
+
+  @Test
   void givenGrantedWithoutAmountOrDate_whenDecision_thenReturnsBadRequest() {
     var priorAuthorityId = submittedAndAssigned(disbursementDraft());
     var request = decisionRequest(DecisionStatus.GRANTED, "Granted", null);
@@ -310,6 +441,30 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
     var timeRequested = response.getExpertDetails().getExpertCosts().getTimeRequested();
     assertThat(timeRequested.getHours()).isEqualTo(2);
     assertThat(timeRequested.getMinutes()).isEqualTo(30);
+  }
+
+  private Map<String, Object> storedEvent(UUID priorAuthorityId, String payloadType) {
+    return jdbcTemplate.queryForMap(
+        "SELECT convert_from(e.payload, 'UTF8') AS payload, c.content::text AS content"
+            + " FROM axon.domain_event_entry e"
+            + " JOIN axon.event_content c ON c.event_id = e.event_identifier"
+            + " WHERE e.aggregate_identifier = ? AND e.payload_type = ?",
+        priorAuthorityId.toString(),
+        payloadType);
+  }
+
+  private void eraseContent(UUID priorAuthorityId, String payloadType) {
+    var eventIds =
+        jdbcTemplate.queryForList(
+            "SELECT event_identifier FROM axon.domain_event_entry"
+                + " WHERE aggregate_identifier = ? AND payload_type = ?",
+            String.class,
+            priorAuthorityId.toString(),
+            payloadType);
+    assertThat(eventIds).hasSize(1);
+    eventContentStore.erase(eventIds);
+    assertThat(storedEvent(priorAuthorityId, payloadType).get("content").toString())
+        .isEqualTo("{}");
   }
 
   private Integer decisionDataVersionCount(UUID priorAuthorityId) {
@@ -379,7 +534,7 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
     var saveResponse =
         restTemplate.postForEntity(
             url("/api/v0/prior-authorities"), new HttpEntity<>(draft, headers()), String.class);
-    assertThat(saveResponse.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    assertThat(saveResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     var priorAuthorityId =
         objectMapper
             .readValue(saveResponse.getBody(), SavePriorAuthorityDraftResponse.class)
@@ -391,7 +546,7 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
             priorAuthorityUrl(priorAuthorityId) + "/submit",
             new HttpEntity<>(null, headers()),
             String.class);
-    assertThat(submitResponse.getStatusCode()).isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(submitResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
     projectionAwaiter.awaitPriorAuthority(priorAuthorityId);
 
     var assignResponse =
@@ -450,13 +605,11 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
 
   private UUID grantedApplication() {
     var applicationId = UUID.randomUUID();
-    var createResponse =
-        restTemplate.postForEntity(
-            url("/api/v0/applications"),
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class);
-    assertThat(createResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate,
+        url(""),
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
     projectionAwaiter.awaitApplication(applicationId);
 
     var grantResponse =

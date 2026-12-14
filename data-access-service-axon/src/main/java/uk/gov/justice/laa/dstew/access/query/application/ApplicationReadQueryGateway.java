@@ -2,7 +2,6 @@ package uk.gov.justice.laa.dstew.access.query.application;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -33,11 +32,6 @@ public class ApplicationReadQueryGateway {
     this.applicationReadRepository = applicationReadRepository;
     this.listIndexRepository = listIndexRepository;
     this.executor = executor;
-  }
-
-  public Optional<ApplicationReadModel> findApplication(
-      Specification<ApplicationReadModel> functional, Specification<ApplicationReadModel> access) {
-    return executor.findOne(applicationReadRepository, functional, access);
   }
 
   public List<ApplicationReadModel> findApplications(

@@ -21,11 +21,13 @@ import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.P
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.data.PriorAuthorityDataStore;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityContent;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityType;
+import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
 
 @ExtendWith(MockitoExtension.class)
 class PriorAuthorityHistoryAssemblerTest {
 
   @Mock private PriorAuthorityDataRepository priorAuthorityDataRepository;
+  @Mock private ErrorReporter errorReporter;
 
   private PriorAuthorityHistoryAssembler assembler;
 
@@ -33,7 +35,7 @@ class PriorAuthorityHistoryAssemblerTest {
   void setUp() {
     assembler =
         new PriorAuthorityHistoryAssembler(
-            new PriorAuthorityDataStore(priorAuthorityDataRepository));
+            new PriorAuthorityDataStore(priorAuthorityDataRepository, errorReporter));
   }
 
   // --- grouping and ordering ---
@@ -411,17 +413,15 @@ class PriorAuthorityHistoryAssemblerTest {
             priorAuthorityId,
             applicationId,
             content,
-            null,
             Instant.parse("2026-08-01T09:30:00Z"),
             new PriorAuthorityDataPayload.DecisionDetails(
-                decision, decisionJustification, null, null, null, null, null, null),
+                decision, decisionJustification, null, null, null, null, null),
             null,
             null);
     return PriorAuthorityData.builder()
         .id(new PriorAuthorityDataId(priorAuthorityId, 3L))
         .applicationId(applicationId)
         .payload(payload)
-        .payloadHash("hash")
         .createdAt(Instant.parse("2026-08-01T09:30:00Z"))
         .build();
   }

@@ -20,15 +20,13 @@ public class CreateNoteCommandHandler {
       @InjectEntity(idProperty = "applicationId") ApplicationAggregate application,
       ApplicationDataStore applicationDataStore,
       EventAppender eventAppender) {
+    ApplicationCommandHandlerSupport.requireContentNotErased(application);
     var event = ApplicationDecider.decideNote(application.getState(), command);
-    var current =
-        applicationDataStore.get(
-            command.applicationId(), application.getState().getApplicationDataVersion());
+    var current = ApplicationCommandHandlerSupport.currentContent(application);
     applicationDataStore.append(
         command.applicationId(),
         event.applicationDataVersion(),
         current.withNote(command.noteText(), command.occurredAt()),
-        command.serialisedNoteRequest(),
         command.occurredAt());
     eventAppender.append(event);
   }
