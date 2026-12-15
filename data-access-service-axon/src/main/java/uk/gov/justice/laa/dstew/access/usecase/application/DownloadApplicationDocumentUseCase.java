@@ -36,7 +36,7 @@ public class DownloadApplicationDocumentUseCase {
                     documentId,
                     SecurityHelper.getScopes().contains(SecurityHelper.ACCESS_AS_PROVIDER),
                     SecurityHelper.getLaaAccounts().stream()
-                        .filter(code -> code != null && !code.isBlank())
+                        .filter(code -> !code.isBlank())
                         .map(String::trim)
                         .collect(java.util.stream.Collectors.toUnmodifiableSet())),
                 EvidenceDocument.class)

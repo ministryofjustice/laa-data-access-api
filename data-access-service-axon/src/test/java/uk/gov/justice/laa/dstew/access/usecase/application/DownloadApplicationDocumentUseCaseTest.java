@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -89,6 +90,26 @@ class DownloadApplicationDocumentUseCaseTest {
     assertThatExceptionOfType(ResourceNotFoundException.class)
         .isThrownBy(() -> useCase.downloadDocument(APPLICATION_ID, DOCUMENT_ID))
         .withMessageContaining(DOCUMENT_ID.toString());
+    verifyNoInteractions(sdsService);
+  }
+
+  @Test
+  void givenProviderAccounts_whenDownloaded_thenQueryUsesTrimmedNonBlankAccounts() {
+    Jwt jwt =
+        Jwt.withTokenValue("token")
+            .header("alg", "none")
+            .subject("test")
+            .claim("scp", "access_as_provider")
+            .claim("LAA_ACCOUNTS", List.of(" 0A123B ", " ", "0A123B"))
+            .build();
+    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+    when(queryGateway.query(
+            new FindApplicationDocumentQuery(APPLICATION_ID, DOCUMENT_ID, true, Set.of("0A123B")),
+            EvidenceDocument.class))
+        .thenReturn(CompletableFuture.completedFuture(null));
+
+    assertThatExceptionOfType(ResourceNotFoundException.class)
+        .isThrownBy(() -> useCase.downloadDocument(APPLICATION_ID, DOCUMENT_ID));
     verifyNoInteractions(sdsService);
   }
 
