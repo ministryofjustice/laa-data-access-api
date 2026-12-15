@@ -415,6 +415,70 @@ class ApplicationDraftV1IntegrationTest {
   }
 
   @Test
+  void incompleteReplacementCanBeCorrectedAndSubmitted() {
+    ResponseEntity<String> created =
+        create(Map.of("officeCode", "1A001B"), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    assertThat(
+            update(
+                    id,
+                    Map.of(
+                        "version",
+                        0,
+                        "applicationContent",
+                        Map.of("submittedAt", "invalid"),
+                        "laaReference",
+                        "LAA-123",
+                        "stash",
+                        Map.of("draftOnly", "keep")),
+                    TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(submit(id, 1, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    JsonNode draft =
+        objectMapper.readTree(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getBody());
+    assertThat(draft.path("applicationContent").path("submittedAt").asText()).isEqualTo("invalid");
+    assertThat(draft.path("stash").path("draftOnly").asText()).isEqualTo("keep");
+    assertThat(draft.path("version").asLong()).isEqualTo(1);
+
+    Map<String, Object> valid = validApplicationContent(UUID.randomUUID(), UUID.randomUUID());
+    assertThat(
+            update(
+                    id,
+                    Map.of("version", 1, "applicationContent", valid),
+                    TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(submit(id, 2, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(
+            update(
+                    id,
+                    Map.of(
+                        "version",
+                        2,
+                        "applicationContent",
+                        valid,
+                        "laaReference",
+                        "LAA-123",
+                        "stash",
+                        Map.of("draftOnly", "remove on submit")),
+                    TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(submit(id, 2, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(submit(id, 3, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
+        .isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThat(get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody())
+        .doesNotContain("draftOnly", "remove on submit");
+  }
+
+  @Test
   void validDraftCanBeSubmittedAndRetriedWithoutStash() {
     ResponseEntity<String> created =
         create(Map.of("stash", Map.of("errors", "temporary")), TestJwtDecoderConfig.BEARER_TOKEN);

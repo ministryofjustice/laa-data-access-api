@@ -589,6 +589,8 @@ paths:
         Supply the last-read application version. Missing or stale versions are rejected with a conflict.
         Writes are authorized against the creation office. If provider.officeCode is supplied,
         it must match that office.
+        Application content may be incomplete or invalid on save. The documented versioned content
+        shape and its requirements apply at submission, not on PUT. Stash is separate draft-only data.
       operationId: updateApplicationDraftV1
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"

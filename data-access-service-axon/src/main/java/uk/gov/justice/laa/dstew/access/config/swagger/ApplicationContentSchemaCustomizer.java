@@ -19,7 +19,7 @@ import uk.gov.justice.laa.dstew.access.ExcludeFromGeneratedCodeCoverage;
 /**
  * Registers versioned applicationContent JSON Schemas in OpenAPI. Rewrites relative schema
  * references to OpenAPI component references. Maps ApplicationCreateRequest.applicationContent to
- * the latest APPLY schema.
+ * the latest APPLY schema and documents the submission shape on the v1 draft update.
  */
 @Component
 @ExcludeFromGeneratedCodeCoverage
@@ -65,15 +65,28 @@ public class ApplicationContentSchemaCustomizer implements OpenApiCustomizer {
     }
 
     Schema<?> appCreateRequest = schemas.get("ApplicationCreateRequest");
-    if (appCreateRequest == null || appCreateRequest.getProperties() == null) {
-      return;
+    if (appCreateRequest != null && appCreateRequest.getProperties() != null) {
+      // Point applicationContent to the application content schema in Swagger UI
+      Schema<?> contentSchema = new Schema<>();
+      contentSchema.set$ref("#/components/schemas/ApplyApplicationContentV1");
+      contentSchema.setDescription("Application content conforming to the versioned schema");
+      appCreateRequest.getProperties().put("applicationContent", contentSchema);
     }
 
-    // Point applicationContent to the application content schema in Swagger UI
-    Schema<?> contentSchema = new Schema<>();
-    contentSchema.set$ref("#/components/schemas/ApplyApplicationContentV1");
-    contentSchema.setDescription("Application content conforming to the versioned schema");
-    appCreateRequest.getProperties().put("applicationContent", contentSchema);
+    Schema<?> updateRequest = schemas.get("UpdateApplicationDraftV1Request");
+    if (updateRequest != null && updateRequest.getProperties() != null) {
+      Schema<?> submissionShape = new Schema<>();
+      submissionShape.set$ref("#/components/schemas/ApplyApplicationContentV1");
+      Schema<?> incompleteDraft = new Schema<>();
+      incompleteDraft.setTypes(java.util.Set.of("object"));
+      incompleteDraft.setAdditionalProperties(true);
+      Schema<?> contentSchema = new Schema<>();
+      contentSchema.setDescription(
+          "Application content may be incomplete or invalid on save. The versioned shape and"
+              + " its constraints apply at submission, not on PUT.");
+      contentSchema.setAnyOf(List.of(submissionShape, incompleteDraft));
+      updateRequest.getProperties().put("applicationContent", contentSchema);
+    }
   }
 
   private void addSchemaFromClasspath(

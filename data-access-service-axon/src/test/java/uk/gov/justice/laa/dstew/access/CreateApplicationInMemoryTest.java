@@ -281,6 +281,80 @@ class CreateApplicationInMemoryTest {
   }
 
   @Test
+  void legacyApplicationSwaggerMatchesPublishedBaseline() throws Exception {
+    ObjectMapper mapper = new ObjectMapper();
+    JsonNode openApi =
+        mapper.readTree(restTemplate.getForEntity("/v3/api-docs", String.class).getBody());
+    // Captured from the published document at the integration-branch base.
+    try (var baseline =
+        getClass().getResourceAsStream("/openapi/legacy-application-swagger.json")) {
+      assertThat(baseline).isNotNull();
+      assertThat(legacySwagger(openApi)).isEqualTo(mapper.readTree(baseline));
+    }
+  }
+
+  private JsonNode legacySwagger(JsonNode openApi) {
+    ObjectMapper mapper = new ObjectMapper();
+    var snapshot = mapper.createObjectNode();
+    var operations = snapshot.putObject("operations");
+    operations.set("createApplication", openApi.at("/paths/~1api~1v0~1applications/post"));
+    operations.set("createDraft", openApi.at("/paths/~1api~1v0~1application-drafts/post"));
+    operations.set(
+        "submitDraft",
+        openApi.at("/paths/~1api~1v0~1application-drafts~1{applicationId}~1submit/post"));
+    var schemas = snapshot.putObject("schemas");
+    var refs = new java.util.ArrayDeque<String>();
+    operations.findValues("$ref").forEach(ref -> refs.add(ref.asText()));
+    while (!refs.isEmpty()) {
+      String ref = refs.removeFirst();
+      String prefix = "#/components/schemas/";
+      if (!ref.startsWith(prefix)) {
+        continue;
+      }
+      String name = ref.substring(prefix.length());
+      if (schemas.has(name)) {
+        continue;
+      }
+      JsonNode schema = openApi.at("/components/schemas/" + name);
+      assertThat(schema.isMissingNode()).as("schema %s", name).isFalse();
+      schemas.set(name, schema);
+      schema.findValues("$ref").forEach(nested -> refs.add(nested.asText()));
+    }
+    return snapshot;
+  }
+
+  @Test
+  void draftPutDocumentsSubmissionShapeWithoutRequiringItOnSave() throws Exception {
+    ResponseEntity<String> response = restTemplate.getForEntity("/v3/api-docs", String.class);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    JsonNode openApi = new ObjectMapper().readTree(response.getBody());
+    JsonNode operation = openApi.at("/paths/~1api~1v1~1applications~1{applicationId}/put");
+    assertThat(operation.path("description").asText()).contains("incomplete", "submission");
+    assertThat(operation.at("/requestBody/content/application~1json/schema/$ref").asText())
+        .isEqualTo("#/components/schemas/UpdateApplicationDraftV1Request");
+    JsonNode schemas = openApi.at("/components/schemas");
+    JsonNode update = schemas.path("UpdateApplicationDraftV1Request");
+    JsonNode content = update.at("/properties/applicationContent");
+    assertThat(content.path("description").asText()).contains("submission", "incomplete");
+    assertThat(content.at("/anyOf/0/$ref").asText())
+        .isEqualTo("#/components/schemas/ApplyApplicationContentV1");
+    assertThat(content.at("/anyOf/1/type").asText()).isEqualTo("object");
+    assertThat(content.at("/anyOf/1/required").isMissingNode()).isTrue();
+    assertThat(update.at("/properties/stash").isMissingNode()).isFalse();
+    JsonNode submission = schemas.path("ApplyApplicationContentV1");
+    assertThat(submission.path("required").toString())
+        .contains("submittedAt", "provider", "client", "proceedings");
+    assertThat(submission.at("/properties/provider/$ref").asText())
+        .isEqualTo("#/components/schemas/Provider");
+    assertThat(submission.at("/properties/proceedings/items/$ref").asText())
+        .isEqualTo("#/components/schemas/Proceeding");
+    assertThat(schemas.at("/Client/properties/addresses/items/$ref").asText())
+        .isEqualTo("#/components/schemas/Address");
+    assertThat(schemas.at("/ApplicationCreateRequest/properties/applicationContent/$ref").asText())
+        .isEqualTo("#/components/schemas/ApplyApplicationContentV1");
+  }
+
+  @Test
   void givenDraftApi_whenOpenApiRequested_thenPublishesV1AndV0DraftRoutesAndDeprecatesLegacyWrites()
       throws Exception {
     ResponseEntity<String> response = restTemplate.getForEntity("/v3/api-docs", String.class);

@@ -1,0 +1,954 @@
+{
+  "operations": {
+    "createApplication": {
+      "tags": [
+        "application-command"
+      ],
+      "summary": "Create an application",
+      "description": "Deprecated. New application submissions should use the versioned draft workflow: create a draft, update it as needed, and submit it.",
+      "operationId": "createApplication",
+      "parameters": [
+        {
+          "name": "X-Service-Name",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "CIVIL_APPLY",
+              "CIVIL_DECIDE",
+              "CIVIL_MANAGE"
+            ]
+          }
+        },
+        {
+          "name": "X-Schema-Version",
+          "in": "header",
+          "description": "Schema version to validate the applicationContent against. Defaults to 1.",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "format": "int32",
+            "default": 1,
+            "minimum": 1
+          }
+        }
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApplicationCreateRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "201": {
+          "description": "Created and projection readable"
+        },
+        "202": {
+          "description": "Created but projection not yet readable; poll the Location header"
+        },
+        "400": {
+          "description": "Bad request"
+        },
+        "401": {
+          "description": "Unauthorized"
+        },
+        "403": {
+          "description": "Forbidden"
+        },
+        "409": {
+          "description": "An application with this id already exists with different content"
+        },
+        "500": {
+          "description": "Internal server error"
+        }
+      },
+      "deprecated": true,
+      "security": [
+        {
+          "BearerAuth": []
+        }
+      ]
+    },
+    "createDraft": {
+      "tags": [
+        "application-drafts"
+      ],
+      "summary": "Start or save an Application draft",
+      "operationId": "saveApplicationDraft",
+      "parameters": [
+        {
+          "name": "X-Service-Name",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "CIVIL_APPLY",
+              "CIVIL_DECIDE",
+              "CIVIL_MANAGE"
+            ]
+          }
+        },
+        {
+          "name": "X-Schema-Version",
+          "in": "header",
+          "description": "Schema version to validate the applicationContent against. Defaults to 1.",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "format": "int32",
+            "default": 1,
+            "minimum": 1
+          }
+        }
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CreateApplicationDraftRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "201": {
+          "description": "Application draft created",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveApplicationDraftResponse"
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "Bad request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveApplicationDraftResponse"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Unauthorized",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveApplicationDraftResponse"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Forbidden",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveApplicationDraftResponse"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "The resource was changed by a concurrent request; retry the request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveApplicationDraftResponse"
+              }
+            }
+          }
+        },
+        "500": {
+          "description": "Internal server error",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveApplicationDraftResponse"
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "BearerAuth": []
+        }
+      ]
+    },
+    "submitDraft": {
+      "tags": [
+        "application-drafts"
+      ],
+      "summary": "Submit an in-progress Application draft, sealing its content",
+      "description": "This command endpoint does not accept a request body. The draft's content, already validated in full when it was created, is promoted directly to the immutable Application record. ",
+      "operationId": "submitApplicationDraft",
+      "parameters": [
+        {
+          "name": "X-Service-Name",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "CIVIL_APPLY",
+              "CIVIL_DECIDE",
+              "CIVIL_MANAGE"
+            ]
+          }
+        },
+        {
+          "name": "applicationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Application draft submitted and projection readable",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitApplicationDraftResponse"
+              }
+            }
+          }
+        },
+        "202": {
+          "description": "Application draft submitted but projection not yet readable",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitApplicationDraftResponse"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Unauthorized",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitApplicationDraftResponse"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Forbidden",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitApplicationDraftResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "Application draft not found",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitApplicationDraftResponse"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "The resource was changed by a concurrent request; retry the request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitApplicationDraftResponse"
+              }
+            }
+          }
+        },
+        "500": {
+          "description": "Internal server error",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitApplicationDraftResponse"
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "BearerAuth": []
+        }
+      ]
+    }
+  },
+  "schemas": {
+    "ApplicationCreateRequest": {
+      "type": "object",
+      "description": "Create an application (all fields inside `applicationContent`)",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The unique reference used to identify the application."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "APPLICATION_IN_PROGRESS",
+            "APPLICATION_SUBMITTED",
+            "APPLICATION_GRANTED",
+            "APPLICATION_REFUSED"
+          ]
+        },
+        "applicationContent": {
+          "$ref": "#/components/schemas/ApplyApplicationContentV1",
+          "description": "Application content conforming to the versioned schema"
+        },
+        "laaReference": {
+          "type": "string",
+          "maxLength": 2147483647,
+          "minLength": 1
+        },
+        "potentialDuplicates": {
+          "type": "array",
+          "description": "List of potential duplicate applications",
+          "items": {
+            "$ref": "#/components/schemas/PotentialDuplicate"
+          }
+        }
+      },
+      "required": [
+        "applicationContent",
+        "id",
+        "laaReference",
+        "status"
+      ]
+    },
+    "CreateApplicationDraftRequest": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "APPLICATION_IN_PROGRESS",
+            "APPLICATION_SUBMITTED",
+            "APPLICATION_GRANTED",
+            "APPLICATION_REFUSED"
+          ]
+        },
+        "applicationContent": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Application data accumulated so far on the draft"
+        },
+        "laaReference": {
+          "type": "string",
+          "maxLength": 2147483647,
+          "minLength": 1
+        },
+        "potentialDuplicates": {
+          "type": "array",
+          "description": "List of potential duplicate applications",
+          "items": {
+            "$ref": "#/components/schemas/PotentialDuplicate"
+          }
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The unique reference used to identify the application."
+        }
+      },
+      "required": [
+        "applicationContent",
+        "id",
+        "laaReference",
+        "status"
+      ]
+    },
+    "SaveApplicationDraftResponse": {
+      "type": "object",
+      "properties": {
+        "applicationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "savedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "applicationId",
+        "savedAt"
+      ]
+    },
+    "SubmitApplicationDraftResponse": {
+      "type": "object",
+      "properties": {
+        "applicationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "applicationId",
+        "submittedAt"
+      ]
+    },
+    "ApplyApplicationContentV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Base civil application schema for data common across Civil Apply matter types",
+      "properties": {
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the application was created"
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the application was submitted"
+        },
+        "provider": {
+          "$ref": "#/components/schemas/Provider"
+        },
+        "client": {
+          "$ref": "#/components/schemas/Client"
+        },
+        "proceedings": {
+          "type": "array",
+          "description": "Proceedings associated with the application",
+          "items": {
+            "$ref": "#/components/schemas/Proceeding"
+          },
+          "minItems": 1
+        },
+        "opponents": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "Opponents associated with the application",
+          "items": {
+            "$ref": "#/components/schemas/Opponent"
+          }
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Current status of the application"
+        }
+      },
+      "required": [
+        "client",
+        "createdAt",
+        "proceedings",
+        "provider",
+        "submittedAt"
+      ],
+      "title": "CivilApply"
+    },
+    "PotentialDuplicate": {
+      "type": "object",
+      "description": "Reference to a potential duplicate application",
+      "properties": {
+        "applicationId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "The application ID of the potential duplicate application"
+        },
+        "laaReference": {
+          "type": "string",
+          "description": "The LAA reference of the potential duplicate application"
+        },
+        "legacyReference": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The legacy reference of the potential duplicate application"
+        }
+      },
+      "required": [
+        "laaReference"
+      ]
+    },
+    "Provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Provider information for the application",
+      "properties": {
+        "officeCode": {
+          "type": "string",
+          "description": "Provider office code"
+        },
+        "contactEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Provider contact email"
+        }
+      },
+      "required": [
+        "contactEmail",
+        "officeCode"
+      ],
+      "title": "Provider"
+    },
+    "Client": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Client information for the application",
+      "properties": {
+        "firstName": {
+          "type": "string",
+          "description": "Client first name"
+        },
+        "lastName": {
+          "type": "string",
+          "description": "Client last name"
+        },
+        "lastNameAtBirth": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Client last name at birth"
+        },
+        "dateOfBirth": {
+          "type": "string",
+          "format": "date",
+          "description": "Client date of birth"
+        },
+        "hasNationalInsuranceNumber": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether the client has a National Insurance number"
+        },
+        "nationalInsuranceNumber": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Client National Insurance number"
+        },
+        "appliedPreviously": {
+          "type": "boolean",
+          "description": "Whether the client has applied previously"
+        },
+        "previousApplicationId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Reference to the previous application"
+        },
+        "addresses": {
+          "type": "array",
+          "description": "Client correspondence address history",
+          "items": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "minItems": 1
+        },
+        "relationshipToInvolvedChildren": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Client relationship to involved children"
+        }
+      },
+      "required": [
+        "addresses",
+        "appliedPreviously",
+        "dateOfBirth",
+        "firstName",
+        "lastName"
+      ],
+      "title": "Client"
+    },
+    "Proceeding": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Proceeding information for the application",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Unique identifier for the proceeding"
+        },
+        "leadProceeding": {
+          "type": "boolean",
+          "description": "Whether this is the lead proceeding"
+        },
+        "code": {
+          "type": "string",
+          "description": "CCMS proceeding code"
+        },
+        "meaning": {
+          "type": "string",
+          "description": "Proceeding meaning"
+        },
+        "description": {
+          "type": "string",
+          "description": "Proceeding description"
+        },
+        "matterType": {
+          "type": "string",
+          "description": "Matter type for the proceeding"
+        },
+        "matterTypeCode": {
+          "type": "string",
+          "description": "Matter type code for the proceeding"
+        },
+        "categoryOfLaw": {
+          "type": "string",
+          "description": "Category of law for the proceeding"
+        },
+        "categoryOfLawCode": {
+          "type": "string",
+          "description": "Category of law code for the proceeding"
+        },
+        "clientInvolvementType": {
+          "type": "string",
+          "description": "Client involvement type description"
+        },
+        "clientInvolvementTypeCode": {
+          "type": "string",
+          "description": "Client involvement type code from legal framework"
+        },
+        "usedDelegatedFunctions": {
+          "type": "boolean",
+          "description": "Whether delegated functions were used"
+        },
+        "delegatedFunctionsDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date delegated functions were used"
+        },
+        "delegatedFunctionsCostLimitation": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Delegated functions cost limitation",
+          "example": "2250.0"
+        },
+        "substantiveCostLimitation": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Substantive cost limitation",
+          "example": "2250.0"
+        },
+        "substantiveLevelOfServiceCode": {
+          "type": "integer",
+          "description": "Substantive level of service code"
+        },
+        "substantiveLevelOfServiceName": {
+          "type": "string",
+          "description": "Substantive level of service name"
+        },
+        "emergencyLevelOfServiceCode": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Emergency level of service"
+        },
+        "emergencyLevelOfServiceName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Emergency level of service name"
+        },
+        "scopeLimitations": {
+          "type": "array",
+          "description": "Scope limitations for the proceeding",
+          "items": {
+            "$ref": "#/components/schemas/ScopeLimitation"
+          },
+          "minItems": 1
+        },
+        "involvedChildren": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "Children involved in the proceeding",
+          "items": {
+            "$ref": "#/components/schemas/Child"
+          }
+        }
+      },
+      "required": [
+        "categoryOfLaw",
+        "categoryOfLawCode",
+        "clientInvolvementType",
+        "clientInvolvementTypeCode",
+        "code",
+        "description",
+        "id",
+        "leadProceeding",
+        "matterType",
+        "matterTypeCode",
+        "meaning",
+        "scopeLimitations",
+        "substantiveLevelOfServiceCode",
+        "substantiveLevelOfServiceName",
+        "usedDelegatedFunctions"
+      ],
+      "title": "Proceeding"
+    },
+    "Opponent": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opponent information for the application",
+      "properties": {
+        "opponentType": {
+          "type": "string",
+          "description": "Opponent type"
+        },
+        "firstName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Opponent first name"
+        },
+        "lastName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Opponent last name"
+        },
+        "organisationName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Opponent organisation name"
+        }
+      },
+      "required": [
+        "opponentType"
+      ],
+      "title": "Opponent"
+    },
+    "Address": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Client address",
+      "properties": {
+        "addressLineOne": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "First line of the address"
+        },
+        "addressLineTwo": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Second line of the address"
+        },
+        "addressLineThree": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Third line of the address"
+        },
+        "city": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Town or city"
+        },
+        "county": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "County"
+        },
+        "postcode": {
+          "type": "string",
+          "description": "Postcode"
+        },
+        "organisation": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Organisation name for the address"
+        },
+        "buildingNumberName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Building number or name"
+        },
+        "countryCode": {
+          "type": "string",
+          "description": "ISO country code"
+        },
+        "countryName": {
+          "type": "string",
+          "description": "Country name"
+        },
+        "location": {
+          "type": "string",
+          "description": "Address location type"
+        },
+        "lookupUsed": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Indicates if address lookup was used"
+        },
+        "careOf": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Care-of type"
+        },
+        "careOfFirstName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Care-of first name"
+        },
+        "careOfLastName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Care-of last name"
+        },
+        "careOfOrganisationName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Care-of organisation name"
+        }
+      },
+      "required": [
+        "countryCode",
+        "countryName",
+        "location",
+        "postcode"
+      ],
+      "title": "Address"
+    },
+    "ScopeLimitation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Scope limitation for a proceeding",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Unique identifier for the scope limitation"
+        },
+        "code": {
+          "type": "string",
+          "description": "Scope limitation code"
+        },
+        "type": {
+          "type": "string",
+          "description": "Scope limitation type"
+        },
+        "meaning": {
+          "type": "string",
+          "description": "Scope limitation meaning"
+        },
+        "description": {
+          "type": "string",
+          "description": "Scope limitation description"
+        }
+      },
+      "required": [
+        "code",
+        "description",
+        "id",
+        "meaning",
+        "type"
+      ],
+      "title": "Scope Limitation"
+    },
+    "Child": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Child information for the application",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Unique identifier for the involved child"
+        },
+        "firstName": {
+          "type": "string",
+          "description": "First name of the involved child"
+        },
+        "lastName": {
+          "type": "string",
+          "description": "Last name of the involved child"
+        },
+        "dateOfBirth": {
+          "type": "string",
+          "format": "date",
+          "description": "Date of birth of the involved child"
+        }
+      },
+      "required": [
+        "dateOfBirth",
+        "firstName",
+        "id",
+        "lastName"
+      ],
+      "title": "Child"
+    }
+  }
+}
