@@ -7,37 +7,15 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 
 class CreateApplicationDraftUseCaseTest {
 
-  private RetryingCommandDispatcher dispatcher;
-  private CreateApplicationDraftUseCase useCase;
-
-  @BeforeEach
-  void setUp() {
-    Jwt jwt =
-        Jwt.withTokenValue("token")
-            .header("alg", "none")
-            .subject("test")
-            .claim("scp", "access_as_provider")
-            .build();
-    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
-    dispatcher = mock(RetryingCommandDispatcher.class);
-    useCase =
-        new CreateApplicationDraftUseCase(dispatcher, mock(ApplicationDraftWriteAccess.class));
-  }
-
-  @AfterEach
-  void clearAuthentication() {
-    SecurityContextHolder.clearContext();
-  }
+  private final RetryingCommandDispatcher dispatcher = mock(RetryingCommandDispatcher.class);
+  private final CreateApplicationDraftUseCase useCase =
+      new CreateApplicationDraftUseCase(dispatcher);
 
   @Test
   void givenCommand_whenExecute_thenDispatchesViaRetryingDispatcher() {
@@ -59,6 +37,7 @@ class CreateApplicationDraftUseCaseTest {
         1,
         "BaseCivilApplication.json",
         Instant.now(),
-        List.of());
+        List.of(),
+        AuthenticatedCallerFixture.providerForOffice("1A001B"));
   }
 }

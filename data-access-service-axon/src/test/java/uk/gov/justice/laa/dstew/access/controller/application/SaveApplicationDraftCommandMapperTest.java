@@ -14,12 +14,15 @@ import tools.jackson.databind.json.JsonMapper;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 
 class SaveApplicationDraftCommandMapperTest {
 
   private final SaveApplicationDraftCommandMapper mapper =
       new SaveApplicationDraftCommandMapper(JsonMapper.builder().build());
+  private final AuthenticatedCaller caller = AuthenticatedCallerFixture.providerForOffice("1A001B");
 
   @Test
   void givenValidRequest_whenCreateMapped_thenMapsAllFields() {
@@ -32,7 +35,7 @@ class SaveApplicationDraftCommandMapperTest {
             .applicationContent(Map.of("key", "value"))
             .build();
 
-    CreateApplicationDraftCommand command = mapper.toCreateCommand(request, 1);
+    CreateApplicationDraftCommand command = mapper.toCreateCommand(request, 1, caller);
 
     assertThat(command.applicationId()).isEqualTo(applicationId);
     assertThat(command.status()).isEqualTo("APPLICATION_SUBMITTED");
@@ -40,6 +43,7 @@ class SaveApplicationDraftCommandMapperTest {
     assertThat(command.applicationContent()).containsEntry("key", "value");
     assertThat(command.schemaVersion()).isEqualTo(1);
     assertThat(command.occurredAt()).isNotNull();
+    assertThat(command.caller()).isEqualTo(caller);
   }
 
   @Test
@@ -50,7 +54,7 @@ class SaveApplicationDraftCommandMapperTest {
             .applicationContent(Map.of())
             .build();
 
-    CreateApplicationDraftCommand command = mapper.toCreateCommand(request, 1);
+    CreateApplicationDraftCommand command = mapper.toCreateCommand(request, 1, caller);
 
     assertThat(command.status()).isNull();
   }
@@ -64,7 +68,7 @@ class SaveApplicationDraftCommandMapperTest {
             .applicationContent(Map.of())
             .build();
 
-    CreateApplicationDraftCommand command = mapper.toCreateCommand(request, 1);
+    CreateApplicationDraftCommand command = mapper.toCreateCommand(request, 1, caller);
 
     assertThat(command.requestFingerprint())
         .isEqualTo(
@@ -81,7 +85,7 @@ class SaveApplicationDraftCommandMapperTest {
 
     when(objectMapper.writeValueAsString(request)).thenThrow(new JacksonException("boom") {});
 
-    assertThatThrownBy(() -> failingMapper.toCreateCommand(request, 1))
+    assertThatThrownBy(() -> failingMapper.toCreateCommand(request, 1, caller))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("Unable to serialise CreateApplicationDraftRequest")
         .hasCauseInstanceOf(JacksonException.class);

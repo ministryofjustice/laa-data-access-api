@@ -6,7 +6,7 @@ import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.ValidatePriorAuthorityGroupEligibilityCommand;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.route.ApplicationGroupRouteResolver;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
-import uk.gov.justice.laa.dstew.access.security.DraftAccess;
+import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 
 /** Validates application eligibility and dispatches a create-prior-authority-draft command. */
 @Component
@@ -30,7 +30,7 @@ public class CreatePriorAuthorityDraftUseCase {
   @AllowApiCaseworker
   @Transactional
   public void execute(CreatePriorAuthorityDraftCommand command) {
-    DraftAccess.requireProvider(command.caller().delegatedScopes());
+    SecurityHelper.requireProviderScope(command.caller().delegatedScopes());
     dispatcher.dispatch(new ValidateApplicationGrantedCommand(command.applicationId()));
     routeResolver
         .resolveGroupForPriorAuthorityCreation(command.applicationId())

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -75,6 +76,13 @@ public final class SecurityHelper {
         .flatMap(scopes -> Arrays.stream(scopes.split("\\s+")))
         .filter(scope -> !scope.isBlank())
         .collect(Collectors.toUnmodifiableSet());
+  }
+
+  /** Requires the supplied delegated scopes to include provider access. */
+  public static void requireProviderScope(Set<String> scopes) {
+    if (!scopes.contains(ACCESS_AS_PROVIDER)) {
+      throw new AccessDeniedException("Draft access requires provider scope");
+    }
   }
 
   /**

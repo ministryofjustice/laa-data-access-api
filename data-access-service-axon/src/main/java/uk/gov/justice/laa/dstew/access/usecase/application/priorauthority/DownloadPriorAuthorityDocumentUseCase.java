@@ -10,7 +10,7 @@ import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.EvidenceDocumentDownload;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.FindPriorAuthorityDocumentQuery;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
-import uk.gov.justice.laa.dstew.access.security.DraftAccess;
+import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 
 /** Retrieves streamable content and metadata for an owned Prior Authority document. */
@@ -37,7 +37,7 @@ public class DownloadPriorAuthorityDocumentUseCase {
                 new FindPriorAuthorityDraftQuery(priorAuthorityId),
                 PriorAuthorityDraftSummary.class)
             .join();
-    if (draft != null && draft.exists() && !DraftAccess.isProvider()) {
+    if (draft.exists() && !SecurityHelper.getScopes().contains(SecurityHelper.ACCESS_AS_PROVIDER)) {
       throw new ResourceNotFoundException(
           "No document found with ID: %s for prior authority: %s"
               .formatted(documentId, priorAuthorityId));

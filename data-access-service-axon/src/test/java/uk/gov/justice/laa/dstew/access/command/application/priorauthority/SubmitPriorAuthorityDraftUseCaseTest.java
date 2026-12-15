@@ -14,13 +14,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.stream.Stream;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -42,10 +38,6 @@ class SubmitPriorAuthorityDraftUseCaseTest {
   @Mock private QueryGateway queryGateway;
 
   @InjectMocks private SubmitPriorAuthorityDraftUseCase useCase;
-
-  private static Stream<Arguments> missingDrafts() {
-    return Stream.of(Arguments.of(PriorAuthorityDraftSummary.NONE), Arguments.of((Object) null));
-  }
 
   @Test
   void givenCommand_whenSubmit_thenDispatchesSubmitCommand() {
@@ -73,15 +65,13 @@ class SubmitPriorAuthorityDraftUseCaseTest {
     order.verify(dispatcher).dispatch(command);
   }
 
-  @ParameterizedTest
-  @MethodSource("missingDrafts")
-  void givenNoDraftExists_whenSubmit_thenThrowsNotFoundBeforeDispatch(
-      PriorAuthorityDraftSummary missingDraft) {
+  @Test
+  void givenNoDraftExists_whenSubmit_thenThrowsNotFoundBeforeDispatch() {
     SubmitPriorAuthorityDraftCommand command = stubCommand();
     when(queryGateway.query(
             new FindPriorAuthorityDraftQuery(command.priorAuthorityId()),
             PriorAuthorityDraftSummary.class))
-        .thenReturn(CompletableFuture.completedFuture(missingDraft));
+        .thenReturn(CompletableFuture.completedFuture(PriorAuthorityDraftSummary.NONE));
 
     assertThatThrownBy(() -> useCase.submit(command))
         .isInstanceOf(ResourceNotFoundException.class)

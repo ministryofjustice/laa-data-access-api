@@ -241,9 +241,7 @@ components:
           $ref: "#/components/schemas/ProviderResponse"
         priorAuthorities:
           type: array
-          description: >-
-            Prior authorities raised against the application, excluding those with projected
-            status DRAFT. A submitted prior authority appears after its projection is updated.
+          description: Prior authorities raised against the application
           items:
             $ref: "#/components/schemas/PriorAuthoritySummary"
         uploadedDocuments:

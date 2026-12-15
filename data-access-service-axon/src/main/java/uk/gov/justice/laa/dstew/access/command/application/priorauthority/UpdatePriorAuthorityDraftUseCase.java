@@ -3,7 +3,7 @@ package uk.gov.justice.laa.dstew.access.command.application.priorauthority;
 import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
-import uk.gov.justice.laa.dstew.access.security.DraftAccess;
+import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 
 /**
  * Dispatches an update-prior-authority-draft command. Draft content is written synchronously to the
@@ -21,7 +21,7 @@ public class UpdatePriorAuthorityDraftUseCase {
   /** Dispatches the update-draft command to update an existing draft submission. */
   @AllowApiCaseworker
   public void execute(UpdatePriorAuthorityDraftCommand command) {
-    DraftAccess.requireProvider(command.caller().delegatedScopes());
+    SecurityHelper.requireProviderScope(command.caller().delegatedScopes());
     dispatcher.dispatch(command);
   }
 }

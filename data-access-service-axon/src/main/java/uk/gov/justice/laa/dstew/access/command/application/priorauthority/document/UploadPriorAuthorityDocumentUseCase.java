@@ -14,8 +14,8 @@ import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
-import uk.gov.justice.laa.dstew.access.security.DraftAccess;
 import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
+import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 
@@ -43,7 +43,7 @@ public class UploadPriorAuthorityDocumentUseCase {
   @AllowApiCaseworker
   public DocumentUploadResult execute(
       UUID priorAuthorityId, MultipartFile file, String sourceService, AuthenticatedCaller caller) {
-    DraftAccess.requireProvider();
+    SecurityHelper.requireProviderScope(caller.delegatedScopes());
     final PriorAuthorityDocumentFormat format = PriorAuthorityDocumentFormat.validate(file);
     PriorAuthorityDraftSummary draft =
         queryGateway
@@ -51,10 +51,8 @@ public class UploadPriorAuthorityDocumentUseCase {
                 new FindPriorAuthorityDraftQuery(priorAuthorityId),
                 PriorAuthorityDraftSummary.class)
             .join();
-    if (draft != null) {
-      draft.requireDocumentsChangeable();
-    }
-    if (draft == null || !draft.exists()) {
+    draft.requireDocumentsChangeable();
+    if (!draft.exists()) {
       throw new ResourceNotFoundException(
           "Prior Authority %s not found".formatted(priorAuthorityId));
     }

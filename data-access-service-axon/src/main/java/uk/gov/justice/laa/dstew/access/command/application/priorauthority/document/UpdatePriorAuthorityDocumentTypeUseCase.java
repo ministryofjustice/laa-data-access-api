@@ -7,7 +7,7 @@ import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorAuthorityDocumentTypeUpdateCommand;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
-import uk.gov.justice.laa.dstew.access.security.DraftAccess;
+import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 
 /** Dispatches a command that sets or replaces a Prior Authority document type. */
 @Component
@@ -24,7 +24,7 @@ public class UpdatePriorAuthorityDocumentTypeUseCase {
   @AllowApiCaseworker
   public UpdatePriorAuthorityDocumentTypeResult execute(
       UUID priorAuthorityId, UUID documentId, String documentType, AuthenticatedCaller caller) {
-    DraftAccess.requireProvider();
+    SecurityHelper.requireProviderScope(caller.delegatedScopes());
     Instant updatedAt = Instant.now();
     dispatcher.dispatch(
         new PriorAuthorityDocumentTypeUpdateCommand(

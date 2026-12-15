@@ -42,6 +42,9 @@ import uk.gov.justice.laa.dstew.access.command.application.handler.SubmitApplica
 import uk.gov.justice.laa.dstew.access.exception.ApplicationCreationConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 import uk.gov.justice.laa.dstew.access.validation.JsonSchemaValidator;
 
@@ -52,10 +55,14 @@ import uk.gov.justice.laa.dstew.access.validation.JsonSchemaValidator;
 @ExtendWith(MockitoExtension.class)
 class ApplicationAggregateDraftTest {
 
+  private static final AuthenticatedCaller CALLER =
+      AuthenticatedCallerFixture.providerForOffice("1A001B");
+
   private AxonTestFixture fixture;
   @Mock private ApplicationDataStore applicationDataStore;
   @Mock private ApplicationCreationDetailsFactory creationDetailsFactory;
   @Mock private JsonSchemaValidator jsonSchemaValidator;
+  @Mock private OfficeCodeWriteAccessPolicy officePolicy;
 
   @BeforeEach
   void setUp() {
@@ -85,7 +92,9 @@ class ApplicationAggregateDraftTest {
                                 ApplicationCreationDetailsFactory.class,
                                 configuration -> creationDetailsFactory)
                             .registerComponent(
-                                JsonSchemaValidator.class, configuration -> jsonSchemaValidator)));
+                                JsonSchemaValidator.class, configuration -> jsonSchemaValidator)
+                            .registerComponent(
+                                OfficeCodeWriteAccessPolicy.class, configuration -> officePolicy)));
   }
 
   @AfterEach
@@ -154,7 +163,8 @@ class ApplicationAggregateDraftTest {
                 ".pdf",
                 "client-report.pdf"))
         .when()
-        .command(new SubmitApplicationDraftCommand(applicationId, occurredAt.plusSeconds(1)))
+        .command(
+            new SubmitApplicationDraftCommand(applicationId, occurredAt.plusSeconds(1), CALLER))
         .then()
         .resultMessagePayload(applicationId)
         .events(ApplicationDecider.decideSubmitDraft(applicationId, 0L, "hash", details));
@@ -189,7 +199,7 @@ class ApplicationAggregateDraftTest {
         .given()
         .events(erasedDraftStarted(applicationId))
         .when()
-        .command(new SubmitApplicationDraftCommand(applicationId, Instant.now()))
+        .command(new SubmitApplicationDraftCommand(applicationId, Instant.now(), CALLER))
         .then()
         .exception(ResourceNotFoundException.class)
         .noEvents();
@@ -215,7 +225,8 @@ class ApplicationAggregateDraftTest {
                 1,
                 "BaseCivilApplication.json",
                 Instant.now(),
-                List.of()))
+                List.of(),
+                CALLER))
         .then()
         .resultMessagePayload(applicationId)
         .noEvents();
@@ -240,7 +251,8 @@ class ApplicationAggregateDraftTest {
             1,
             "BaseCivilApplication.json",
             occurredAt,
-            duplicates);
+            duplicates,
+            CALLER);
 
     fixture
         .given()
@@ -281,7 +293,8 @@ class ApplicationAggregateDraftTest {
             1,
             "BaseCivilApplication.json",
             occurredAt.plusSeconds(60),
-            List.of());
+            List.of(),
+            CALLER);
 
     fixture
         .given()
@@ -312,7 +325,8 @@ class ApplicationAggregateDraftTest {
             2,
             "BaseCivilApplication.json",
             occurredAt.plusSeconds(60),
-            List.of());
+            List.of(),
+            CALLER);
 
     fixture
         .given()
@@ -342,7 +356,8 @@ class ApplicationAggregateDraftTest {
             1,
             "BaseCivilApplication.json",
             occurredAt.plusSeconds(60),
-            List.of());
+            List.of(),
+            CALLER);
 
     fixture
         .given()
@@ -369,7 +384,8 @@ class ApplicationAggregateDraftTest {
             1,
             "BaseCivilApplication.json",
             Instant.now(),
-            List.of());
+            List.of(),
+            CALLER);
 
     fixture
         .given()
@@ -398,7 +414,7 @@ class ApplicationAggregateDraftTest {
         .given()
         .events(existingEvent)
         .when()
-        .command(new SubmitApplicationDraftCommand(applicationId, submittedAt))
+        .command(new SubmitApplicationDraftCommand(applicationId, submittedAt, CALLER))
         .then()
         .resultMessagePayload(applicationId)
         .events(
@@ -421,7 +437,8 @@ class ApplicationAggregateDraftTest {
         .given()
         .events(draftStarted(applicationId, "draft-fingerprint", startedAt, applicationContent))
         .when()
-        .command(new SubmitApplicationDraftCommand(applicationId, startedAt.plusSeconds(60)))
+        .command(
+            new SubmitApplicationDraftCommand(applicationId, startedAt.plusSeconds(60), CALLER))
         .then()
         .resultMessagePayload(applicationId)
         .events(
@@ -433,7 +450,7 @@ class ApplicationAggregateDraftTest {
     UUID applicationId = UUID.randomUUID();
 
     SubmitApplicationDraftCommand command =
-        new SubmitApplicationDraftCommand(applicationId, Instant.now());
+        new SubmitApplicationDraftCommand(applicationId, Instant.now(), CALLER);
 
     fixture
         .given()
@@ -451,7 +468,7 @@ class ApplicationAggregateDraftTest {
     ApplicationCreatedEvent existingEvent = applicationCreatedEvent(applicationId);
 
     SubmitApplicationDraftCommand command =
-        new SubmitApplicationDraftCommand(applicationId, Instant.now());
+        new SubmitApplicationDraftCommand(applicationId, Instant.now(), CALLER);
 
     fixture
         .given()

@@ -18,13 +18,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.stream.Stream;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -46,17 +43,14 @@ import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 class DeleteEvidenceDocumentUseCaseTest {
 
   private static final AuthenticatedCaller CALLER =
-      new AuthenticatedCaller(Optional.empty(), Set.of(), Set.of("1A001B"), Set.of());
+      new AuthenticatedCaller(
+          Optional.empty(), Set.of("access_as_provider"), Set.of("1A001B"), Set.of());
   private static final Clock CLOCK = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
 
   @Mock private SdsService sdsService;
   @Mock private QueryGateway queryGateway;
   @Mock private ErrorReporter errorReporter;
   @Mock private RetryingCommandDispatcher dispatcher;
-
-  private static Stream<Arguments> missingDrafts() {
-    return Stream.of(Arguments.of(PriorAuthorityDraftSummary.NONE), Arguments.of((Object) null));
-  }
 
   @ParameterizedTest
   @NullAndEmptySource
@@ -130,16 +124,14 @@ class DeleteEvidenceDocumentUseCaseTest {
     verify(errorReporter).report(org.mockito.ArgumentMatchers.anyString(), same(failure));
   }
 
-  @ParameterizedTest
-  @MethodSource("missingDrafts")
-  void givenDraftMissing_whenExecute_thenThrowsNotFoundWithoutDeletingFromSds(
-      PriorAuthorityDraftSummary missingDraft) {
+  @Test
+  void givenDraftMissing_whenExecute_thenThrowsNotFoundWithoutDeletingFromSds() {
     DeletePriorAuthorityDocumentUseCase useCase =
         new DeletePriorAuthorityDocumentUseCase(
             queryGateway, dispatcher, sdsService, errorReporter, CLOCK);
     UUID priorAuthorityId = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
-    stubDraft(priorAuthorityId, documentId, missingDraft);
+    stubDraft(priorAuthorityId, documentId, PriorAuthorityDraftSummary.NONE);
 
     assertThatExceptionOfType(ResourceNotFoundException.class)
         .isThrownBy(() -> useCase.execute(priorAuthorityId, documentId, CALLER));

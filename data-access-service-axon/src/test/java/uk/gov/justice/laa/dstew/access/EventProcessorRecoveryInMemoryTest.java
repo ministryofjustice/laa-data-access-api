@@ -50,6 +50,7 @@ import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedAppli
 import uk.gov.justice.laa.dstew.access.query.lifecycle.LifecycleStreamRepository;
 import uk.gov.justice.laa.dstew.access.testsupport.InMemoryEventContentStoreConfig;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 
 /** Verifies replay and transient-failure recovery using real tracking event processors. */
 @SpringBootTest(
@@ -95,7 +96,7 @@ class EventProcessorRecoveryInMemoryTest {
     HttpHeaders headers = new HttpHeaders();
     headers.set("X-Service-Name", "CIVIL_APPLY");
     headers.set("X-Schema-Version", "1");
-    headers.setBearerAuth(TestJwtDecoderConfig.BEARER_TOKEN);
+    headers.setBearerAuth(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
     assertThat(
             restTemplate
                 .postForEntity(
@@ -114,7 +115,9 @@ class EventProcessorRecoveryInMemoryTest {
             "checksum",
             "CIVIL_APPLY",
             "client-report.pdf"));
-    commandGateway.sendAndWait(new SubmitApplicationDraftCommand(applicationId, Instant.now()));
+    commandGateway.sendAndWait(
+        new SubmitApplicationDraftCommand(
+            applicationId, Instant.now(), AuthenticatedCallerFixture.providerForOffice("1A001B")));
     await()
         .atMost(Duration.ofSeconds(5))
         .until(

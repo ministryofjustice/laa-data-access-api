@@ -18,6 +18,7 @@ import uk.gov.justice.laa.dstew.access.model.ServiceName;
 import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftResponse;
 import uk.gov.justice.laa.dstew.access.observability.logging.aspects.LogMethodArguments;
 import uk.gov.justice.laa.dstew.access.observability.logging.aspects.LogMethodResponse;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
 
 /** HTTP command adapter for Application draft writes. */
 @RestController
@@ -27,17 +28,20 @@ public class ApplicationDraftCommandController implements ApplicationDraftsApi {
   private final SubmitApplicationDraftUseCase submitUseCase;
   private final SaveApplicationDraftCommandMapper saveCommandMapper;
   private final SubmitApplicationDraftCommandMapper submitCommandMapper;
+  private final AuthenticatedCallerFactory callerFactory;
 
   /** Creates the command adapter. */
   public ApplicationDraftCommandController(
       CreateApplicationDraftUseCase createUseCase,
       SubmitApplicationDraftUseCase submitUseCase,
       SaveApplicationDraftCommandMapper saveCommandMapper,
-      SubmitApplicationDraftCommandMapper submitCommandMapper) {
+      SubmitApplicationDraftCommandMapper submitCommandMapper,
+      AuthenticatedCallerFactory callerFactory) {
     this.createUseCase = createUseCase;
     this.submitUseCase = submitUseCase;
     this.saveCommandMapper = saveCommandMapper;
     this.submitCommandMapper = submitCommandMapper;
+    this.callerFactory = callerFactory;
   }
 
   /** Creates a new Application draft. */
@@ -49,7 +53,8 @@ public class ApplicationDraftCommandController implements ApplicationDraftsApi {
       CreateApplicationDraftRequest createApplicationDraftRequest,
       Integer schemaVersion) {
     CreateApplicationDraftCommand command =
-        saveCommandMapper.toCreateCommand(createApplicationDraftRequest, schemaVersion);
+        saveCommandMapper.toCreateCommand(
+            createApplicationDraftRequest, schemaVersion, callerFactory.currentCaller());
     URI location =
         ServletUriComponentsBuilder.fromCurrentContextPath()
             .path("/api/v0/application-drafts/{applicationId}")
@@ -68,7 +73,8 @@ public class ApplicationDraftCommandController implements ApplicationDraftsApi {
   @LogMethodResponse
   public ResponseEntity<SubmitApplicationDraftResponse> submitApplicationDraft(
       ServiceName serviceName, UUID applicationId) {
-    SubmitApplicationDraftCommand command = submitCommandMapper.toSubmitCommand(applicationId);
+    SubmitApplicationDraftCommand command =
+        submitCommandMapper.toSubmitCommand(applicationId, callerFactory.currentCaller());
     URI location =
         ServletUriComponentsBuilder.fromCurrentContextPath()
             .path("/api/v0/applications/{id}")

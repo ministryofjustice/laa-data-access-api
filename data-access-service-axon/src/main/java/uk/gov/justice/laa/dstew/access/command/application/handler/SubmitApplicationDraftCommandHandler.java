@@ -13,6 +13,10 @@ import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataP
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftContent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftCommand;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerResource;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeResourceWriteAccessResolver;
+import uk.gov.justice.laa.dstew.access.security.RequireWriteAccess;
+import uk.gov.justice.laa.dstew.access.security.WriteAccessResolverResource;
 
 /** Handles submission of application drafts. */
 @Component
@@ -20,9 +24,11 @@ public class SubmitApplicationDraftCommandHandler {
 
   /** Submits a draft, read from its events, and emits the application-created event. */
   @CommandHandler
+  @RequireWriteAccess(resolver = OfficeCodeResourceWriteAccessResolver.class)
   public UUID handle(
-      SubmitApplicationDraftCommand command,
-      @InjectEntity(idProperty = "applicationId") ApplicationAggregate application,
+      @AuthenticatedCallerResource SubmitApplicationDraftCommand command,
+      @InjectEntity(idProperty = "applicationId") @WriteAccessResolverResource
+          ApplicationAggregate application,
       ApplicationCreationDetailsFactory detailsFactory,
       ApplicationDataStore applicationDataStore,
       EventAppender eventAppender) {

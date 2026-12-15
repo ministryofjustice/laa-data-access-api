@@ -96,6 +96,7 @@ import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHist
 import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHistoryResult;
 import uk.gov.justice.laa.dstew.access.query.application.history.FindApplicationHistoryQuery;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
@@ -224,7 +225,9 @@ class PostgresAxonIntegrationTest {
                 Integer.class,
                 applicationId))
         .isZero();
-    commandGateway.sendAndWait(new SubmitApplicationDraftCommand(applicationId, Instant.now()));
+    commandGateway.sendAndWait(
+        new SubmitApplicationDraftCommand(
+            applicationId, Instant.now(), AuthenticatedCallerFixture.providerForOffice("1A001B")));
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT payload -> 'documentFilenames' ->> ? FROM axon.application_data "
@@ -254,7 +257,8 @@ class PostgresAxonIntegrationTest {
             });
     assertThat(
             jdbcTemplate.queryForObject(
-                "SELECT uploaded_documents::text FROM axon.application_current_state WHERE application_id = ?",
+                "SELECT uploaded_documents::text FROM axon.application_current_state WHERE"
+                    + " application_id = ?",
                 String.class,
                 applicationId))
         .contains(documentId.toString())
@@ -298,23 +302,23 @@ class PostgresAxonIntegrationTest {
             "client-report.pdf");
     jdbcTemplate.execute(
         """
-                CREATE OR REPLACE FUNCTION axon.reject_test_document_upload()
-                RETURNS trigger AS $$
-                BEGIN
-                    IF NEW.aggregate_identifier = '%s' AND NEW.sequence_number = 1 THEN
-                        RAISE EXCEPTION 'forced document event append failure';
-                    END IF;
-                    RETURN NEW;
-                END;
-                $$ LANGUAGE plpgsql
-                """
+        CREATE OR REPLACE FUNCTION axon.reject_test_document_upload()
+        RETURNS trigger AS $$
+        BEGIN
+            IF NEW.aggregate_identifier = '%s' AND NEW.sequence_number = 1 THEN
+                RAISE EXCEPTION 'forced document event append failure';
+            END IF;
+            RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql
+        """
             .formatted(applicationId));
     jdbcTemplate.execute(
         """
-                CREATE TRIGGER reject_test_document_upload
-                BEFORE INSERT ON axon.domain_event_entry
-                FOR EACH ROW EXECUTE FUNCTION axon.reject_test_document_upload()
-                """);
+        CREATE TRIGGER reject_test_document_upload
+        BEFORE INSERT ON axon.domain_event_entry
+        FOR EACH ROW EXECUTE FUNCTION axon.reject_test_document_upload()
+        """);
     try {
       assertThatThrownBy(() -> commandGateway.sendAndWait(command))
           .hasStackTraceContaining("forced document event append failure");
@@ -494,7 +498,8 @@ class PostgresAxonIntegrationTest {
             1,
             "BaseCivilApplication.json",
             Instant.now(),
-            request.getPotentialDuplicates()));
+            request.getPotentialDuplicates(),
+            AuthenticatedCallerFixture.providerForOffice("1A001B")));
   }
 
   @Test
@@ -552,12 +557,12 @@ class PostgresAxonIntegrationTest {
     assertThat(
             jdbcTemplate.queryForObject(
                 """
-            SELECT is_nullable
-            FROM information_schema.columns
-            WHERE table_schema = 'axon'
-              AND table_name = 'token_entry'
-              AND column_name = 'mask'
-            """,
+                SELECT is_nullable
+                FROM information_schema.columns
+                WHERE table_schema = 'axon'
+                  AND table_name = 'token_entry'
+                  AND column_name = 'mask'
+                """,
                 String.class))
         .isEqualTo("NO");
   }
@@ -570,7 +575,8 @@ class PostgresAxonIntegrationTest {
 
     assertThat(
             jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.application_data WHERE application_id = ? AND version = 0",
+                "SELECT COUNT(*) FROM axon.application_data WHERE application_id = ? AND version ="
+                    + " 0",
                 Integer.class,
                 applicationId))
         .isEqualTo(1);
@@ -578,7 +584,8 @@ class PostgresAxonIntegrationTest {
     assertThatThrownBy(
             () ->
                 jdbcTemplate.update(
-                    "UPDATE axon.application_data SET payload = '{}'::jsonb WHERE application_id = ?",
+                    "UPDATE axon.application_data SET payload = '{}'::jsonb WHERE application_id ="
+                        + " ?",
                     applicationId))
         .hasStackTraceContaining("application_data is append-only; UPDATE is prohibited");
     assertThatThrownBy(

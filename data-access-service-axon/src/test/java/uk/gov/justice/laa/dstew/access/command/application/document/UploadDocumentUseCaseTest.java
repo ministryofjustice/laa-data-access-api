@@ -2,6 +2,7 @@ package uk.gov.justice.laa.dstew.access.command.application.document;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -9,6 +10,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,23 +23,39 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.multipart.MultipartFile;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadCommand;
-import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftWriteAccess;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftOffice;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftOfficeQuery;
 import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 
 @ExtendWith(MockitoExtension.class)
 class UploadDocumentUseCaseTest {
 
+  private static final AuthenticatedCaller CALLER =
+      AuthenticatedCallerFixture.providerForOffice("1A001B");
+
   @Mock private SdsService sdsService;
   @Mock private RetryingCommandDispatcher dispatcher;
-  @Mock private ApplicationDraftWriteAccess access;
+  @Mock private QueryGateway queryGateway;
+  @Mock private OfficeCodeWriteAccessPolicy officePolicy;
+  @Mock private AuthenticatedCallerFactory callerFactory;
 
   @InjectMocks private UploadDocumentUseCase uploadDocumentUseCase;
+
+  @BeforeEach
+  void authenticateProviderCaller() {
+    when(callerFactory.currentCaller()).thenReturn(CALLER);
+  }
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
@@ -73,8 +93,11 @@ class UploadDocumentUseCaseTest {
 
     assertThat(actualResponse).isEqualTo(expectedResponse);
     verify(sdsService).saveFile(applicationId, file);
-    var order = inOrder(access, sdsService);
-    order.verify(access).requireDraft(applicationId);
+    var order = inOrder(queryGateway, officePolicy, sdsService);
+    order
+        .verify(queryGateway)
+        .query(new ApplicationDraftOfficeQuery(applicationId), ApplicationDraftOffice.class);
+    order.verify(officePolicy).requireOfficeCodeWriteAccess("1A001B", CALLER);
     order.verify(sdsService).saveFile(applicationId, file);
     verifyNoInteractions(dispatcher);
   }
@@ -99,8 +122,11 @@ class UploadDocumentUseCaseTest {
     ArgumentCaptor<ApplicationDocumentUploadCommand> commandCaptor =
         ArgumentCaptor.forClass(ApplicationDocumentUploadCommand.class);
     verify(dispatcher).dispatch(commandCaptor.capture());
-    var order = inOrder(access, dispatcher, sdsService);
-    order.verify(access).requireDraft(applicationId);
+    var order = inOrder(queryGateway, officePolicy, sdsService, dispatcher);
+    order
+        .verify(queryGateway)
+        .query(new ApplicationDraftOfficeQuery(applicationId), ApplicationDraftOffice.class);
+    order.verify(officePolicy).requireOfficeCodeWriteAccess("1A001B", CALLER);
     order.verify(sdsService).saveEvidenceFile(applicationId, result.documentId(), file);
     order.verify(dispatcher).dispatch(commandCaptor.getValue());
     assertThat(commandCaptor.getValue())
@@ -142,6 +168,22 @@ class UploadDocumentUseCaseTest {
   }
 
   @Test
+  void givenCallerCannotWriteDraft_whenUploading_thenRejectsBeforeSideEffects() {
+    UUID applicationId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "report.pdf", "application/pdf", new byte[12]);
+    givenDraftExists(applicationId, true);
+    doThrow(new AccessDeniedException("Caller is not authorised to write this resource"))
+        .when(officePolicy)
+        .requireOfficeCodeWriteAccess("1A001B", CALLER);
+
+    assertThatThrownBy(() -> uploadDocumentUseCase.execute(applicationId, file))
+        .isInstanceOf(AccessDeniedException.class);
+
+    verifyNoInteractions(sdsService, dispatcher);
+  }
+
+  @Test
   void givenMissingOrSlashlessContentType_whenExecute_thenDerivesExpectedFileType() {
     UUID applicationId = UUID.randomUUID();
     MultipartFile noContentType = multipartFile(null);
@@ -179,10 +221,9 @@ class UploadDocumentUseCaseTest {
   }
 
   private void givenDraftExists(UUID applicationId, boolean exists) {
-    if (!exists) {
-      org.mockito.Mockito.doThrow(new ResourceNotFoundException(applicationId.toString()))
-          .when(access)
-          .requireDraft(applicationId);
-    }
+    ApplicationDraftOffice draft = exists ? new ApplicationDraftOffice("1A001B") : null;
+    when(queryGateway.query(
+            new ApplicationDraftOfficeQuery(applicationId), ApplicationDraftOffice.class))
+        .thenReturn(CompletableFuture.completedFuture(draft));
   }
 }

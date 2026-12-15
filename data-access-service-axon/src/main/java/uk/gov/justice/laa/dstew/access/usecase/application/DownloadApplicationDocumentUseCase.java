@@ -9,7 +9,6 @@ import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationDocumentQuery;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.EvidenceDocumentDownload;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
-import uk.gov.justice.laa.dstew.access.security.DraftAccess;
 import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 
@@ -35,7 +34,7 @@ public class DownloadApplicationDocumentUseCase {
                 new FindApplicationDocumentQuery(
                     applicationId,
                     documentId,
-                    DraftAccess.isProvider(),
+                    SecurityHelper.getScopes().contains(SecurityHelper.ACCESS_AS_PROVIDER),
                     SecurityHelper.getLaaAccounts().stream()
                         .filter(code -> code != null && !code.isBlank())
                         .map(String::trim)

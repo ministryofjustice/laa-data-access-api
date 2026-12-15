@@ -47,6 +47,7 @@ import uk.gov.justice.laa.dstew.access.query.utils.security.UnrestrictedReadAcce
 import uk.gov.justice.laa.dstew.access.query.worklist.WorkListItemReadModel;
 import uk.gov.justice.laa.dstew.access.query.worklist.WorkListItemReadRepository;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 import uk.gov.justice.laa.dstew.access.testutils.GeneratedRequestFactory;
 import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
@@ -124,13 +125,19 @@ class ApplicationStateSeeder {
     String referenceSuffix = applicationId.toString().substring(0, 4).toUpperCase();
     CreateApplicationDraftRequest request =
         applicationDraft(applicationId, "LAA-REF-D" + referenceSuffix, "Dee", "Draft");
+    AuthenticatedCaller draftCaller =
+        AuthenticatedCallerFixture.providerForOffice(officeCode(request.getApplicationContent()));
     createApplicationDraftUseCase.execute(
-        saveApplicationDraftCommandMapper.toCreateCommand(request, 1));
+        saveApplicationDraftCommandMapper.toCreateCommand(request, 1, draftCaller));
     await()
         .atMost(PROJECTION_WAIT)
         .pollInterval(POLL_INTERVAL)
         .until(() -> draftExists(applicationId));
     return applicationId;
+  }
+
+  private String officeCode(Map<String, Object> applicationContent) {
+    return (String) ((Map<?, ?>) applicationContent.get("provider")).get("officeCode");
   }
 
   boolean draftExists(UUID applicationId) {

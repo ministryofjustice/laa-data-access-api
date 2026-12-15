@@ -21,6 +21,7 @@ import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
 import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest;
 import uk.gov.justice.laa.dstew.access.model.SaveApplicationDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftResponse;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
 
 /** Creates submitted applications through the draft workflow. */
 public final class SubmittedApplicationFixture {
@@ -76,8 +77,9 @@ public final class SubmittedApplicationFixture {
             jwt, List.of(new SimpleGrantedAuthority("APPROLE_LAA_CASEWORKER"))));
     try {
       SecurityContextHolder.setContext(context);
-      createDraft.execute(mapper.toCreateCommand(draft(data), 1));
-      submitDraft.submit(new SubmitApplicationDraftCommand(data.getId(), Instant.now()));
+      AuthenticatedCaller caller = AuthenticatedCallerFixture.providerForOffice(office(data));
+      createDraft.execute(mapper.toCreateCommand(draft(data), 1, caller));
+      submitDraft.submit(new SubmitApplicationDraftCommand(data.getId(), Instant.now(), caller));
     } finally {
       SecurityContextHolder.setContext(previous);
     }

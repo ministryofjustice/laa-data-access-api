@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.util.UUID;
 import org.axonframework.messaging.commandhandling.annotation.Command;
 import org.axonframework.modelling.annotation.TargetEntityId;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.security.CallerCommand;
 
 /**
  * Command that submits an in-progress Application draft, sealing its content. Carries no body: the
@@ -12,4 +14,5 @@ import org.axonframework.modelling.annotation.TargetEntityId;
  */
 @Command(routingKey = "applicationId")
 public record SubmitApplicationDraftCommand(
-    @TargetEntityId UUID applicationId, Instant occurredAt) {}
+    @TargetEntityId UUID applicationId, Instant occurredAt, AuthenticatedCaller caller)
+    implements CallerCommand {}
