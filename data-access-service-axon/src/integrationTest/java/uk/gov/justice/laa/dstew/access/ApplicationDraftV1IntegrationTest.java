@@ -57,6 +57,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
@@ -1167,6 +1168,10 @@ class ApplicationDraftV1IntegrationTest {
     String suffix = filename.substring(filename.lastIndexOf('.'));
     when(sdsService.getEvidenceFile(UUID.fromString(id), documentId, documentId + suffix))
         .thenReturn(new ByteArrayResource(content));
+    ObjectNode applicationContent =
+        objectMapper.valueToTree(validApplicationContent(UUID.randomUUID(), UUID.randomUUID()));
+    ((ObjectNode) applicationContent.path("client").path("addresses").get(0))
+        .put("city", "Lake Modestashire");
     assertThat(
             update(
                     id,
@@ -1176,7 +1181,7 @@ class ApplicationDraftV1IntegrationTest {
                         "laaReference",
                         "LAA-123",
                         "applicationContent",
-                        validApplicationContent(UUID.randomUUID(), UUID.randomUUID()),
+                        applicationContent,
                         "stash",
                         Map.of("errors", "temporary document error")),
                     TestJwtDecoderConfig.BEARER_TOKEN)
@@ -1244,8 +1249,13 @@ class ApplicationDraftV1IntegrationTest {
                 Integer.class,
                 id))
         .isEqualTo(1);
-    assertThat(get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody())
-        .doesNotContain("stash", "temporary document error");
+    String response =
+        get(created.getHeaders().getLocation(), TestJwtDecoderConfig.BEARER_TOKEN).getBody();
+    JsonNode submitted = objectMapper.readTree(response);
+    assertThat(submitted.has("stash")).isFalse();
+    assertThat(submitted.path("client").path("addresses").get(0).path("city").asText())
+        .isEqualTo("Lake Modestashire");
+    assertThat(response).doesNotContain("temporary document error");
     assertThat(
             queryGateway
                 .query(
