@@ -34,10 +34,16 @@ public final class SubmittedApplicationFixture {
     HttpHeaders draftHeaders = new HttpHeaders();
     draftHeaders.putAll(headers);
     draftHeaders.setBearerAuth(SEED_TOKEN_PREFIX + office(data));
+    return createWithHeaders(client, baseUrl, draftHeaders, data);
+  }
+
+  /** Creates and submits a draft using the supplied authentication headers. */
+  public static UUID createWithHeaders(
+      TestRestTemplate client, String baseUrl, HttpHeaders headers, ApplicationCreateRequest data) {
     ResponseEntity<SaveApplicationDraftResponse> saved =
         client.postForEntity(
             baseUrl + "/api/v0/application-drafts",
-            new HttpEntity<>(draft(data), draftHeaders),
+            new HttpEntity<>(draft(data), headers),
             SaveApplicationDraftResponse.class);
     if (saved.getStatusCode() != HttpStatus.CREATED || saved.getBody() == null) {
       throw new AssertionError("Draft creation failed: " + saved);
@@ -46,7 +52,7 @@ public final class SubmittedApplicationFixture {
     ResponseEntity<SubmitApplicationDraftResponse> submitted =
         client.postForEntity(
             baseUrl + "/api/v0/application-drafts/" + id + "/submit",
-            new HttpEntity<>(draftHeaders),
+            new HttpEntity<>(headers),
             SubmitApplicationDraftResponse.class);
     if ((submitted.getStatusCode() != HttpStatus.OK
             && submitted.getStatusCode() != HttpStatus.ACCEPTED)

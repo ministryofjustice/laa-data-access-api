@@ -211,7 +211,9 @@ class LegacyGenesisPayloadReplayIntegrationTest extends BaseIntegrationTest {
             .build();
     ResponseEntity<String> response =
         restTemplate.postForEntity(
-            url("/api/v0/prior-authorities"), new HttpEntity<>(request, headers()), String.class);
+            url("/api/v0/prior-authorities"),
+            new HttpEntity<>(request, providerHeaders()),
+            String.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     return objectMapper
         .readValue(response.getBody(), SavePriorAuthorityDraftResponse.class)
@@ -228,7 +230,7 @@ class LegacyGenesisPayloadReplayIntegrationTest extends BaseIntegrationTest {
         restTemplate.exchange(
             priorAuthorityUrl(priorAuthorityId),
             HttpMethod.PUT,
-            new HttpEntity<>(request, headers()),
+            new HttpEntity<>(request, providerHeaders()),
             Void.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
   }
@@ -249,7 +251,7 @@ class LegacyGenesisPayloadReplayIntegrationTest extends BaseIntegrationTest {
               }
             },
             fileHeaders));
-    HttpHeaders headers = headers();
+    HttpHeaders headers = providerHeaders();
     headers.setContentType(MediaType.MULTIPART_FORM_DATA);
     ResponseEntity<String> response =
         restTemplate.postForEntity(
@@ -269,7 +271,7 @@ class LegacyGenesisPayloadReplayIntegrationTest extends BaseIntegrationTest {
             HttpMethod.PATCH,
             new HttpEntity<>(
                 new UpdatePriorAuthorityDocumentTypeRequest(DocumentType.GATEWAY_EVIDENCE),
-                headers()),
+                providerHeaders()),
             String.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
   }
@@ -278,9 +280,15 @@ class LegacyGenesisPayloadReplayIntegrationTest extends BaseIntegrationTest {
     ResponseEntity<String> response =
         restTemplate.postForEntity(
             priorAuthorityUrl(priorAuthorityId) + "/submit",
-            new HttpEntity<>(null, headers()),
+            new HttpEntity<>(null, providerHeaders()),
             String.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+  }
+
+  private HttpHeaders providerHeaders() {
+    HttpHeaders headers = headers();
+    headers.setBearerAuth(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    return headers;
   }
 
   private HttpStatus assign(UUID itemId, long expectedAssignmentVersion) {

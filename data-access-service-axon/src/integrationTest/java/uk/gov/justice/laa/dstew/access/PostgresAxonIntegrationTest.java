@@ -1873,7 +1873,7 @@ class PostgresAxonIntegrationTest {
     ResponseEntity<String> paResponse =
         restTemplate.postForEntity(
             "http://localhost:" + port + "/api/v0/prior-authorities",
-            new HttpEntity<>(fixedRateExpertDraftRequest(applicationId), headers()),
+            new HttpEntity<>(fixedRateExpertDraftRequest(applicationId), providerHeaders()),
             String.class);
     assertThat(paResponse.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
     UUID priorAuthorityId =
@@ -1886,7 +1886,7 @@ class PostgresAxonIntegrationTest {
                 + "/api/v0/prior-authorities/"
                 + priorAuthorityId
                 + "/submit",
-            new HttpEntity<>(null, headers()),
+            new HttpEntity<>(null, providerHeaders()),
             String.class);
     assertThat(submitResponse.getStatusCode()).isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
 
@@ -1943,7 +1943,7 @@ class PostgresAxonIntegrationTest {
     ResponseEntity<String> paResponse =
         restTemplate.postForEntity(
             "http://localhost:" + port + "/api/v0/prior-authorities",
-            new HttpEntity<>(fixedRateExpertDraftRequest(applicationId), headers()),
+            new HttpEntity<>(fixedRateExpertDraftRequest(applicationId), providerHeaders()),
             String.class);
     assertThat(paResponse.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
     UUID priorAuthorityId =
@@ -1957,7 +1957,7 @@ class PostgresAxonIntegrationTest {
                 + "/api/v0/prior-authorities/"
                 + priorAuthorityId
                 + "/submit",
-            new HttpEntity<>(null, headers()),
+            new HttpEntity<>(null, providerHeaders()),
             String.class);
     assertThat(submitResponse.getStatusCode()).isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
 
@@ -2026,7 +2026,7 @@ class PostgresAxonIntegrationTest {
     ResponseEntity<String> paResponse =
         restTemplate.postForEntity(
             "http://localhost:" + port + "/api/v0/prior-authorities",
-            new HttpEntity<>(fixedRateExpertDraftRequest(applicationId), headers()),
+            new HttpEntity<>(fixedRateExpertDraftRequest(applicationId), providerHeaders()),
             String.class);
     assertThat(paResponse.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
     UUID priorAuthorityId =
@@ -2040,7 +2040,7 @@ class PostgresAxonIntegrationTest {
                 + "/api/v0/prior-authorities/"
                 + priorAuthorityId
                 + "/submit",
-            new HttpEntity<>(null, headers()),
+            new HttpEntity<>(null, providerHeaders()),
             String.class);
     assertThat(submitResponse.getStatusCode()).isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
 
@@ -2148,7 +2148,7 @@ class PostgresAxonIntegrationTest {
     ResponseEntity<String> paResponse =
         restTemplate.postForEntity(
             "http://localhost:" + port + "/api/v0/prior-authorities",
-            new HttpEntity<>(fixedRateExpertDraftRequest(applicationId), headers()),
+            new HttpEntity<>(fixedRateExpertDraftRequest(applicationId), providerHeaders()),
             String.class);
     assertThat(paResponse.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
     UUID priorAuthorityId =
@@ -2162,7 +2162,7 @@ class PostgresAxonIntegrationTest {
                 + "/api/v0/prior-authorities/"
                 + priorAuthorityId
                 + "/submit",
-            new HttpEntity<>(null, headers()),
+            new HttpEntity<>(null, providerHeaders()),
             String.class);
     assertThat(submitResponse.getStatusCode()).isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
 
@@ -2273,7 +2273,7 @@ class PostgresAxonIntegrationTest {
     ResponseEntity<String> firstPaResponse =
         restTemplate.postForEntity(
             "http://localhost:" + port + "/api/v0/prior-authorities",
-            new HttpEntity<>(fixedRateExpertDraftRequest(applicationId), headers()),
+            new HttpEntity<>(fixedRateExpertDraftRequest(applicationId), providerHeaders()),
             String.class);
     assertThat(firstPaResponse.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
     UUID firstPriorAuthorityId =
@@ -2285,13 +2285,13 @@ class PostgresAxonIntegrationTest {
             + "/api/v0/prior-authorities/"
             + firstPriorAuthorityId
             + "/submit",
-        new HttpEntity<>(null, headers()),
+        new HttpEntity<>(null, providerHeaders()),
         String.class);
 
     ResponseEntity<String> secondPaResponse =
         restTemplate.postForEntity(
             "http://localhost:" + port + "/api/v0/prior-authorities",
-            new HttpEntity<>(fixedRateExpertDraftRequest(applicationId), headers()),
+            new HttpEntity<>(fixedRateExpertDraftRequest(applicationId), providerHeaders()),
             String.class);
     assertThat(secondPaResponse.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
     UUID secondPriorAuthorityId =
@@ -2303,7 +2303,7 @@ class PostgresAxonIntegrationTest {
             + "/api/v0/prior-authorities/"
             + secondPriorAuthorityId
             + "/submit",
-        new HttpEntity<>(null, headers()),
+        new HttpEntity<>(null, providerHeaders()),
         String.class);
 
     ResponseEntity<Void> assignResponse =
@@ -2388,6 +2388,10 @@ class PostgresAxonIntegrationTest {
 
   private HttpHeaders headers(String bearerToken) {
     return headers(1, bearerToken);
+  }
+
+  private HttpHeaders providerHeaders() {
+    return headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
   }
 
   private HttpHeaders headers(int schemaVersion) {

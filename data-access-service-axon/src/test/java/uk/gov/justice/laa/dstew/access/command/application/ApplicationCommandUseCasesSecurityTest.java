@@ -19,6 +19,8 @@ import uk.gov.justice.laa.dstew.access.command.application.note.CreateNoteUseCas
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.decision.MakePriorAuthorityDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.update.UpdateApplicationUseCase;
 import uk.gov.justice.laa.dstew.access.query.ProjectionReadinessGateway;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.utils.BaseSecuredUseCaseTest;
 import uk.gov.justice.laa.dstew.access.utils.TestSecurityConfig;
@@ -48,6 +50,8 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
   @MockitoBean private ProjectionReadinessGateway projectionGateway;
   @MockitoBean private SdsService sdsService;
   @MockitoBean private QueryGateway queryGateway;
+  @MockitoBean private OfficeCodeWriteAccessPolicy officePolicy;
+  @MockitoBean private AuthenticatedCallerFactory callerFactory;
 
   @Test
   void givenNoRole_whenExecuteSecuredCommandUseCases_thenThrowsAuthorizationDeniedException() {
@@ -61,7 +65,8 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
     assertDenied(() -> uploadDocumentUseCase.execute(null, null));
     assertDenied(() -> uploadDocumentUseCase.execute(null, null, null, null));
 
-    verifyNoInteractions(dispatcher, projectionGateway, sdsService, queryGateway);
+    verifyNoInteractions(
+        dispatcher, projectionGateway, sdsService, queryGateway, officePolicy, callerFactory);
   }
 
   @Test
@@ -77,7 +82,8 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
     assertDenied(() -> uploadDocumentUseCase.execute(null, null));
     assertDenied(() -> uploadDocumentUseCase.execute(null, null, null, null));
 
-    verifyNoInteractions(dispatcher, projectionGateway, sdsService, queryGateway);
+    verifyNoInteractions(
+        dispatcher, projectionGateway, sdsService, queryGateway, officePolicy, callerFactory);
   }
 
   private void assertDenied(ThrowingInvocation invocation) {

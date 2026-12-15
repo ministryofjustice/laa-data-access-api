@@ -188,14 +188,20 @@ class SecondaryAuthorizationIntegrationTest {
   void
       givenProviderTokenAndXAuthorizationOfficeEntitlement_whenCreateGrantedApplicationAndPriorAuthority_thenCreatesPriorAuthority() {
     HttpHeaders headers = primaryAuthorizationHeaders();
-    headers.set("X-Authorization", clientCredentialsToken("secondary-client"));
+    headers.setBearerAuth(clientCredentialsToken("provider-client"));
     UUID applicationId = UUID.randomUUID();
+    var request = validCreateApplicationRequest(applicationId, UUID.randomUUID());
 
-    SubmittedApplicationFixture.create(
-        restTemplate,
-        "http://localhost:" + port,
-        headers,
-        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
+    var withoutEntitlement =
+        restTemplate.postForEntity(
+            "http://localhost:" + port + "/api/v0/application-drafts",
+            new HttpEntity<>(SubmittedApplicationFixture.draft(request), headers),
+            Void.class);
+    assertThat(withoutEntitlement.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+    headers.set("X-Authorization", clientCredentialsToken("secondary-client"));
+    SubmittedApplicationFixture.createWithHeaders(
+        restTemplate, "http://localhost:" + port, headers, request);
     projectionAwaiter().awaitApplication(applicationId);
 
     var grantResponse =
