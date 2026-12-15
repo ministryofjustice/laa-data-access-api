@@ -13,6 +13,7 @@ import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraf
 @Component
 public class ApplicationDraftQueryHandler {
 
+  /** Returns the office code of the Application's draft, or null when absent. */
   @QueryHandler
   public @Nullable ApplicationDraftOffice handle(
       ApplicationDraftOfficeQuery query,
