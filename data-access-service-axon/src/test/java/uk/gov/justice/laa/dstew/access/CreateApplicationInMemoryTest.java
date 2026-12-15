@@ -316,12 +316,73 @@ class CreateApplicationInMemoryTest {
                         + "content/application~1json/schema/$ref")
                 .asText())
         .endsWith("/SubmitApplicationDraftV1Request");
+    JsonNode createSchema = openApi.at("/components/schemas/CreateApplicationDraftV1Request");
+    assertThat(createSchema.at("/required/0").asText()).isEqualTo("officeCode");
+    assertThat(createSchema.at("/required").size()).isEqualTo(1);
+    JsonNode createProperties = createSchema.path("properties");
+    assertThat(createProperties.has("officeCode")).isTrue();
+    assertThat(createProperties.has("stash")).isTrue();
+    assertThat(createProperties.has("id")).isFalse();
+    assertThat(createProperties.has("applicationContent")).isFalse();
+    assertThat(createProperties.has("laaReference")).isFalse();
+    assertThat(createProperties.has("potentialDuplicates")).isFalse();
+
     assertThat(openApi.at("/paths/~1api~1v0~1application-drafts/post").isMissingNode()).isFalse();
     assertThat(openApi.at("/paths/~1api~1v0~1application-drafts/post/deprecated").isMissingNode())
         .isTrue();
     assertThat(openApi.at("/paths/~1api~1v0~1applications/post/deprecated").asBoolean()).isTrue();
     assertThat(openApi.at("/paths/~1api~1v0~1applications~1{id}/patch/deprecated").asBoolean())
         .isTrue();
+
+    try (var bundledSpec =
+        getClass().getClassLoader().getResourceAsStream("openapi/openapi.yaml")) {
+      assertThat(bundledSpec).isNotNull();
+      JsonNode bundled = Yaml31.mapper().readTree(bundledSpec);
+      JsonNode legacyCreate = openApi.at("/paths/~1api~1v0~1application-drafts/post");
+      assertThat(legacyCreate.path("operationId").asText()).isEqualTo("saveApplicationDraft");
+      assertThat(legacyCreate.path("summary").asText())
+          .isEqualTo("Start or save an Application draft");
+      assertThat(legacyCreate.path("parameters").size()).isEqualTo(2);
+      assertThat(legacyCreate.at("/requestBody/content/application~1json/schema/$ref").asText())
+          .endsWith("/CreateApplicationDraftRequest");
+      assertThat(legacyCreate.at("/responses/201/description").asText())
+          .isEqualTo("Application draft created");
+
+      JsonNode legacySubmit =
+          openApi.at("/paths/~1api~1v0~1application-drafts~1{applicationId}~1submit/post");
+      assertThat(legacySubmit.path("operationId").asText()).isEqualTo("submitApplicationDraft");
+      assertThat(legacySubmit.path("summary").asText())
+          .isEqualTo("Submit an in-progress Application draft, sealing its content");
+      assertThat(legacySubmit.path("requestBody").isMissingNode()).isTrue();
+      assertThat(legacySubmit.path("parameters").size()).isEqualTo(2);
+      assertThat(legacySubmit.at("/responses/200/content/application~1json/schema/$ref").asText())
+          .endsWith("/SubmitApplicationDraftResponse");
+      assertThat(legacySubmit.at("/responses/202/content/application~1json/schema/$ref").asText())
+          .endsWith("/SubmitApplicationDraftResponse");
+
+      JsonNode bundledLegacyCreate = bundled.at("/paths/~1api~1v0~1application-drafts/post");
+      assertThat(bundledLegacyCreate.path("operationId").asText())
+          .isEqualTo("saveApplicationDraft");
+      assertThat(
+              bundledLegacyCreate.at("/requestBody/content/application~1json/schema/$ref").asText())
+          .endsWith("/CreateApplicationDraftRequest");
+      JsonNode legacyCreateSchema = bundled.at("/components/schemas/CreateApplicationDraftRequest");
+      assertThat(legacyCreateSchema.at("/allOf/0/required/0").asText()).isEqualTo("id");
+      assertThat(legacyCreateSchema.at("/allOf/0/properties/id/description").asText())
+          .isEqualTo("The unique reference used to identify the application.");
+      assertThat(legacyCreateSchema.at("/allOf/1/$ref").asText())
+          .endsWith("/SaveApplicationDraftRequest");
+      JsonNode legacySubmitSchema =
+          bundled.at("/paths/~1api~1v0~1application-drafts~1{applicationId}~1submit/post");
+      assertThat(legacySubmitSchema.path("operationId").asText())
+          .isEqualTo("submitApplicationDraft");
+      assertThat(legacySubmitSchema.path("requestBody").isMissingNode()).isTrue();
+      assertThat(
+              legacySubmitSchema
+                  .at("/responses/200/content/application~1json/schema/$ref")
+                  .asText())
+          .endsWith("/SubmitApplicationDraftResponse");
+    }
   }
 
   @ParameterizedTest

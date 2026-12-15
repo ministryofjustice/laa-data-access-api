@@ -59,23 +59,10 @@ class ApplicationDraftV1CommandControllerTest {
   @Test
   void saveApplicationDraftReturnsCreatedAndApplicationVersion() {
     UUID applicationId = UUID.randomUUID();
-    var request =
-        new CreateApplicationDraftV1Request()
-            .id(applicationId)
-            .laaReference("LAA-1")
-            .applicationContent(Map.of("incomplete", true));
+    var request = new CreateApplicationDraftV1Request().officeCode("1A001B");
     var command =
         new CreateApplicationDraftV1Command(
-            applicationId,
-            "1A001B",
-            "LAA-1",
-            Map.of(),
-            "{}",
-            1,
-            Instant.now(),
-            List.of(),
-            Map.of(),
-            null);
+            applicationId, "1A001B", null, Map.of(), "{}", 1, Instant.now(), List.of(), null, null);
     when(mapper.toCreateCommand(request, 1, null)).thenReturn(command);
     when(createUseCase.execute(command)).thenReturn(0L);
 

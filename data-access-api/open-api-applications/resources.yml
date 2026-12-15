@@ -546,10 +546,12 @@ paths:
         - application-drafts-v1
       summary: Start an Application draft without contract validation
       description: |
-        The service generates the application ID and stores the draft content and stash.
-        The applicationContent is not validated against the Application contract here.
+        The service generates the application ID and starts with empty applicationContent.
+        Optional stash is stored separately from application content. Properties outside the
+        create schema, including the obsolete id, applicationContent, laaReference and
+        potentialDuplicates fields, are ignored by request binding.
         The required officeCode is the immutable draft owner. Provider callers must have
-        access to that office; if applicationContent includes provider.officeCode, it must match.
+        access to that office.
         Create has no idempotency key: retries can create separate drafts. The Location header
         points to the existing Application GET route.
       operationId: saveApplicationDraftV1

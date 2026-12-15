@@ -25,22 +25,20 @@ class ApplicationDraftV1CommandMapperTest {
   @Test
   void givenCreateWithoutContent_whenMapping_thenStartsWithEmptyContent() {
     var request = new CreateApplicationDraftV1Request().officeCode("1A001B");
-    request.setApplicationContent(null);
 
     CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 1, null);
 
     assertThat(command.applicationContent()).isEmpty();
+    assertThat(command.laaReference()).isNull();
+    assertThat(command.potentialDuplicates()).isEmpty();
   }
 
   @Test
   void
-      givenCreateRequestWithStash_whenMappingToCommand_thenStashIsRetainedAndExcludedFromSerialisedRequest() {
-    UUID applicationId = UUID.randomUUID();
+      givenMinimalCreateRequestWithStash_whenMappingToCommand_thenOnlyOfficeCodeIsBusinessContent() {
     var request =
         new CreateApplicationDraftV1Request()
-            .id(applicationId)
-            .laaReference("2-123456")
-            .applicationContent(Map.of("incomplete", true))
+            .officeCode("1A001B")
             .stash(Map.of("currentStep", "client"));
 
     CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2, null);
@@ -50,7 +48,11 @@ class ApplicationDraftV1CommandMapperTest {
     JsonNode business = readJson(command.serialisedRequest());
     assertThat(business.has("stash")).isFalse();
     assertThat(business.has("status")).isFalse();
-    assertThat(business.get("laaReference").asText()).isEqualTo("2-123456");
+    assertThat(business.get("officeCode").asText()).isEqualTo("1A001B");
+    assertThat(business.has("applicationContent")).isFalse();
+    assertThat(business.has("laaReference")).isFalse();
+    assertThat(business.has("potentialDuplicates")).isFalse();
+    assertThat(business.has("id")).isFalse();
   }
 
   @Test
@@ -86,11 +88,7 @@ class ApplicationDraftV1CommandMapperTest {
 
   @Test
   void givenCreateRequest_whenMappingToCommand_thenSerialisedRequestOmitsTopLevelStatus() {
-    var request =
-        new CreateApplicationDraftV1Request()
-            .id(UUID.randomUUID())
-            .laaReference("2-123456")
-            .applicationContent(Map.of("incomplete", true));
+    var request = new CreateApplicationDraftV1Request().officeCode("1A001B");
 
     CreateApplicationDraftV1Command command = mapper.toCreateCommand(request, 2, null);
 

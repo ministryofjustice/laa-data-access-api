@@ -461,21 +461,21 @@ components:
             Not validated, interpreted or exposed to other consumers. Deleted on submit.
 
     CreateApplicationDraftV1Request:
-      allOf:
-        - type: object
-          required:
-            - officeCode
-          properties:
-            officeCode:
-              type: string
-              pattern: '.*\S.*'
-              description: Immutable owning provider office code.
-            id:
-              type: string
-              format: uuid
-              deprecated: true
-              description: Ignored; the service generates the application ID.
-        - $ref: "#/components/schemas/SaveApplicationDraftV1Request"
+      type: object
+      required:
+        - officeCode
+      properties:
+        officeCode:
+          type: string
+          pattern: '.*\S.*'
+          description: Immutable owning provider office code.
+        stash:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: >-
+            Opaque data stored by the calling service while drafting, for its own use.
+            Not validated, interpreted or exposed to other consumers. Deleted on submit.
 
     UpdateApplicationDraftV1Request:
       allOf:
