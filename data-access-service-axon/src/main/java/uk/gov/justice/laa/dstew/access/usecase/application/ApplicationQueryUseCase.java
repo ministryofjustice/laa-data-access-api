@@ -96,7 +96,9 @@ public class ApplicationQueryUseCase {
       return ApplicationDraftResult.NONE;
     }
     return queryGateway
-        .query(new FindApplicationDraftQuery(id), ApplicationDraftResult.class)
+        .query(
+            new FindApplicationDraftQuery(id, accessPolicyProvider.resolve()),
+            ApplicationDraftResult.class)
         .join();
   }
 

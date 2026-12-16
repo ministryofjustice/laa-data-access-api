@@ -116,10 +116,18 @@ class ApplicationDraftV1IntegrationTest {
     void handle(HistoricalDraftCommand command, EventAppender events) {
       Instant occurredAt = Instant.now();
       Map<String, Object> content = Map.of("incomplete", true);
-      if (command.owner() == null) {
+      if (command.owner() == null || command.replacementOwner() == null) {
         events.append(
             new ApplicationDraftStartedEvent(
-                command.id(), 1, null, occurredAt, null, null, null, content, List.of()));
+                command.id(),
+                1,
+                null,
+                occurredAt,
+                command.owner(),
+                null,
+                null,
+                content,
+                List.of()));
         return;
       }
       events.append(
@@ -550,7 +558,7 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(invalid.getBody()).contains("submittedAt");
     JsonNode draft =
         objectMapper.readTree(
-            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
                 .getBody());
     assertThat(draft.path("stash").path("errors").asText()).isEqualTo("keep");
     assertThat(draft.path("version").asLong()).isZero();
@@ -578,7 +586,7 @@ class ApplicationDraftV1IntegrationTest {
                 .readTree(
                     get(
                             created.getHeaders().getLocation(),
-                            TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                            TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
                         .getBody())
                 .path("stash")
                 .path("errors")
@@ -905,7 +913,7 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(
             get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
                 .getStatusCode())
-        .isEqualTo(HttpStatus.OK);
+        .isEqualTo(HttpStatus.NOT_FOUND);
     JsonNode draft = objectMapper.readTree(read.getBody());
     assertThat(draft.path("applicationId").asText())
         .isEqualTo(saved.path("applicationId").asText());
@@ -1427,7 +1435,9 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(get(location, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.OK);
     assertThat(get(location, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN).getStatusCode())
-        .isEqualTo(HttpStatus.OK);
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(get(location, TestJwtDecoderConfig.NO_ACCOUNTS_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
     assertThat(get(location, TestJwtDecoderConfig.BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.NOT_FOUND);
     assertThat(
@@ -1435,6 +1445,14 @@ class ApplicationDraftV1IntegrationTest {
         .isEqualTo(HttpStatus.NOT_FOUND);
     assertThat(
             get(location, TestJwtDecoderConfig.PROVIDER_WITHOUT_ROLE_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    ResponseEntity<String> officeC =
+        create(Map.of("officeCode", "3C003D"), TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN);
+    assertThat(
+            get(
+                    officeC.getHeaders().getLocation(),
+                    TestJwtDecoderConfig.PROVIDER_WITHOUT_ROLE_BEARER_TOKEN)
+                .getStatusCode())
         .isEqualTo(HttpStatus.OK);
     assertThat(get(location, TestJwtDecoderConfig.BOTH_SCOPES_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.OK);
@@ -1447,6 +1465,28 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(get(location, TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN).getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
     assertThat(get(location, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+  }
+
+  @Test
+  void draftWithoutRecordedOfficeIsNotReadable() {
+    UUID id = UUID.randomUUID();
+    commandGateway.sendAndWait(new HistoricalDraftCommand(id, null, null));
+    URI location = URI.create("http://localhost:" + port + "/api/v0/applications/" + id);
+
+    assertThat(get(location, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  void legacyDraftReadRequiresMatchingOffice() {
+    UUID id = UUID.randomUUID();
+    commandGateway.sendAndWait(new HistoricalDraftCommand(id, "1A001B", null));
+    URI location = URI.create("http://localhost:" + port + "/api/v0/applications/" + id);
+
+    assertThat(get(location, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(get(location, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
   }
 
   @Test

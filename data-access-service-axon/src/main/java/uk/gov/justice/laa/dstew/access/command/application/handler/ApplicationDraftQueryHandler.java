@@ -48,6 +48,13 @@ public class ApplicationDraftQueryHandler {
   public ApplicationDraftResult handle(
       FindApplicationDraftQuery query,
       @InjectEntity(idProperty = "applicationId") @Nullable ApplicationAggregate application) {
+    if (application == null) {
+      return ApplicationDraftResult.NONE;
+    }
+    String officeCode = application.getState().getOfficeCode();
+    if (officeCode == null || !query.accessScope().permitsOfficeCode(officeCode.trim())) {
+      return ApplicationDraftResult.NONE;
+    }
     return ApplicationCommandHandlerSupport.findDraft(application)
         .map(
             draft ->
