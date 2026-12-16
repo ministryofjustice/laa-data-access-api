@@ -36,6 +36,7 @@ import uk.gov.justice.laa.dstew.access.model.WorkListAssignRequest;
 import uk.gov.justice.laa.dstew.access.model.WorkListUnassignRequest;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 import uk.gov.justice.laa.dstew.access.testutils.EventTypeNames;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 class MultiAggregateCommandHandlerIntegrationTest extends BaseIntegrationTest {
 
@@ -196,10 +197,7 @@ class MultiAggregateCommandHandlerIntegrationTest extends BaseIntegrationTest {
     content.put("provider", provider);
     request.setApplicationContent(content);
 
-    var created =
-        restTemplate.postForEntity(
-            url("/api/v0/applications"), new HttpEntity<>(request, headers()), Void.class);
-    assertThat(created.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    SubmittedApplicationFixture.create(restTemplate, url(""), headers(), request);
 
     var ready =
         restTemplate.exchange(
@@ -262,7 +260,7 @@ class MultiAggregateCommandHandlerIntegrationTest extends BaseIntegrationTest {
             """,
             Long.class,
             aggregateId.toString());
-    assertThat(sequenceNumbers).containsExactly(0L, 1L, 2L);
+    assertThat(sequenceNumbers).containsExactly(0L, 1L, 2L, 3L);
   }
 
   private void awaitWorkListAssignee(UUID itemId, UUID expectedAssignee, long expectedVersion) {

@@ -14,6 +14,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -93,7 +95,7 @@ class ApplicationReadModelAssemblerTest {
     ApplicationDataId dataId = new ApplicationDataId(applicationId, 0L);
     when(applicationDataStore.getAll(List.of(dataId))).thenReturn(Map.of(dataId, data));
 
-    ApplicationReadModel hydrated = assembler.hydrate(application).orElseThrow();
+    ApplicationReadModel hydrated = assembler.hydrate(List.of(application)).getFirst();
 
     assertThat(hydrated.getSubmittedAt()).isEqualTo(eventSubmittedAt);
     assertThat(hydrated.getCategoryOfLawCode()).isEqualTo("MAT");
@@ -219,8 +221,10 @@ class ApplicationReadModelAssemblerTest {
         .hasMessageContaining(memberId.toString());
   }
 
-  @Test
-  void givenLinkedMemberWithoutRequiredName_whenFetching_thenRejectsIncompleteMember() {
+  @ParameterizedTest
+  @ValueSource(strings = {"laaReference", "clientFirstName", "clientLastName"})
+  void givenLinkedMemberWithoutRequiredField_whenFetching_thenRejectsIncompleteMember(
+      String missingField) {
     UUID memberId = UUID.randomUUID();
     var group = LinkedApplicationGroupReadModel.builder().memberIds(List.of(memberId)).build();
     when(listIndexRepository.findAllById(List.of(memberId)))
@@ -228,8 +232,9 @@ class ApplicationReadModelAssemblerTest {
             List.of(
                 ApplicationListIndexReadModel.builder()
                     .applicationId(memberId)
-                    .laaReference("LAA-MEMBER")
-                    .clientLastName("Member")
+                    .laaReference(missingField.equals("laaReference") ? null : "LAA-MEMBER")
+                    .clientFirstName(missingField.equals("clientFirstName") ? null : "Linked")
+                    .clientLastName(missingField.equals("clientLastName") ? null : "Member")
                     .build()));
 
     assertThatThrownBy(() -> assembler.fetchLinkedMemberDetails(List.of(group)))

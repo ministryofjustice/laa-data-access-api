@@ -88,6 +88,7 @@ paths:
         - application-command
       summary: Create an application
       operationId: createApplication
+      deprecated: true
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
         - $ref: "../open-api-common/components.yml#/components/parameters/XSchemaVersion"
@@ -148,6 +149,7 @@ paths:
         - application-command
       summary: Update an application
       operationId: updateApplication
+      deprecated: true
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
         - name: id
@@ -390,6 +392,7 @@ paths:
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '404': { description: Not found }
+        '409': { description: The resource was changed by a concurrent request; retry the request }
         '500': { description: Internal server error }
 
   /api/v0/applications/{id}/decision:
@@ -482,6 +485,7 @@ paths:
         '400': { description: Bad request }
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
+        '409': { description: The resource was changed by a concurrent request; retry the request }
         '500': { description: Internal server error }
 
   /api/v0/application-drafts/{applicationId}/submit:
@@ -526,9 +530,42 @@ paths:
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '404': { description: Application draft not found }
+        '409': { description: The resource was changed by a concurrent request; retry the request }
         '500': { description: Internal server error }
 
   /api/v0/applications/{id}/certificate:
+    put:
+      tags:
+        - application-command
+      operationId: replaceCertificate
+      summary: Replace the certificate information for an application
+      description: |
+        This temporary endpoint exists only to support end-to-end testing. It will be replaced by
+        a permanent certificate API.
+      parameters:
+        - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              description: Certificate information
+      responses:
+        '204': { description: Certificate replaced }
+        '400': { description: Bad request }
+        '401': { description: Unauthorized }
+        '403': { description: Forbidden }
+        '404': { description: Application not found }
+        '409': { description: The resource was changed by a concurrent request; retry the request }
+        '500': { description: Internal server error }
     get:
       tags:
         - application-query
@@ -597,6 +634,7 @@ paths:
         '401': { description: Unauthorized }
         '403': { description: Forbidden }
         '404': { description: Application not found }
+        '409': { description: The resource was changed by a concurrent request; retry the request }
         '500': { description: Internal server error }
 
   /api/v0/applications/{applicationId}/documents/{documentId}:

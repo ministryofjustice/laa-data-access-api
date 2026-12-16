@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -97,7 +98,7 @@ class ApplicationRequestFactoryTest {
 
   @Test
   void usesSpecifiedOfficeCode() throws IOException {
-    var application = new ApplicationRequestFactory(42, "1A234B").create();
+    var application = new ApplicationRequestFactory(42, List.of("1A234B")).create();
 
     assertEquals(
         "1A234B",

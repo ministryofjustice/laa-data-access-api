@@ -53,6 +53,7 @@ import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHist
 import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHistoryResult;
 import uk.gov.justice.laa.dstew.access.query.application.history.FindApplicationHistoryQuery;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /** Full HTTP/Postgres/Axon integration tests for delivered work-list behaviour. */
 class WorkListIntegrationTest extends BaseIntegrationTest {
@@ -107,13 +108,11 @@ class WorkListIntegrationTest extends BaseIntegrationTest {
   @Test
   void givenSubmittedApplication_whenManualOutcomeArrives_thenUpdatesItsPendingWorkListRow() {
     UUID applicationId = UUID.randomUUID();
-    ResponseEntity<Void> created =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers()),
-            Void.class);
-    assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate,
+        "http://localhost:" + port,
+        headers(),
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
 
     Instant submittedAt = awaitPendingApplicationWorkListItem(applicationId);
 
@@ -197,12 +196,11 @@ class WorkListIntegrationTest extends BaseIntegrationTest {
     UUID applicationId = UUID.randomUUID();
     UUID proceedingId = UUID.randomUUID();
     UUID caseworkerId = TestJwtDecoderConfig.CASEWORKER_ID;
-    ResponseEntity<Void> created =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(validCreateApplicationRequest(applicationId, proceedingId), headers()),
-            Void.class);
-    assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate,
+        "http://localhost:" + port,
+        headers(),
+        validCreateApplicationRequest(applicationId, proceedingId));
 
     ResponseEntity<Void> ready =
         restTemplate.exchange(
@@ -838,12 +836,11 @@ class WorkListIntegrationTest extends BaseIntegrationTest {
   }
 
   private void createManualApplication(UUID applicationId, UUID proceedingId) {
-    ResponseEntity<Void> created =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(validCreateApplicationRequest(applicationId, proceedingId), headers()),
-            Void.class);
-    assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate,
+        "http://localhost:" + port,
+        headers(),
+        validCreateApplicationRequest(applicationId, proceedingId));
 
     ResponseEntity<Void> ready =
         restTemplate.exchange(
@@ -1075,12 +1072,8 @@ class WorkListIntegrationTest extends BaseIntegrationTest {
   }
 
   private void createSubmittedApplication(ApplicationCreateRequest request) {
-    ResponseEntity<Void> created =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(request, headers()),
-            Void.class);
-    assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate, "http://localhost:" + port, headers(), request);
   }
 
   private void markApplicationManual(UUID applicationId) {
@@ -1102,12 +1095,8 @@ class WorkListIntegrationTest extends BaseIntegrationTest {
   }
 
   private void createGrantedApplication(ApplicationCreateRequest request) {
-    ResponseEntity<Void> created =
-        restTemplate.postForEntity(
-            "http://localhost:" + port + "/api/v0/applications",
-            new HttpEntity<>(request, headers()),
-            Void.class);
-    assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    SubmittedApplicationFixture.create(
+        restTemplate, "http://localhost:" + port, headers(), request);
 
     markApplicationAutoGranted(request.getId());
   }

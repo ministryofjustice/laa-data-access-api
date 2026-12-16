@@ -1,6 +1,7 @@
 package uk.gov.justice.laa.dstew.access.command.application;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,6 +56,15 @@ public class ApplicationState {
   @Getter(AccessLevel.NONE)
   @Nullable ApplicationDataPayload content;
 
+  // Potential duplicates recorded at submission; null if none were recorded or they are erased.
+  @Getter(AccessLevel.NONE)
+  @Nullable List<PotentialDuplicate> potentialDuplicates;
+
+  Instant createdAt;
+  Instant submittedAt;
+  // Latest change from this Application's own events; group changes are not sourced here.
+  Instant modifiedAt;
+
   /** The open draft's application content; empty if there is none or it has been erased. */
   public Optional<Map<String, Object>> draftApplicationContent() {
     return Optional.ofNullable(draftApplicationContent);
@@ -68,5 +78,10 @@ public class ApplicationState {
   /** The current submitted content; empty before submission or if any part has been erased. */
   public Optional<ApplicationDataPayload> content() {
     return Optional.ofNullable(content);
+  }
+
+  /** Potential duplicates recorded at submission; empty if none or they have been erased. */
+  public Optional<List<PotentialDuplicate>> potentialDuplicates() {
+    return Optional.ofNullable(potentialDuplicates);
   }
 }

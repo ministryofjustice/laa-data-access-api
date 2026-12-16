@@ -12,6 +12,7 @@ import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssignmentConfli
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemType;
 import uk.gov.justice.laa.dstew.access.command.worklist.route.WorkItemRoute;
 import uk.gov.justice.laa.dstew.access.command.worklist.route.WorkItemRouteResolver;
+import uk.gov.justice.laa.dstew.access.exception.ConcurrentWriteConflictException;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 
 /** Coordinator that locks routes and dispatches unassignments to their authoritative aggregate. */
@@ -39,11 +40,9 @@ public class UnassignWorkItemCoordinator {
             transactionTemplate.executeWithoutResult(status -> dispatchToAuthority(command));
             return null;
           });
-    } catch (RuntimeException failure) {
-      if (RetryingCommandDispatcher.isRetryableConcurrentWrite(failure)) {
-        throw WorkItemAssignmentConflictException.concurrentChange(command.workItemId(), failure);
-      }
-      throw failure;
+    } catch (ConcurrentWriteConflictException conflict) {
+      throw WorkItemAssignmentConflictException.concurrentChange(
+          command.workItemId(), conflict.getCause());
     }
   }
 

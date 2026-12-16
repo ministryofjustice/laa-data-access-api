@@ -6,6 +6,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.springframework.stereotype.Service;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateResult;
+import uk.gov.justice.laa.dstew.access.command.application.certificate.FindApplicationCertificateQuery;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationDetailResult;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationNotesResult;
@@ -88,11 +90,19 @@ public class ApplicationQueryUseCase {
   /** Returns the stored certificate for an application. */
   @AllowApiCaseworker
   public Map<String, Object> getCertificate(UUID id) {
-    ApplicationReadModel application = getApplicationById(id);
-    if (application.getCertificate() == null) {
+    ApplicationCertificateResult result =
+        queryGateway
+            .query(
+                new FindApplicationCertificateQuery(id, accessPolicyProvider.resolve()),
+                ApplicationCertificateResult.class)
+            .join();
+    if (result == null) {
+      throw new ResourceNotFoundException("No application found with ID: " + id);
+    }
+    if (result.certificate() == null) {
       throw new ResourceNotFoundException("No certificate found for application id: " + id);
     }
-    return application.getCertificate();
+    return result.certificate();
   }
 
   /** Returns domain-event history for an application. */

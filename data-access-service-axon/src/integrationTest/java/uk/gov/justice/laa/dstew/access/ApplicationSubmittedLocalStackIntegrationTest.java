@@ -49,10 +49,9 @@ import software.amazon.awssdk.services.sqs.model.GetQueueAttributesRequest;
 import software.amazon.awssdk.services.sqs.model.QueueAttributeName;
 import software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
-import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
-import uk.gov.justice.laa.dstew.access.model.ApplicationUpdateRequest;
 import uk.gov.justice.laa.dstew.access.model.CreateNoteRequest;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /** Proves the public Axon submission routes against PostgreSQL and a real LocalStack SNS queue. */
 @Testcontainers
@@ -149,45 +148,36 @@ class ApplicationSubmittedLocalStackIntegrationTest {
     UUID applicationId = UUID.randomUUID();
     HttpHeaders headers = headers("corr-create-submitted");
 
-    ResponseEntity<Void> response =
-        restTemplate.postForEntity(
-            applicationUrl(),
-            new HttpEntity<>(
-                validCreateApplicationRequest(applicationId, UUID.randomUUID()), headers),
-            Void.class);
-
-    assertThat(response.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
+    SubmittedApplicationFixture.create(
+        restTemplate,
+        "http://localhost:" + port,
+        headers,
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()));
     assertThinEvent(receiveEvent(applicationId), applicationId, 0L, "corr-create-submitted");
   }
 
   @Test
-  void givenInProgressCreate_whenUpdatedToSubmitted_thenOnlyUpdatePublishes() {
+  void givenApplicationDraft_whenSubmitted_thenOnlySubmissionPublishes() {
     UUID applicationId = UUID.randomUUID();
     ApplicationCreateRequest submitted =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
-    ApplicationCreateRequest inProgress =
-        submitted.toBuilder().status(ApplicationStatus.APPLICATION_IN_PROGRESS).build();
+    var draft = SubmittedApplicationFixture.draft(submitted);
     ResponseEntity<Void> createResponse =
         restTemplate.postForEntity(
-            applicationUrl(),
-            new HttpEntity<>(inProgress, headers("corr-create-in-progress")),
+            "http://localhost:" + port + "/api/v0/application-drafts",
+            new HttpEntity<>(draft, headers("corr-create-in-progress")),
             Void.class);
     assertThat(createResponse.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
     assertThat(receiveOnce()).isEmpty();
 
-    ApplicationUpdateRequest update =
-        new ApplicationUpdateRequest()
-            .status(ApplicationStatus.APPLICATION_SUBMITTED)
-            .applicationContent(submitted.getApplicationContent());
     ResponseEntity<Void> updateResponse =
-        restTemplate.exchange(
-            applicationUrl() + "/" + applicationId,
-            HttpMethod.PATCH,
-            new HttpEntity<>(update, headers("corr-update-submitted")),
+        restTemplate.postForEntity(
+            "http://localhost:" + port + "/api/v0/application-drafts/" + applicationId + "/submit",
+            new HttpEntity<>(headers("corr-update-submitted")),
             Void.class);
 
-    assertThat(updateResponse.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-    assertThinEvent(receiveEvent(applicationId), applicationId, 1L, "corr-update-submitted");
+    assertThat(updateResponse.getStatusCode()).isIn(HttpStatus.OK, HttpStatus.ACCEPTED);
+    assertThinEvent(receiveEvent(applicationId), applicationId, 0L, "corr-update-submitted");
   }
 
   @Test
@@ -195,8 +185,8 @@ class ApplicationSubmittedLocalStackIntegrationTest {
     UUID applicationId = UUID.randomUUID();
     ApplicationCreateRequest submitted =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
-    restTemplate.postForEntity(
-        applicationUrl(), new HttpEntity<>(submitted, headers("corr-reload-create")), Void.class);
+    SubmittedApplicationFixture.create(
+        restTemplate, "http://localhost:" + port, headers("corr-reload-create"), submitted);
     assertThat(receiveEvent(applicationId)).contains("corr-reload-create");
 
     ResponseEntity<Void> noteResponse =
@@ -217,15 +207,12 @@ class ApplicationSubmittedLocalStackIntegrationTest {
     UUID applicationId = UUID.randomUUID();
     SNS_CLIENT.deleteTopic(request -> request.topicArn(TOPIC_ARN));
 
-    ResponseEntity<Void> response;
     try {
-      response =
-          restTemplate.postForEntity(
-              applicationUrl(),
-              new HttpEntity<>(
-                  validCreateApplicationRequest(applicationId, UUID.randomUUID()),
-                  headers("corr-publish-failure")),
-              Void.class);
+      SubmittedApplicationFixture.create(
+          restTemplate,
+          "http://localhost:" + port,
+          headers("corr-publish-failure"),
+          validCreateApplicationRequest(applicationId, UUID.randomUUID()));
     } finally {
       String recreatedTopicArn =
           SNS_CLIENT.createTopic(request -> request.name("data-access-events")).topicArn();
@@ -233,7 +220,6 @@ class ApplicationSubmittedLocalStackIntegrationTest {
       subscribeQueue(queueArn());
     }
 
-    assertThat(response.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.ACCEPTED);
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM axon.application_data WHERE application_id = ?",
@@ -245,7 +231,7 @@ class ApplicationSubmittedLocalStackIntegrationTest {
                 "SELECT COUNT(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
                 Integer.class,
                 applicationId.toString()))
-        .isEqualTo(1);
+        .isEqualTo(2);
     assertThat(output)
         .contains(
             "Failed to publish ApplicationSubmitted event after commit",

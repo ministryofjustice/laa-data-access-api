@@ -1,0 +1,16 @@
+{
+  "kept": {
+    "applicationId": "00000000-0000-0000-0000-000000000001",
+    "applicationDataVersion": 5,
+    "occurredAt": "2026-11-24T09:48:25.123456Z"
+  },
+  "content": {
+    "certificate": {
+      "certificateNumber": "FIXTURE-CERT-002",
+      "details": {
+        "renewed": true,
+        "renewalNumber": 2
+      }
+    }
+  }
+}

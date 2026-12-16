@@ -21,6 +21,7 @@ import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssignmentConfli
 import uk.gov.justice.laa.dstew.access.exception.ApplicationAutoGrantOutcomeConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ApplicationCreationConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ApplicationVersionConflictException;
+import uk.gov.justice.laa.dstew.access.exception.ConcurrentWriteConflictException;
 import uk.gov.justice.laa.dstew.access.exception.FileConflictException;
 import uk.gov.justice.laa.dstew.access.exception.FileLengthRequiredException;
 import uk.gov.justice.laa.dstew.access.exception.InvalidApplicationStateException;
@@ -231,6 +232,15 @@ public class ApplicationExceptionHandler {
   ResponseEntity<ProblemDetail> handleWorkItemAssignmentConflictException(
       WorkItemAssignmentConflictException exception) {
     log.warn("Work item assignment conflict: {}", exception.getMessage());
+    return ResponseEntity.status(HttpStatus.CONFLICT)
+        .body(ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage()));
+  }
+
+  /** Returns a conflict when a concurrent write still failed after its single retry. */
+  @ExceptionHandler(ConcurrentWriteConflictException.class)
+  ResponseEntity<ProblemDetail> handleConcurrentWriteConflictException(
+      ConcurrentWriteConflictException exception) {
+    log.warn("Concurrent write conflict after retry: {}", exception.getCause().toString());
     return ResponseEntity.status(HttpStatus.CONFLICT)
         .body(ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage()));
   }

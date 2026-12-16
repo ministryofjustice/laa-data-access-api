@@ -7,7 +7,6 @@ explicit application-link endpoint.
 sequenceDiagram
     actor Client
     participant Controller as ApplicationCommandController
-    participant ReadinessGateway as ProjectionReadinessGateway
     participant CmdGateway as CommandGateway
     participant AppAggregate as ApplicationAggregate
     participant Factory as ApplicationCreationDetailsFactory
@@ -15,9 +14,6 @@ sequenceDiagram
     participant Projection as ApplicationProjection<br/>(tracking)
 
     Client->>Controller: POST /api/v0/applications
-
-    Controller->>ReadinessGateway: awaitProjection(ApplicationSubmissionProjectedQuery, dispatch)
-    activate ReadinessGateway
 
     Controller->>CmdGateway: sendAndWait(CreateApplicationCommand)
     CmdGateway->>AppAggregate: handle(CreateApplicationCommand) [CREATE_IF_MISSING]
@@ -28,17 +24,11 @@ sequenceDiagram
 
     AppAggregate-->>CmdGateway: applicationId
     CmdGateway-->>Controller: applicationId
+    Controller-->>Client: 201 Created + Location: /api/v0/applications/{id}
+    Note over Client,AppAggregate: GET by id reads ApplicationAggregate, so it is current at once
 
     RouteProjection->>RouteProjection: on(ApplicationCreatedEvent) [subscribing]
     RouteProjection->>RouteProjection: save STANDALONE route
     Projection->>Projection: on(ApplicationCreatedEvent) [async]
-    Projection->>Projection: save unlinked ApplicationReadModel
-
-    loop until readable or timeout (capped backoff)
-        ReadinessGateway->>ReadinessGateway: query ApplicationSubmissionProjectedQuery
-    end
-
-    ReadinessGateway-->>Controller: projection readable
-    deactivate ReadinessGateway
-    Controller-->>Client: 201 Created + Location: /api/v0/applications/{id}
+    Projection->>Projection: save unlinked ApplicationReadModel (list views)
 ```

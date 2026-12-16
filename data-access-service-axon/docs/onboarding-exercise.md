@@ -28,10 +28,10 @@ Submit `POST /api/v0/applications` without a lead application ID. Record:
 
 - response status and `Location`;
 - application UUID;
-- whether the response was `201 Created` or `202 Accepted`.
+- whether `GET` on the `Location` returns the application straight away, and whether the list
+  endpoint does.
 
-If it is `202`, retrieve the `Location` after the projection catches up. Explain why this does not
-mean application creation failed.
+Explain why the detail read is current at once while the list may briefly lag.
 
 ## 3. Inspect the creation records
 
