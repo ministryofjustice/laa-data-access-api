@@ -1,6 +1,5 @@
 package uk.gov.justice.laa.dstew.access.config.swagger;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.swagger.v3.core.util.Json31;
 import io.swagger.v3.core.util.Yaml31;
 import io.swagger.v3.oas.models.Components;
@@ -16,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Publishes documentation-only schemas from the bundled source specification. springdoc derives the
@@ -58,8 +58,8 @@ public class DocumentationOnlySchemaCustomizer implements OpenApiCustomizer {
 
     var pending = new ArrayDeque<String>();
     specSchemas
-        .fieldNames()
-        .forEachRemaining(
+        .propertyNames()
+        .forEach(
             name -> {
               if (!referencedByOperations.contains(name)) {
                 pending.add(name);
@@ -175,7 +175,7 @@ public class DocumentationOnlySchemaCustomizer implements OpenApiCustomizer {
         refs.add(ref.asText());
       }
     }
-    if (node.isContainerNode()) {
+    if (node.isObject() || node.isArray()) {
       node.forEach(child -> collectRefs(child, refs));
     }
   }
