@@ -161,13 +161,13 @@ The current catalog:
 
 A `sanitize_release_name` function in the workflow ensures release names are lowercase, contain only `a-z`, `0-9`, `-`, and are at most 53 characters. Names longer than that are truncated with an 8-character SHA suffix.
 
-Each preset environment deploys the same image (the `github.sha` from the same run) using the `rc-feature.yaml` values file, with `extraEnv` values injected via `--set-string extraEnv.<KEY>=<value>`. Each gets its own isolated ephemeral PostgreSQL database.
+Each preset environment deploys the same image (the `github.sha` from the same run) using the `rc-feature.yaml` values file. The deployment action routes `FEATURE_*` preset entries to Helm `featureFlags` and other entries to `extraEnv`. Each environment gets its own isolated ephemeral PostgreSQL database.
 
 ---
 
 ## Feature flags
 
-Feature flags are passed as environment variables, not via Helm `featureFlags` values. The `extraEnv` field in the preset catalog maps directly to `--set-string extraEnv.<KEY>=<value>` in the Helm command.
+Define feature flags as `FEATURE_<NAME>=<value>` in a preset's `extraEnv` field. The deployment action maps them to `--set-string featureFlags.<name>=<value>`, and the chart emits the corresponding environment variables. Other entries map to `--set-string extraEnv.<KEY>=<value>`.
 
 To add a new feature flag environment:
 

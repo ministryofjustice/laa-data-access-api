@@ -160,45 +160,8 @@ runs:
         SPRING_PROFILE="preview"
         
 
-        EXTRA_ENV_ARGS=()
-
-        validate_kv_pair() {
-          local pair="$1"
-          local type_name="$2"
-          pair=$(echo "$pair" | xargs)
-          [ -z "$pair" ] && return 1
-          if [[ "$pair" != *=* ]]; then
-            echo "Invalid ${type_name} '$pair'. Expected key=value format."
-            exit 1
-          fi
-          return 0
-        }
-
-        if [ -n "${EXTRA_ENV}" ]; then
-          IFS=',' read -r -a pairs <<< "${EXTRA_ENV}"
-          for pair in "${pairs[@]}"; do
-            if ! validate_kv_pair "$pair" "extra env"; then
-              continue
-            fi
-
-            key=${pair%%=*}
-            value=${pair#*=}
-            key=$(echo "$key" | xargs)
-            value=$(echo "$value" | xargs)
-
-            if [ -z "$key" ]; then
-              echo "Invalid extra env '$pair'. Key cannot be empty."
-              exit 1
-            fi
-
-            if [[ ! "$key" =~ ^[A-Z][A-Z0-9_]*$ ]]; then
-              echo "Invalid extra env key '$key'. Use uppercase letters, digits, and underscore only."
-              exit 1
-            fi
-
-            EXTRA_ENV_ARGS+=(--set-string "extraEnv.${key}=${value}")
-          done
-        fi
+        source scripts/helm-env-args.sh
+        build_helm_env_args "$EXTRA_ENV"
 
 
         helm upgrade ${RELEASE_NAME} .helm/data-access-api \
