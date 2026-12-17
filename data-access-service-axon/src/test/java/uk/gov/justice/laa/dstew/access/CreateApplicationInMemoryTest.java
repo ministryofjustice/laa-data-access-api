@@ -41,7 +41,9 @@ import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
 import uk.gov.justice.laa.dstew.access.model.ApplicationHistoryResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
+import uk.gov.justice.laa.dstew.access.model.ApplicationSummary;
 import uk.gov.justice.laa.dstew.access.model.ApplicationSummaryResponse;
+import uk.gov.justice.laa.dstew.access.model.ApplicationUpdateRequest;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantedOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.model.DecisionStatusResponse;
@@ -49,6 +51,7 @@ import uk.gov.justice.laa.dstew.access.model.DomainEventType;
 import uk.gov.justice.laa.dstew.access.model.ManualOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.model.MeritsDecisionStatusResponse;
 import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
+import uk.gov.justice.laa.dstew.access.model.WorkListItem;
 import uk.gov.justice.laa.dstew.access.model.WorkListResponse;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadRepository;
@@ -234,6 +237,53 @@ class CreateApplicationInMemoryTest {
   }
 
   @Test
+  void givenInProgressStatusOnCreate_whenUpdated_thenSubmittedStatusIsPreserved() {
+    UUID applicationId = UUID.randomUUID();
+    ApplicationCreateRequest submitted =
+        validCreateApplicationRequest(applicationId, UUID.randomUUID());
+    ApplicationCreateRequest inProgress =
+        submitted.toBuilder().status(ApplicationStatus.APPLICATION_IN_PROGRESS).build();
+    applicationId(
+        restTemplate.postForEntity(
+            "/api/v0/applications", new HttpEntity<>(inProgress, headers()), Void.class));
+    assertThat(awaitProjection(applicationId).getStatus()).isEqualTo("APPLICATION_SUBMITTED");
+    ApplicationUpdateRequest update =
+        new ApplicationUpdateRequest()
+            .status(ApplicationStatus.APPLICATION_GRANTED)
+            .applicationContent(submitted.getApplicationContent());
+
+    ResponseEntity<Void> updateResponse =
+        restTemplate.exchange(
+            "/api/v0/applications/" + applicationId,
+            HttpMethod.PATCH,
+            new HttpEntity<>(update, headers()),
+            Void.class);
+
+    assertThat(updateResponse.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    ApplicationReadModel current = awaitApplicationVersion(applicationId, 1L);
+    assertThat(current.getStatus()).isEqualTo("APPLICATION_SUBMITTED");
+    assertThat(current.getAutoGranted()).isEqualTo(AutoGrantedState.PENDING);
+    assertThat(current.getApplicationDataVersion()).isEqualTo(1L);
+    assertThat(awaitHistoryTypes(applicationId, "APPLICATION_CREATED", "APPLICATION_UPDATED"))
+        .hasSize(2);
+  }
+
+  @Test
+  void givenCreateContracts_whenOpenApiRequested_thenStatusIsOptionalAndDeprecated()
+      throws Exception {
+    ResponseEntity<String> response = restTemplate.getForEntity("/v3/api-docs", String.class);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    JsonNode schemas = new ObjectMapper().readTree(response.getBody()).at("/components/schemas");
+    for (String name : List.of("ApplicationCreateRequest", "CreateApplicationDraftRequest")) {
+      JsonNode schema = schemas.path(name);
+      assertThat(schema.path("properties").path("status").path("deprecated").asBoolean()).isTrue();
+      assertThat(schema.path("properties").path("status").path("description").asText())
+          .contains("Ignored");
+      assertThat(schema.path("required").toString()).doesNotContain("\"status\"");
+    }
+  }
+
+  @Test
   void givenAxonControllers_whenOpenApiRequested_thenDocumentsBearerSecuredEndpoints()
       throws Exception {
     ResponseEntity<String> response = restTemplate.getForEntity("/v3/api-docs", String.class);
@@ -251,6 +301,10 @@ class CreateApplicationInMemoryTest {
         .isEqualTo("bearer");
     assertThat(openApi.at("/components/securitySchemes/bearerAuth").isMissingNode()).isTrue();
     assertThat(openApi.at("/paths/~1api~1v0~1individuals").isMissingNode()).isTrue();
+    JsonNode update = openApi.at("/components/schemas/ApplicationUpdateRequest");
+    assertThat(update.path("required").toString()).doesNotContain("status");
+    assertThat(update.at("/properties/status/deprecated").asBoolean()).isTrue();
+    assertThat(update.at("/properties/status/description").asText()).contains("Ignored");
   }
 
   @Test
@@ -415,6 +469,44 @@ class CreateApplicationInMemoryTest {
   }
 
   @Test
+  void givenStatusOnlyChanged_whenRetryingCreation_thenRequestIsIdempotent() {
+    UUID applicationId = UUID.randomUUID();
+    ApplicationCreateRequest request =
+        validCreateApplicationRequest(applicationId, UUID.randomUUID());
+    ApplicationCreateRequest retry =
+        request.toBuilder().status(ApplicationStatus.APPLICATION_REFUSED).build();
+
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    "/api/v0/applications", new HttpEntity<>(request, headers()), Void.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+    assertThat(
+            restTemplate
+                .postForEntity(
+                    "/api/v0/applications", new HttpEntity<>(retry, headers()), Void.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+  }
+
+  @Test
+  void givenGrantedStatus_whenCreatingApplication_thenApplicationIsSubmitted() {
+    UUID applicationId = UUID.randomUUID();
+    ApplicationCreateRequest request =
+        validCreateApplicationRequest(applicationId, UUID.randomUUID()).toBuilder()
+            .status(ApplicationStatus.APPLICATION_GRANTED)
+            .build();
+
+    ResponseEntity<Void> response =
+        restTemplate.postForEntity(
+            "/api/v0/applications", new HttpEntity<>(request, headers()), Void.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    assertThat(awaitProjection(applicationId).getStatus()).isEqualTo("APPLICATION_SUBMITTED");
+  }
+
+  @Test
   void givenValidDraft_whenSubmitted_thenProjectsOwnedState() {
     UUID applicationId = UUID.randomUUID();
     UUID applyProceedingId = UUID.randomUUID();
@@ -492,7 +584,7 @@ class CreateApplicationInMemoryTest {
             ApplicationSummaryResponse.class);
     assertThat(before.getBody()).isNotNull();
     assertThat(before.getBody().getApplications())
-        .extracting(application -> application.getApplicationId())
+        .extracting(ApplicationSummary::getApplicationId)
         .doesNotContain(applicationId);
 
     ManualOutcomeRequest request = new ManualOutcomeRequest(AutoGrantOutcome.MANUAL);
@@ -521,7 +613,7 @@ class CreateApplicationInMemoryTest {
               assertThat(workList.getStatusCode()).isEqualTo(HttpStatus.OK);
               assertThat(workList.getBody()).isNotNull();
               assertThat(workList.getBody().getItems())
-                  .extracting(item -> item.getItemId())
+                  .extracting(WorkListItem::getItemId)
                   .contains(applicationId);
             });
 
@@ -665,6 +757,27 @@ class CreateApplicationInMemoryTest {
             String.class);
 
     assertThat(response.getStatusCode().value()).isEqualTo(422);
+  }
+
+  @Test
+  void givenInProgressStatusOnCreate_whenMarkedReady_thenSucceeds() {
+    UUID applicationId = UUID.randomUUID();
+    ApplicationCreateRequest submitted =
+        validCreateApplicationRequest(applicationId, UUID.randomUUID());
+    ApplicationCreateRequest inProgress =
+        submitted.toBuilder().status(ApplicationStatus.APPLICATION_IN_PROGRESS).build();
+    applicationId(
+        restTemplate.postForEntity(
+            "/api/v0/applications", new HttpEntity<>(inProgress, headers()), Void.class));
+
+    ResponseEntity<String> response =
+        restTemplate.exchange(
+            "/api/v0/applications/" + applicationId + "/auto-grant-outcome",
+            HttpMethod.PATCH,
+            new HttpEntity<>(new ManualOutcomeRequest(AutoGrantOutcome.MANUAL), headers()),
+            String.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
   }
 
   @Test
