@@ -2,7 +2,10 @@ package uk.gov.justice.laa.dstew.access.config.interceptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
@@ -86,13 +89,15 @@ class EndpointPermissionInterceptorTest {
     when(serviceNameContext.getServiceName()).thenReturn(ServiceName.CIVIL_MANAGE);
 
     assertThat(preHandle(recordAutoGrantOutcome)).isTrue();
+    verify(serviceNameContext).setServiceName(ServiceName.CIVIL_MANAGE);
   }
 
   @Test
-  void givenNoServiceNameHeader_whenHandled_thenUsesAppFromToken() {
+  void givenNoServiceNameHeader_whenHandled_thenRecordsAppFromToken() {
     authenticate("access_as_user", MANAGE_CLIENT);
 
     assertThat(preHandle(recordAutoGrantOutcome)).isTrue();
+    verify(serviceNameContext).setServiceName(ServiceName.CIVIL_MANAGE);
   }
 
   @Test
@@ -102,6 +107,7 @@ class EndpointPermissionInterceptorTest {
     assertThatThrownBy(() -> preHandle(recordAutoGrantOutcome))
         .isInstanceOf(AccessDeniedException.class)
         .hasMessageContaining("recordAutoGrantOutcome");
+    verify(serviceNameContext, never()).setServiceName(any());
   }
 
   @Test
@@ -112,6 +118,7 @@ class EndpointPermissionInterceptorTest {
     assertThatThrownBy(() -> preHandle(recordAutoGrantOutcome))
         .isInstanceOf(AccessDeniedException.class)
         .hasMessageContaining("does not match");
+    verify(serviceNameContext, never()).setServiceName(any());
   }
 
   @Test
@@ -151,6 +158,7 @@ class EndpointPermissionInterceptorTest {
     when(serviceNameContext.getServiceName()).thenReturn(ServiceName.CIVIL_DECIDE);
 
     assertThat(preHandle(recordAutoGrantOutcome)).isTrue();
+    verify(serviceNameContext).setServiceName(ServiceName.CIVIL_DECIDE);
   }
 
   @Test

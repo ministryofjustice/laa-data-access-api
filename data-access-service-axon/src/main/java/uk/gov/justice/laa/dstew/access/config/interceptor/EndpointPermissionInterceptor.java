@@ -23,7 +23,7 @@ import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
  * <p>The endpoint is identified by its OpenAPI {@code operationId}, read from the generated API
  * interface, so no per-endpoint annotation is needed. The calling application is resolved from the
  * token's client id. A {@code X-Service-Name} header that names a different application is
- * rejected.
+ * rejected. The resolved application is recorded as the request's service name for audit.
  */
 public class EndpointPermissionInterceptor implements HandlerInterceptor {
 
@@ -56,6 +56,7 @@ public class EndpointPermissionInterceptor implements HandlerInterceptor {
     if (declaredApp != null && declaredApp != callingApp.serviceName()) {
       throw new AccessDeniedException("X-Service-Name does not match the calling application");
     }
+    serviceNameContext.setServiceName(callingApp.serviceName());
     return true;
   }
 
