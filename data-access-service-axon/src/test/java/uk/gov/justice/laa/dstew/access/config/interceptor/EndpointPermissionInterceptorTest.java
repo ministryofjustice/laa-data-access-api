@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -27,11 +28,13 @@ import uk.gov.justice.laa.dstew.access.model.ServiceName;
 import uk.gov.justice.laa.dstew.access.security.EndpointPermissionPolicy;
 import uk.gov.justice.laa.dstew.access.security.EndpointPermissionProperties;
 import uk.gov.justice.laa.dstew.access.security.EndpointPermissionProperties.Caller;
+import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 
 class EndpointPermissionInterceptorTest {
 
   private static final String MANAGE_CLIENT = "manage-client";
   private static final String DECIDE_CLIENT = "decide-client";
+  private static final String AUTO_GRANT_CLIENT = "auto-grant-client";
 
   private final ServiceNameContext serviceNameContext = mock(ServiceNameContext.class);
   private final EndpointPermissionInterceptor interceptor =
@@ -45,12 +48,21 @@ class EndpointPermissionInterceptorTest {
                       new Caller(
                           null,
                           Set.of(MANAGE_CLIENT),
+                          null,
                           Set.of("access_as_user"),
                           Set.of("recordAutoGrantOutcome"),
                           null),
                       "CIVIL_DECIDE",
                       new Caller(
-                          null, Set.of(DECIDE_CLIENT), Set.of("access_as_user"), null, null)))),
+                          null, Set.of(DECIDE_CLIENT), null, Set.of("access_as_user"), null, null),
+                      "DECIDE_AUTO_GRANT",
+                      new Caller(
+                          ServiceName.CIVIL_DECIDE,
+                          Set.of(AUTO_GRANT_CLIENT),
+                          Set.of(SecurityHelper.DECIDE_AUTO_GRANT_ROLE),
+                          null,
+                          Set.of("recordAutoGrantOutcome"),
+                          null)))),
           serviceNameContext);
   private HandlerMethod recordAutoGrantOutcome;
 
@@ -94,8 +106,8 @@ class EndpointPermissionInterceptorTest {
 
   @Test
   void givenHeaderNamesAnotherApp_whenHandled_thenDenied() {
-    authenticate("access_as_user", DECIDE_CLIENT);
-    when(serviceNameContext.getServiceName()).thenReturn(ServiceName.CIVIL_MANAGE);
+    authenticate("access_as_user", MANAGE_CLIENT);
+    when(serviceNameContext.getServiceName()).thenReturn(ServiceName.CIVIL_DECIDE);
 
     assertThatThrownBy(() -> preHandle(recordAutoGrantOutcome))
         .isInstanceOf(AccessDeniedException.class)
@@ -134,10 +146,20 @@ class EndpointPermissionInterceptorTest {
   }
 
   @Test
-  void givenTokenWithoutAccessScope_whenHandled_thenLeavesDecisionToExistingRules() {
-    authenticate("something_else", null);
+  void givenAutoGrantAppOnlyToken_whenHandled_thenContinues() {
+    authenticateApp(AUTO_GRANT_CLIENT, SecurityHelper.DECIDE_AUTO_GRANT_ROLE);
+    when(serviceNameContext.getServiceName()).thenReturn(ServiceName.CIVIL_DECIDE);
 
     assertThat(preHandle(recordAutoGrantOutcome)).isTrue();
+  }
+
+  @Test
+  void givenAppOnlyTokenFromUnknownClient_whenHandled_thenDenied() {
+    authenticateApp("someone-else", SecurityHelper.DECIDE_AUTO_GRANT_ROLE);
+
+    assertThatThrownBy(() -> preHandle(recordAutoGrantOutcome))
+        .isInstanceOf(AccessDeniedException.class)
+        .hasMessageContaining("calling application");
   }
 
   @Test
@@ -151,16 +173,25 @@ class EndpointPermissionInterceptorTest {
   }
 
   private void authenticate(String scope, String clientId) {
+    Jwt.Builder jwt = jwt(clientId).claim("scp", scope);
+    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt.build()));
+  }
+
+  private void authenticateApp(String clientId, String appRole) {
+    Jwt.Builder jwt = jwt(clientId).claim("roles", List.of(appRole));
+    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt.build()));
+  }
+
+  private static Jwt.Builder jwt(String clientId) {
     Jwt.Builder jwt =
         Jwt.withTokenValue("token")
             .header("alg", "none")
             .subject("user")
             .issuedAt(Instant.now())
-            .expiresAt(Instant.now().plusSeconds(60))
-            .claim("scp", scope);
+            .expiresAt(Instant.now().plusSeconds(60));
     if (clientId != null) {
       jwt.claim("azp", clientId);
     }
-    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt.build()));
+    return jwt;
   }
 }

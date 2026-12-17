@@ -37,13 +37,16 @@ public record EndpointPermissionProperties(
    *
    * @param serviceName the {@code X-Service-Name} this caller sends; defaults to the caller's name
    * @param clientIds client ids the caller signs in with, matched against the token claim
-   * @param scopes access scopes the caller may use
+   * @param appRoles Entra app roles the token must hold, all of them, for this caller to match
+   * @param scopes access scopes the caller may use; none means the caller uses app-only tokens
+   *     without scopes
    * @param operations operation ids the caller may call with any of its scopes
    * @param scopeOperations extra operation ids the caller may call only with a given scope
    */
   public record Caller(
       ServiceName serviceName,
       Set<String> clientIds,
+      Set<String> appRoles,
       Set<String> scopes,
       Set<String> operations,
       Map<String, Set<String>> scopeOperations) {
@@ -51,6 +54,7 @@ public record EndpointPermissionProperties(
     /** Defaults absent values to empty. */
     public Caller {
       clientIds = clientIds == null ? Set.of() : Set.copyOf(clientIds);
+      appRoles = appRoles == null ? Set.of() : Set.copyOf(appRoles);
       scopes = scopes == null ? Set.of() : Set.copyOf(scopes);
       operations = operations == null ? Set.of() : Set.copyOf(operations);
       scopeOperations = scopeOperations == null ? Map.of() : Map.copyOf(scopeOperations);
@@ -62,7 +66,12 @@ public record EndpointPermissionProperties(
       }
       try {
         return new Caller(
-            ServiceName.fromValue(callerName), clientIds, scopes, operations, scopeOperations);
+            ServiceName.fromValue(callerName),
+            clientIds,
+            appRoles,
+            scopes,
+            operations,
+            scopeOperations);
       } catch (IllegalArgumentException exception) {
         throw new IllegalStateException(
             "Caller " + callerName + " is not a service name, so it must set service-name",

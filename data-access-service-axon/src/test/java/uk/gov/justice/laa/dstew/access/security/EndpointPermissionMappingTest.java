@@ -46,20 +46,31 @@ class EndpointPermissionMappingTest {
 
   @Test
   void givenShippedMapping_whenLoaded_thenEachAppHasItsSheetOperationsForBothScopes() {
-    assertThat(mapping.callers()).containsOnlyKeys("CIVIL_APPLY", "CIVIL_DECIDE", "CIVIL_MANAGE");
+    assertThat(mapping.callers())
+        .containsOnlyKeys("CIVIL_APPLY", "CIVIL_DECIDE", "CIVIL_MANAGE", "DECIDE_AUTO_GRANT");
     assertThat(mapping.callers().get("CIVIL_APPLY").operations()).hasSize(8);
     assertThat(mapping.callers().get("CIVIL_DECIDE").operations()).hasSize(20);
     assertThat(mapping.callers().get("CIVIL_MANAGE").operations()).hasSize(10);
-    mapping
-        .callers()
-        .forEach(
-            (name, caller) -> {
-              assertThat(caller.serviceName()).isEqualTo(ServiceName.fromValue(name));
-              assertThat(caller.scopes())
-                  .containsExactlyInAnyOrder(
-                      SecurityHelper.ACCESS_AS_USER, SecurityHelper.ACCESS_AS_PROVIDER);
-              assertThat(caller.scopeOperations()).isEmpty();
-            });
+    for (String name : List.of("CIVIL_APPLY", "CIVIL_DECIDE", "CIVIL_MANAGE")) {
+      EndpointPermissionProperties.Caller caller = mapping.callers().get(name);
+      assertThat(caller.serviceName()).isEqualTo(ServiceName.fromValue(name));
+      assertThat(caller.appRoles()).isEmpty();
+      assertThat(caller.scopes())
+          .containsExactlyInAnyOrder(
+              SecurityHelper.ACCESS_AS_USER, SecurityHelper.ACCESS_AS_PROVIDER);
+      assertThat(caller.scopeOperations()).isEmpty();
+    }
+  }
+
+  @Test
+  void givenShippedMapping_whenLoaded_thenAutoGrantIsAppOnlyWithTodaysOperations() {
+    EndpointPermissionProperties.Caller autoGrant = mapping.callers().get("DECIDE_AUTO_GRANT");
+
+    assertThat(autoGrant.serviceName()).isEqualTo(ServiceName.CIVIL_DECIDE);
+    assertThat(autoGrant.appRoles()).containsExactly(SecurityHelper.DECIDE_AUTO_GRANT_ROLE);
+    assertThat(autoGrant.scopes()).isEmpty();
+    assertThat(autoGrant.operations())
+        .containsExactlyInAnyOrder("getApplicationById", "recordAutoGrantOutcome");
   }
 
   @Test

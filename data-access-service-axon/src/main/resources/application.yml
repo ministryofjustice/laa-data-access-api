@@ -229,10 +229,13 @@ endpoint-permissions:
   # Each caller may set:
   #   service-name: the X-Service-Name it sends. Defaults to the caller's name.
   #   client-ids: the client ids it signs in with.
-  #   scopes: the scopes it may use. A token scope not listed here grants nothing.
+  #   app-roles: Entra app roles (the token's roles claim) it must hold, all of them.
+  #   scopes: the scopes it may use. A token scope not listed here grants nothing. A caller with
+  #     no scopes uses app-only tokens, and a token with any scope is denied for it.
   #   operations: what it may call with any of its scopes.
   #   scope-operations: extra operations allowed with one scope only, for example
   #     scope-operations: { access_as_user: [makeDecision] }
+  # Any call not allowed here is denied.
   callers:
     CIVIL_APPLY:
       client-ids: ${CIVIL_APPLY_CLIENT_ID:}
@@ -283,6 +286,15 @@ endpoint-permissions:
         - deletePriorAuthorityDocument
         - getApplicationById
         - getApplications
+        - recordAutoGrantOutcome
+    # The auto-grant service. It is not in the Scope Roles sheet; these operations match what its
+    # LAA_DECIDE_AUTO_GRANT role can reach through the URL rules above.
+    DECIDE_AUTO_GRANT:
+      service-name: CIVIL_DECIDE
+      client-ids: ${DECIDE_AUTO_GRANT_CLIENT_ID:}
+      app-roles: [LAA_DECIDE_AUTO_GRANT]
+      operations:
+        - getApplicationById
         - recordAutoGrantOutcome
 
 app:

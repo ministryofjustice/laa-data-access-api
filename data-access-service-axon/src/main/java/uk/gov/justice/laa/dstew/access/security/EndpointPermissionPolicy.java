@@ -1,21 +1,20 @@
 package uk.gov.justice.laa.dstew.access.security;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.security.access.AccessDeniedException;
 import uk.gov.justice.laa.dstew.access.model.ServiceName;
 import uk.gov.justice.laa.dstew.access.security.EndpointPermissionProperties.Caller;
 
 /**
- * Decides whether a caller may call an endpoint, using each calling application's allowed scopes
- * and operation ids.
+ * Decides whether a caller may call an endpoint, using each calling application's client ids, app
+ * roles, allowed scopes and operation ids. Anything not allowed by the configuration is denied.
  *
  * <p>The calling application is resolved from the client id in the validated token, never from a
  * header the caller sets.
  */
 public class EndpointPermissionPolicy {
-
-  private static final Set<String> ACCESS_SCOPES =
-      Set.of(SecurityHelper.ACCESS_AS_USER, SecurityHelper.ACCESS_AS_PROVIDER);
 
   private final EndpointPermissionProperties properties;
 
@@ -31,15 +30,20 @@ public class EndpointPermissionPolicy {
    */
   public record CallingApp(String name, ServiceName serviceName) {}
 
-  /** The calling application whose configured client ids include the given one, if any. */
-  public Optional<CallingApp> callingApp(String clientId) {
-    if (clientId == null || clientId.isBlank()) {
-      return Optional.empty();
+  /**
+   * The token claims used to identify the caller and check what it may call.
+   *
+   * @param clientId the calling application's client id
+   * @param scopes the token's delegated scopes, empty for an app-only token
+   * @param appRoles the token's Entra app roles
+   */
+  public record CallerClaims(String clientId, Set<String> scopes, Set<String> appRoles) {
+
+    /** Defaults absent values to empty. */
+    public CallerClaims {
+      scopes = scopes == null ? Set.of() : Set.copyOf(scopes);
+      appRoles = appRoles == null ? Set.of() : Set.copyOf(appRoles);
     }
-    return properties.callers().entrySet().stream()
-        .filter(entry -> entry.getValue().clientIds().contains(clientId))
-        .map(entry -> new CallingApp(entry.getKey(), entry.getValue().serviceName()))
-        .findFirst();
   }
 
   /** The token claim that holds the calling application's client id. */
@@ -48,25 +52,38 @@ public class EndpointPermissionPolicy {
   }
 
   /**
-   * Whether the token carries an access scope this mapping understands. A token without one, such
-   * as an application-only token, is left to the existing URI and role rules.
+   * Checks the call and returns the calling application. Rejects an unknown client, a missing app
+   * role, a scope the caller may not use, or an operation the caller is not allowed.
+   *
+   * @throws AccessDeniedException when the call is not allowed
    */
-  public boolean hasRecognisedAccess(Set<String> scopes) {
-    return scopes.stream().anyMatch(ACCESS_SCOPES::contains);
+  public CallingApp validateCall(String operationId, CallerClaims claims) {
+    Map.Entry<String, Caller> caller =
+        findCaller(claims)
+            .orElseThrow(
+                () ->
+                    new AccessDeniedException(
+                        "The calling application could not be identified from the token"));
+    if (!properties.unrestrictedOperations().contains(operationId)
+        && !grants(caller.getValue(), operationId, claims.scopes())) {
+      throw new AccessDeniedException("Caller is not permitted to call " + operationId);
+    }
+    return new CallingApp(caller.getKey(), caller.getValue().serviceName());
   }
 
-  /**
-   * Whether the calling application may call the operation with any of the token's scopes. A scope
-   * counts only if the caller may use it, and then grants the caller's operations plus any extra
-   * operations listed for that scope.
-   */
-  public boolean isAllowed(String operationId, CallingApp callingApp, Set<String> scopes) {
-    if (properties.unrestrictedOperations().contains(operationId)) {
-      return true;
+  private Optional<Map.Entry<String, Caller>> findCaller(CallerClaims claims) {
+    if (claims.clientId() == null || claims.clientId().isBlank()) {
+      return Optional.empty();
     }
-    Caller caller = properties.callers().get(callingApp.name());
-    if (caller == null) {
-      return false;
+    return properties.callers().entrySet().stream()
+        .filter(entry -> entry.getValue().clientIds().contains(claims.clientId()))
+        .filter(entry -> claims.appRoles().containsAll(entry.getValue().appRoles()))
+        .findFirst();
+  }
+
+  private static boolean grants(Caller caller, String operationId, Set<String> scopes) {
+    if (caller.scopes().isEmpty()) {
+      return scopes.isEmpty() && caller.operations().contains(operationId);
     }
     return scopes.stream()
         .filter(caller.scopes()::contains)
