@@ -3,6 +3,7 @@ package uk.gov.justice.laa.dstew.access.command.application.draft;
 import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
+import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 
 /**
  * Dispatches a submit-application-draft command. The Application is readable from its aggregate as
@@ -20,6 +21,7 @@ public class SubmitApplicationDraftUseCase {
   /** Dispatches the command. */
   @AllowApiCaseworker
   public void submit(SubmitApplicationDraftCommand command) {
+    SecurityHelper.requireProviderScope(command.caller().delegatedScopes());
     dispatcher.dispatch(command);
   }
 }

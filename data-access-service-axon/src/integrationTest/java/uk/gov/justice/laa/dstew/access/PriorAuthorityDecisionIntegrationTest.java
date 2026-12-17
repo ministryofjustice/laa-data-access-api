@@ -44,6 +44,7 @@ import uk.gov.justice.laa.dstew.access.model.PriorAuthorityType;
 import uk.gov.justice.laa.dstew.access.model.SavePriorAuthorityDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.TimeRequested;
 import uk.gov.justice.laa.dstew.access.model.WorkListAssignRequest;
+import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import util.ProjectionAwaiter;
 
@@ -531,9 +532,13 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
 
   private UUID submittedAndAssigned(CreatePriorAuthorityDraftRequest draft) {
     draft.setApplicationId(grantedApplication());
+    var providerHeaders = headers();
+    providerHeaders.setBearerAuth(TestJwtDecoderConfig.OFFICE_A_AND_B_BEARER_TOKEN);
     var saveResponse =
         restTemplate.postForEntity(
-            url("/api/v0/prior-authorities"), new HttpEntity<>(draft, headers()), String.class);
+            url("/api/v0/prior-authorities"),
+            new HttpEntity<>(draft, providerHeaders),
+            String.class);
     assertThat(saveResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     var priorAuthorityId =
         objectMapper
@@ -544,7 +549,7 @@ class PriorAuthorityDecisionIntegrationTest extends BaseIntegrationTest {
     var submitResponse =
         restTemplate.postForEntity(
             priorAuthorityUrl(priorAuthorityId) + "/submit",
-            new HttpEntity<>(null, headers()),
+            new HttpEntity<>(null, providerHeaders),
             String.class);
     assertThat(submitResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
     projectionAwaiter.awaitPriorAuthority(priorAuthorityId);

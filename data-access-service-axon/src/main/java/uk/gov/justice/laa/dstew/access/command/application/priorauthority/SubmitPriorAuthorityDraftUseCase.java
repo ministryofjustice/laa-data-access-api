@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
+import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 
 /** Dispatches a submit-prior-authority-draft command. */
 @Component
@@ -36,13 +37,14 @@ public class SubmitPriorAuthorityDraftUseCase {
    */
   @AllowApiCaseworker
   public void submit(SubmitPriorAuthorityDraftCommand command) {
+    SecurityHelper.requireProviderScope(command.caller().delegatedScopes());
     PriorAuthorityDraftSummary draft =
         queryGateway
             .query(
                 new FindPriorAuthorityDraftQuery(command.priorAuthorityId()),
                 PriorAuthorityDraftSummary.class)
             .join();
-    if (draft == null || !draft.exists()) {
+    if (!draft.exists()) {
       throw new ResourceNotFoundException(
           "Prior Authority draft not found: " + command.priorAuthorityId());
     }

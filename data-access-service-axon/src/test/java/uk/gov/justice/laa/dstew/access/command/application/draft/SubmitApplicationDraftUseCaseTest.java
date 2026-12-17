@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 
 class SubmitApplicationDraftUseCaseTest {
 
@@ -30,6 +31,7 @@ class SubmitApplicationDraftUseCaseTest {
   }
 
   private SubmitApplicationDraftCommand stubCommand() {
-    return new SubmitApplicationDraftCommand(UUID.randomUUID(), Instant.now());
+    return new SubmitApplicationDraftCommand(
+        UUID.randomUUID(), Instant.now(), AuthenticatedCallerFixture.providerForOffice("1A001B"));
   }
 }

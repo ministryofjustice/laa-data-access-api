@@ -78,6 +78,12 @@ public class ApplicationQueryHandler {
     return Optional.ofNullable(aggregate)
         .map(ApplicationAggregate::getState)
         .filter(state -> state.getApplicationId() != null)
+        .filter(
+            state ->
+                state.isSubmissionRecorded()
+                    || (query.provider()
+                        && state.getOfficeCode() != null
+                        && query.officeCodes().contains(state.getOfficeCode().trim())))
         .flatMap(
             state ->
                 findActiveDocument(state, query.documentId())

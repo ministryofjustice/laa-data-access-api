@@ -7,9 +7,13 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,6 +23,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.io.Resource;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationDocumentQuery;
@@ -35,6 +42,22 @@ class DownloadApplicationDocumentUseCaseTest {
   @Mock private SdsService sdsService;
 
   @InjectMocks private DownloadApplicationDocumentUseCase useCase;
+
+  @BeforeEach
+  void authenticate() {
+    Jwt jwt =
+        Jwt.withTokenValue("token")
+            .header("alg", "none")
+            .subject("test")
+            .claim("scp", "access_as_user")
+            .build();
+    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+  }
+
+  @AfterEach
+  void clearAuthentication() {
+    SecurityContextHolder.clearContext();
+  }
 
   @Test
   void givenProjectedDocument_whenDownloaded_thenStreamsItsContentFromSds() {
@@ -70,9 +93,30 @@ class DownloadApplicationDocumentUseCaseTest {
     verifyNoInteractions(sdsService);
   }
 
+  @Test
+  void givenProviderAccounts_whenDownloaded_thenQueryUsesTrimmedNonBlankAccounts() {
+    Jwt jwt =
+        Jwt.withTokenValue("token")
+            .header("alg", "none")
+            .subject("test")
+            .claim("scp", "access_as_provider")
+            .claim("LAA_ACCOUNTS", List.of(" 0A123B ", " ", "0A123B"))
+            .build();
+    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+    when(queryGateway.query(
+            new FindApplicationDocumentQuery(APPLICATION_ID, DOCUMENT_ID, true, Set.of("0A123B")),
+            EvidenceDocument.class))
+        .thenReturn(CompletableFuture.completedFuture(null));
+
+    assertThatExceptionOfType(ResourceNotFoundException.class)
+        .isThrownBy(() -> useCase.downloadDocument(APPLICATION_ID, DOCUMENT_ID));
+    verifyNoInteractions(sdsService);
+  }
+
   private void givenQueryReturns(EvidenceDocument document) {
     when(queryGateway.query(
-            new FindApplicationDocumentQuery(APPLICATION_ID, DOCUMENT_ID), EvidenceDocument.class))
+            new FindApplicationDocumentQuery(APPLICATION_ID, DOCUMENT_ID, false, Set.of()),
+            EvidenceDocument.class))
         .thenReturn(CompletableFuture.completedFuture(document));
   }
 

@@ -27,7 +27,8 @@ import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 class CreatePriorAuthorityDraftUseCaseTest {
 
   private static final AuthenticatedCaller CALLER =
-      new AuthenticatedCaller(Optional.empty(), Set.of(), Set.of("1A001B"), Set.of());
+      new AuthenticatedCaller(
+          Optional.empty(), Set.of("access_as_provider"), Set.of("1A001B"), Set.of());
 
   @Mock private RetryingCommandDispatcher dispatcher;
   @Mock private ApplicationGroupRouteResolver routeResolver;

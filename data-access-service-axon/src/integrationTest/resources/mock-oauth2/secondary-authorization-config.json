@@ -17,6 +17,16 @@
         },
         {
           "requestParam": "client_id",
+          "match": "provider-client",
+          "claims": {
+            "sub": "integration-test-user",
+            "aud": ["laa-data-access-api"],
+            "scp": "access_as_provider",
+            "oid": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        {
+          "requestParam": "client_id",
           "match": "auto-grant-client",
           "claims": {
             "sub": "auto-grant-service",

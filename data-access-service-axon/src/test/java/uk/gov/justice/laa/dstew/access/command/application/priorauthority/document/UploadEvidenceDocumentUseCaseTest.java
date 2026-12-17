@@ -15,13 +15,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.stream.Stream;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -35,6 +31,7 @@ import uk.gov.justice.laa.dstew.access.command.application.priorauthority.Valida
 import uk.gov.justice.laa.dstew.access.exception.InvalidApplicationStateException;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
@@ -43,26 +40,24 @@ import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 class UploadEvidenceDocumentUseCaseTest {
 
   private static final AuthenticatedCaller CALLER =
-      new AuthenticatedCaller(Optional.empty(), Set.of(), Set.of("1A001B"), Set.of());
+      new AuthenticatedCaller(
+          Optional.empty(), Set.of("access_as_provider"), Set.of("1A001B"), Set.of());
 
   @Mock private QueryGateway queryGateway;
   @Mock private RetryingCommandDispatcher dispatcher;
   @Mock private SdsService sdsService;
 
-  private static Stream<Arguments> missingDrafts() {
-    return Stream.of(Arguments.of(PriorAuthorityDraftSummary.NONE), Arguments.of((Object) null));
-  }
-
   @Test
   void givenDraftExists_whenExecute_thenValidatesApplicationAndDispatchesUploadCommand() {
     UploadPriorAuthorityDocumentUseCase useCase =
-        new UploadPriorAuthorityDocumentUseCase(queryGateway, dispatcher, sdsService);
+        new UploadPriorAuthorityDocumentUseCase(
+            queryGateway, dispatcher, sdsService, new OfficeCodeWriteAccessPolicy());
     UUID priorAuthorityId = UUID.randomUUID();
     UUID applicationId = UUID.randomUUID();
     MockMultipartFile file =
         new MockMultipartFile("file", "evidence.pdf", "application/pdf", "%PDF-content".getBytes());
 
-    stubDraft(priorAuthorityId, new PriorAuthorityDraftSummary(applicationId, null));
+    stubDraft(priorAuthorityId, new PriorAuthorityDraftSummary(applicationId, "1A001B", null));
     doNothing().when(dispatcher).dispatch(new ValidateApplicationGrantedCommand(applicationId));
     when(sdsService.saveEvidenceFile(
             org.mockito.ArgumentMatchers.eq(priorAuthorityId),
@@ -103,16 +98,16 @@ class UploadEvidenceDocumentUseCaseTest {
                 CALLER));
   }
 
-  @ParameterizedTest
-  @MethodSource("missingDrafts")
-  void givenDraftMissing_whenExecute_thenThrowsNotFound(PriorAuthorityDraftSummary missingDraft) {
+  @Test
+  void givenDraftMissing_whenExecute_thenThrowsNotFound() {
     UploadPriorAuthorityDocumentUseCase useCase =
-        new UploadPriorAuthorityDocumentUseCase(queryGateway, dispatcher, sdsService);
+        new UploadPriorAuthorityDocumentUseCase(
+            queryGateway, dispatcher, sdsService, new OfficeCodeWriteAccessPolicy());
     UUID priorAuthorityId = UUID.randomUUID();
     MockMultipartFile file =
         new MockMultipartFile("file", "evidence.pdf", "application/pdf", "%PDF-content".getBytes());
 
-    stubDraft(priorAuthorityId, missingDraft);
+    stubDraft(priorAuthorityId, PriorAuthorityDraftSummary.NONE);
 
     assertThatExceptionOfType(ResourceNotFoundException.class)
         .isThrownBy(() -> useCase.execute(priorAuthorityId, file, "CIVIL_APPLY", CALLER));
@@ -121,7 +116,8 @@ class UploadEvidenceDocumentUseCaseTest {
   @Test
   void givenSubmitted_whenExecute_thenRejectsAsNotDraftWithoutUploadingToSds() {
     UploadPriorAuthorityDocumentUseCase useCase =
-        new UploadPriorAuthorityDocumentUseCase(queryGateway, dispatcher, sdsService);
+        new UploadPriorAuthorityDocumentUseCase(
+            queryGateway, dispatcher, sdsService, new OfficeCodeWriteAccessPolicy());
     UUID priorAuthorityId = UUID.randomUUID();
     MockMultipartFile file =
         new MockMultipartFile("file", "evidence.pdf", "application/pdf", "%PDF-content".getBytes());
@@ -140,13 +136,14 @@ class UploadEvidenceDocumentUseCaseTest {
   @Test
   void givenSdsReturnsNull_whenExecute_thenDispatchesCommandWithNullChecksum() {
     UploadPriorAuthorityDocumentUseCase useCase =
-        new UploadPriorAuthorityDocumentUseCase(queryGateway, dispatcher, sdsService);
+        new UploadPriorAuthorityDocumentUseCase(
+            queryGateway, dispatcher, sdsService, new OfficeCodeWriteAccessPolicy());
     UUID priorAuthorityId = UUID.randomUUID();
     UUID applicationId = UUID.randomUUID();
     MockMultipartFile file =
         new MockMultipartFile("file", "evidence.pdf", "application/pdf", "%PDF-content".getBytes());
 
-    stubDraft(priorAuthorityId, new PriorAuthorityDraftSummary(applicationId, null));
+    stubDraft(priorAuthorityId, new PriorAuthorityDraftSummary(applicationId, "1A001B", null));
     doNothing().when(dispatcher).dispatch(new ValidateApplicationGrantedCommand(applicationId));
     when(sdsService.saveEvidenceFile(
             org.mockito.ArgumentMatchers.eq(priorAuthorityId),
@@ -168,13 +165,14 @@ class UploadEvidenceDocumentUseCaseTest {
   @Test
   void givenApplicationNotGranted_whenExecute_thenThrowsAndDoesNotDispatchUploadCommand() {
     UploadPriorAuthorityDocumentUseCase useCase =
-        new UploadPriorAuthorityDocumentUseCase(queryGateway, dispatcher, sdsService);
+        new UploadPriorAuthorityDocumentUseCase(
+            queryGateway, dispatcher, sdsService, new OfficeCodeWriteAccessPolicy());
     UUID priorAuthorityId = UUID.randomUUID();
     UUID applicationId = UUID.randomUUID();
     MockMultipartFile file =
         new MockMultipartFile("file", "evidence.pdf", "application/pdf", "%PDF-content".getBytes());
 
-    stubDraft(priorAuthorityId, new PriorAuthorityDraftSummary(applicationId, null));
+    stubDraft(priorAuthorityId, new PriorAuthorityDraftSummary(applicationId, "1A001B", null));
     doThrow(new InvalidApplicationStateException(applicationId, "IN_PROGRESS"))
         .when(dispatcher)
         .dispatch(new ValidateApplicationGrantedCommand(applicationId));
@@ -189,7 +187,8 @@ class UploadEvidenceDocumentUseCaseTest {
   @Test
   void givenNonPdfContent_whenExecute_thenRejectsBeforeUploadingToSds() {
     UploadPriorAuthorityDocumentUseCase useCase =
-        new UploadPriorAuthorityDocumentUseCase(queryGateway, dispatcher, sdsService);
+        new UploadPriorAuthorityDocumentUseCase(
+            queryGateway, dispatcher, sdsService, new OfficeCodeWriteAccessPolicy());
     MockMultipartFile file =
         new MockMultipartFile("file", "evidence.txt", "text/plain", "not a PDF".getBytes());
 
@@ -203,7 +202,8 @@ class UploadEvidenceDocumentUseCaseTest {
   @Test
   void givenPdfMimeWithInvalidSignature_whenExecute_thenRejectsBeforeUploadingToSds() {
     UploadPriorAuthorityDocumentUseCase useCase =
-        new UploadPriorAuthorityDocumentUseCase(queryGateway, dispatcher, sdsService);
+        new UploadPriorAuthorityDocumentUseCase(
+            queryGateway, dispatcher, sdsService, new OfficeCodeWriteAccessPolicy());
     MockMultipartFile file =
         new MockMultipartFile("file", "evidence.pdf", "application/pdf", "not a PDF".getBytes());
 
@@ -217,7 +217,8 @@ class UploadEvidenceDocumentUseCaseTest {
   @Test
   void givenUnreadablePdf_whenExecute_thenRejectsBeforeUploadingToSds() throws IOException {
     UploadPriorAuthorityDocumentUseCase useCase =
-        new UploadPriorAuthorityDocumentUseCase(queryGateway, dispatcher, sdsService);
+        new UploadPriorAuthorityDocumentUseCase(
+            queryGateway, dispatcher, sdsService, new OfficeCodeWriteAccessPolicy());
     MultipartFile file = mock(MultipartFile.class);
     when(file.getOriginalFilename()).thenReturn("evidence.pdf");
     when(file.getContentType()).thenReturn("application/pdf");

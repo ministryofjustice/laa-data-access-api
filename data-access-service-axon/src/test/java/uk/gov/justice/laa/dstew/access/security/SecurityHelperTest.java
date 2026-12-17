@@ -1,12 +1,16 @@
 package uk.gov.justice.laa.dstew.access.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -80,6 +84,24 @@ class SecurityHelperTest {
         .setAuthentication(new TestingAuthenticationToken("user", "credentials"));
 
     assertThat(SecurityHelper.getScopes()).isEmpty();
+  }
+
+  @Test
+  void givenProviderScope_whenRequired_thenAllowsItAloneOrWithUserScope() {
+    assertThatCode(() -> SecurityHelper.requireProviderScope(Set.of("access_as_provider")))
+        .doesNotThrowAnyException();
+    assertThatCode(
+            () ->
+                SecurityHelper.requireProviderScope(Set.of("access_as_provider", "access_as_user")))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void givenNoProviderScope_whenRequired_thenDeniesAccess() {
+    assertThatThrownBy(() -> SecurityHelper.requireProviderScope(Set.of()))
+        .isInstanceOf(AccessDeniedException.class);
+    assertThatThrownBy(() -> SecurityHelper.requireProviderScope(Set.of("access_as_user")))
+        .isInstanceOf(AccessDeniedException.class);
   }
 
   @Test

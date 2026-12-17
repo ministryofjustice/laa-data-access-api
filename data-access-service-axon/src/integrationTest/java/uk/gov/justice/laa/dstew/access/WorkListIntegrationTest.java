@@ -1133,10 +1133,12 @@ class WorkListIntegrationTest extends BaseIntegrationTest {
   }
 
   private UUID createAndSubmitPriorAuthorityDraft(CreatePriorAuthorityDraftRequest draftRequest) {
+    var providerHeaders = headers();
+    providerHeaders.setBearerAuth(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
     ResponseEntity<String> draftResponse =
         restTemplate.postForEntity(
             "http://localhost:" + port + "/api/v0/prior-authorities",
-            new HttpEntity<>(draftRequest, headers()),
+            new HttpEntity<>(draftRequest, providerHeaders),
             String.class);
     assertThat(draftResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 
@@ -1152,7 +1154,7 @@ class WorkListIntegrationTest extends BaseIntegrationTest {
                 + "/api/v0/prior-authorities/"
                 + priorAuthorityId
                 + "/submit",
-            new HttpEntity<>(draftRequest, headers()),
+            new HttpEntity<>(draftRequest, providerHeaders),
             String.class);
 
     assertThat(submitResponse.getStatusCode()).isEqualTo(HttpStatus.OK);

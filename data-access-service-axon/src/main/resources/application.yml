@@ -102,6 +102,10 @@ laa:
               },
               {
                 "method": ["GET"],
+                "uri": "/api/v*/applications/*/documents/*"
+              },
+              {
+                "method": ["GET"],
                 "uri": "/api/v*/sds/health"
               }
             ]

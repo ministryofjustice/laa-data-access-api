@@ -29,6 +29,8 @@ import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest;
 import uk.gov.justice.laa.dstew.access.model.SaveApplicationDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.SubmitApplicationDraftResponse;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 
 /** Verifies that each controller endpoint delegates to the appropriate use case. */
 @ExtendWith(MockitoExtension.class)
@@ -38,6 +40,7 @@ class ApplicationDraftCommandControllerTest {
   @Mock private SubmitApplicationDraftUseCase submitUseCase;
   @Mock private SaveApplicationDraftCommandMapper saveCommandMapper;
   @Mock private SubmitApplicationDraftCommandMapper submitCommandMapper;
+  @Mock private AuthenticatedCallerFactory callerFactory;
 
   @InjectMocks private ApplicationDraftCommandController controller;
 
@@ -45,6 +48,8 @@ class ApplicationDraftCommandControllerTest {
   void setUp() {
     RequestContextHolder.setRequestAttributes(
         new ServletRequestAttributes(new MockHttpServletRequest()));
+    when(callerFactory.currentCaller())
+        .thenReturn(AuthenticatedCallerFixture.providerForOffice("1A001B"));
   }
 
   @AfterEach
@@ -71,8 +76,11 @@ class ApplicationDraftCommandControllerTest {
             1,
             "BaseCivilApplication.json",
             Instant.now(),
-            List.of());
-    when(saveCommandMapper.toCreateCommand(request, 1)).thenReturn(command);
+            List.of(),
+            AuthenticatedCallerFixture.providerForOffice("1A001B"));
+    when(saveCommandMapper.toCreateCommand(
+            request, 1, AuthenticatedCallerFixture.providerForOffice("1A001B")))
+        .thenReturn(command);
 
     ResponseEntity<SaveApplicationDraftResponse> response =
         controller.saveApplicationDraft(null, request, 1);
@@ -91,8 +99,11 @@ class ApplicationDraftCommandControllerTest {
   void givenCommand_whenSubmitApplicationDraft_thenReturnsOkResponse() {
     UUID applicationId = UUID.randomUUID();
     SubmitApplicationDraftCommand command =
-        new SubmitApplicationDraftCommand(applicationId, Instant.now());
-    when(submitCommandMapper.toSubmitCommand(applicationId)).thenReturn(command);
+        new SubmitApplicationDraftCommand(
+            applicationId, Instant.now(), AuthenticatedCallerFixture.providerForOffice("1A001B"));
+    when(submitCommandMapper.toSubmitCommand(
+            applicationId, AuthenticatedCallerFixture.providerForOffice("1A001B")))
+        .thenReturn(command);
 
     ResponseEntity<SubmitApplicationDraftResponse> response =
         controller.submitApplicationDraft(null, applicationId);

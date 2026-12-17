@@ -15,6 +15,7 @@ import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 
 /** Marks a prior-authority draft document deleted and then attempts SDS file deletion. */
@@ -30,16 +31,15 @@ public class DeletePriorAuthorityDocumentUseCase {
   /** Records the deletion durably before attempting best-effort SDS deletion. */
   @AllowApiCaseworker
   public void execute(UUID priorAuthorityId, UUID documentId, AuthenticatedCaller caller) {
+    SecurityHelper.requireProviderScope(caller.delegatedScopes());
     PriorAuthorityDraftSummary draft =
         queryGateway
             .query(
                 new FindPriorAuthorityDraftQuery(priorAuthorityId, documentId),
                 PriorAuthorityDraftSummary.class)
             .join();
-    if (draft != null) {
-      draft.requireDocumentsChangeable();
-    }
-    if (draft == null || !draft.exists()) {
+    draft.requireDocumentsChangeable();
+    if (!draft.exists()) {
       throw new ResourceNotFoundException(
           "Prior Authority %s not found".formatted(priorAuthorityId));
     }

@@ -14,6 +14,8 @@ import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
+import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 
@@ -23,19 +25,25 @@ public class UploadPriorAuthorityDocumentUseCase {
   private final QueryGateway queryGateway;
   private final RetryingCommandDispatcher dispatcher;
   private final SdsService sdsService;
+  private final OfficeCodeWriteAccessPolicy officeAccessPolicy;
 
   /** Creates the use case with draft lookup, command dispatch, and SDS upload dependencies. */
   public UploadPriorAuthorityDocumentUseCase(
-      QueryGateway queryGateway, RetryingCommandDispatcher dispatcher, SdsService sdsService) {
+      QueryGateway queryGateway,
+      RetryingCommandDispatcher dispatcher,
+      SdsService sdsService,
+      OfficeCodeWriteAccessPolicy officeAccessPolicy) {
     this.queryGateway = queryGateway;
     this.dispatcher = dispatcher;
     this.sdsService = sdsService;
+    this.officeAccessPolicy = officeAccessPolicy;
   }
 
   /** Uploads a file and finalises it via a single aggregate command. */
   @AllowApiCaseworker
   public DocumentUploadResult execute(
       UUID priorAuthorityId, MultipartFile file, String sourceService, AuthenticatedCaller caller) {
+    SecurityHelper.requireProviderScope(caller.delegatedScopes());
     final PriorAuthorityDocumentFormat format = PriorAuthorityDocumentFormat.validate(file);
     PriorAuthorityDraftSummary draft =
         queryGateway
@@ -43,13 +51,12 @@ public class UploadPriorAuthorityDocumentUseCase {
                 new FindPriorAuthorityDraftQuery(priorAuthorityId),
                 PriorAuthorityDraftSummary.class)
             .join();
-    if (draft != null) {
-      draft.requireDocumentsChangeable();
-    }
-    if (draft == null || !draft.exists()) {
+    draft.requireDocumentsChangeable();
+    if (!draft.exists()) {
       throw new ResourceNotFoundException(
           "Prior Authority %s not found".formatted(priorAuthorityId));
     }
+    officeAccessPolicy.requireOfficeCodeWriteAccess(draft.officeCode(), caller);
     dispatcher.dispatch(new ValidateApplicationGrantedCommand(draft.applicationId()));
 
     UUID documentId = UUID.randomUUID();

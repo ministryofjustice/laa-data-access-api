@@ -12,6 +12,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationDecider;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftCommand;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.validation.JsonSchemaValidator;
 
 /** Handles creation of application drafts. */
@@ -25,7 +26,12 @@ public class CreateApplicationDraftCommandHandler {
       @InjectEntity(idProperty = "applicationId") @Nullable ApplicationAggregate application,
       ApplicationCreationDetailsFactory factory,
       JsonSchemaValidator jsonSchemaValidator,
+      OfficeCodeWriteAccessPolicy writeAccessPolicy,
       EventAppender eventAppender) {
+    String officeCode = ApplicationCommandHandlerSupport.officeCode(command.applicationContent());
+    if (officeCode != null) {
+      writeAccessPolicy.requireOfficeCodeWriteAccess(officeCode, command.caller());
+    }
     jsonSchemaValidator.validate(
         command.applicationContent(), command.schemaName(), command.schemaVersion());
     if (application == null || application.getApplicationId() == null) {
@@ -37,7 +43,7 @@ public class CreateApplicationDraftCommandHandler {
                   command.schemaVersion(),
                   command.requestFingerprint(),
                   command.occurredAt(),
-                  ApplicationCommandHandlerSupport.officeCode(command.applicationContent()),
+                  officeCode,
                   command.status(),
                   command.laaReference(),
                   command.applicationContent(),
