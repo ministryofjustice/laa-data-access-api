@@ -1107,7 +1107,8 @@ class ApplicationDraftIntegrationTest {
   }
 
   private HttpEntity<MultiValueMap<String, Object>> uploadRequest(String filename) {
-    return uploadRequest(filename, TestJwtDecoderConfig.OFFICE_A_PROVIDER_WITHOUT_ROLE_BEARER_TOKEN);
+    return uploadRequest(
+        filename, TestJwtDecoderConfig.OFFICE_A_PROVIDER_WITHOUT_ROLE_BEARER_TOKEN);
   }
 
   private HttpEntity<MultiValueMap<String, Object>> uploadRequest(String filename, String token) {

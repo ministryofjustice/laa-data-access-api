@@ -7,9 +7,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import java.util.UUID;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
@@ -36,9 +36,9 @@ import uk.gov.justice.laa.dstew.access.command.application.note.CreateNoteUseCas
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.decision.MakePriorAuthorityDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.update.UpdateApplicationUseCase;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
+import uk.gov.justice.laa.dstew.access.query.ProjectionReadinessGateway;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
 import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
-import uk.gov.justice.laa.dstew.access.query.ProjectionReadinessGateway;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 import uk.gov.justice.laa.dstew.access.utils.BaseSecuredUseCaseTest;
@@ -128,9 +128,8 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
     var uploadResult = new SdsUploadResult(null, null, "checksum");
     when(queryGateway.query(new ApplicationDraftExistsQuery(id), Boolean.class))
         .thenReturn(CompletableFuture.completedFuture(true));
-    when(
-            queryGateway.query(
-                new ApplicationDraftUploadAccessQuery(id), ApplicationDraftUploadAccess.class))
+    when(queryGateway.query(
+            new ApplicationDraftUploadAccessQuery(id), ApplicationDraftUploadAccess.class))
         .thenReturn(
             CompletableFuture.completedFuture(new ApplicationDraftUploadAccess(true, "1A001B")));
     when(sdsService.saveFile(id, file)).thenReturn(uploadResult);
@@ -138,16 +137,14 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
 
     assertThat(uploadDocumentUseCase.execute(id, file)).isEqualTo(uploadResult);
     assertThat(
-            uploadDocumentUseCase.execute(
+            uploadDocumentUseCase
+                .execute(
                     id,
                     file,
                     "GATEWAY_EVIDENCE",
                     "CIVIL_APPLY",
                     new AuthenticatedCaller(
-                        Optional.empty(),
-                        Set.of("access_as_provider"),
-                        Set.of("1A001B"),
-                        Set.of()))
+                        Optional.empty(), Set.of("access_as_provider"), Set.of("1A001B"), Set.of()))
                 .documentId())
         .isNotNull();
   }
