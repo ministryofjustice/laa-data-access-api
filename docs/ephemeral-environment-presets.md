@@ -15,7 +15,7 @@ Presets live in `.github/config/ephemeral-environment-presets.json`.
 Each preset defines:
 
 - `suffix`: used to derive the Helm release name override. Prefer lowercase kebab-case.
-- `extraEnv`: comma-separated `UPPER_CASE_KEY=value` pairs injected directly as env vars.
+- `extraEnv`: comma-separated `UPPER_CASE_KEY=value` pairs. The deploy action routes `FEATURE_*` entries through Helm `featureFlags` and other entries through Helm `extraEnv`.
 
 Feature toggles are declared explicitly in `extraEnv` only.
 
