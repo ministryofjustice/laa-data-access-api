@@ -14,6 +14,7 @@ import java.util.concurrent.CompletableFuture;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -54,6 +55,27 @@ class DownloadApplicationDocumentUseCaseSecurityTest extends BaseSecuredUseCaseT
         .isThrownBy(() -> useCase.downloadDocument(UUID.randomUUID(), UUID.randomUUID()))
         .withMessageContaining("Access Denied");
 
+    verifyNoInteractions(sdsService);
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(strings = " ")
+  void draftWithoutAnOwnerCannotBeDownloaded(String officeCode) {
+    Jwt jwt =
+        Jwt.withTokenValue("delegated")
+            .header("alg", "none")
+            .subject("delegated-user")
+            .claim("scp", "access_as_provider")
+            .claim("LAA_ACCOUNTS", List.of("1A001B"))
+            .build();
+    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+    when(queryGateway.query(any(FindDraftDocumentQuery.class), eq(DraftDocumentResult.class)))
+        .thenReturn(
+            CompletableFuture.completedFuture(new DraftDocumentResult(true, null, officeCode)));
+
+    assertThatExceptionOfType(ResourceNotFoundException.class)
+        .isThrownBy(() -> useCase.downloadDocument(UUID.randomUUID(), UUID.randomUUID()));
     verifyNoInteractions(sdsService);
   }
 

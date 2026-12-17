@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.axonframework.messaging.eventhandling.gateway.EventAppender;
 import org.junit.jupiter.api.Test;
@@ -18,6 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
@@ -27,13 +30,14 @@ import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraf
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftV1Command;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
 import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.validation.JsonSchemaValidator;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 
 @ExtendWith(MockitoExtension.class)
 class CreateApplicationDraftCommandHandlerTest {
-
+  private static final String ACCESS_AS_PROVIDER = "access_as_provider";
   @Mock private ApplicationCreationDetailsFactory factory;
   @Mock private JsonSchemaValidator jsonSchemaValidator;
   @Mock private EventAppender eventAppender;
@@ -52,8 +56,7 @@ class CreateApplicationDraftCommandHandlerTest {
                     new OfficeCodeWriteAccessPolicy(),
                     eventAppender))
         .isZero();
-    verify(eventAppender)
-        .append(org.mockito.ArgumentMatchers.isA(ApplicationDraftCreatedEvent.class));
+    verify(eventAppender).append(ArgumentMatchers.isA(ApplicationDraftCreatedEvent.class));
   }
 
   @Test
@@ -68,8 +71,7 @@ class CreateApplicationDraftCommandHandlerTest {
                     new OfficeCodeWriteAccessPolicy(),
                     eventAppender))
         .isZero();
-    verify(eventAppender)
-        .append(org.mockito.ArgumentMatchers.isA(ApplicationDraftCreatedEvent.class));
+    verify(eventAppender).append(ArgumentMatchers.isA(ApplicationDraftCreatedEvent.class));
   }
 
   @ParameterizedTest
@@ -103,11 +105,8 @@ class CreateApplicationDraftCommandHandlerTest {
         Instant.EPOCH,
         List.of(),
         Map.of(),
-        new uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller(
-            java.util.Optional.empty(),
-            java.util.Set.of("access_as_user"),
-            java.util.Set.of(),
-            java.util.Set.of()));
+        new AuthenticatedCaller(
+            Optional.empty(), Set.of(ACCESS_AS_PROVIDER), Set.of("1A001B"), Set.of()));
   }
 
   @ParameterizedTest

@@ -152,6 +152,9 @@ class UploadDocumentUseCaseTest {
             "test-file.pdf",
             caller());
     assertThat(commandCaptor.getValue().documentId()).isNotNull();
+    assertThat(commandCaptor.getValue().toString())
+        .contains(applicationId.toString())
+        .doesNotContain("test-file.pdf", "checksum");
     verify(sdsService).saveEvidenceFile(applicationId, commandCaptor.getValue().documentId(), file);
     assertThat(result)
         .extracting(
