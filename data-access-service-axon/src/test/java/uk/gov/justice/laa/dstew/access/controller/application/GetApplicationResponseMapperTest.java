@@ -23,7 +23,9 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.Proceeding;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ScopeLimitation;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMeritsDecision;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftResult;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
+import uk.gov.justice.laa.dstew.access.model.ApplicationDraftV1Response;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.model.DecisionStatusResponse;
 import uk.gov.justice.laa.dstew.access.model.DocumentType;
@@ -39,6 +41,22 @@ import uk.gov.justice.laa.dstew.access.version.VersionToken;
 class GetApplicationResponseMapperTest {
 
   private final GetApplicationResponseMapper mapper = new GetApplicationResponseMapper();
+
+  @Test
+  void givenDraftResult_whenMappedToV1_thenReturnsDraftRepresentation() {
+    UUID applicationId = UUID.randomUUID();
+    Map<String, Object> content = Map.of("applicant", "Grace Hopper");
+    Map<String, Object> stash = Map.of("step", "income");
+
+    ApplicationDraftV1Response response =
+        mapper.toDraftV1Response(new ApplicationDraftResult(applicationId, content, stash, 2));
+
+    assertThat(response.getApplicationId()).isEqualTo(applicationId);
+    assertThat(response.getApplicationContent()).isEqualTo(content);
+    assertThat(response.getStash()).isEqualTo(stash);
+    assertThat(response.getVersion()).isEqualTo(2L);
+    assertThat(response.getLifecycle()).isEqualTo(ApplicationDraftV1Response.LifecycleEnum.DRAFT);
+  }
 
   @Test
   void givenActiveDeletedAndLegacyDocuments_whenMapped_thenReturnsOrderedActiveDocuments() {

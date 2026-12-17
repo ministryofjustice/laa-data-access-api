@@ -2,6 +2,13 @@
 
 The API integrates with SDS (Secure Document Storage) for document operations. The legacy filename-keyed Application upload, update, and delete endpoints have been removed. Authentication with SDS is handled automatically by the service via OAuth2 client credentials.
 
+Evidence uploads to an open Application draft require `access_as_provider` and entitlement to the
+draft's recorded owning office. The service checks this against the authoritative Application
+before writing to SDS, then checks it again against the Application aggregate before appending the
+document event. A denied upload does not write to SDS. If the event append fails after SDS accepts
+the file, the service uses its existing compensation path to delete that file; SDS and the event
+store do not share a transaction.
+
 ## Configuration
 
 SDS connectivity is controlled by the following environment variables:

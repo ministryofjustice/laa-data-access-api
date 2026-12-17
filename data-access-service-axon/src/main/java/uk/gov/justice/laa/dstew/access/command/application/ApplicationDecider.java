@@ -24,7 +24,6 @@ import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicat
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeDecisionProceeding;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
-import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.CreateNoteCommand;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ready.MarkApplicationReadyCommand;
@@ -244,12 +243,6 @@ public final class ApplicationDecider {
       return Collections.emptyList();
     }
     throw new ApplicationCreationConflictException(state.applicationId);
-  }
-
-  /** Returns the {@link ApplicationDraftUpdatedEvent} recording a mutation of a draft body. */
-  public static ApplicationDraftUpdatedEvent decideDraftUpdated(
-      UUID applicationId, Instant occurredAt) {
-    return new ApplicationDraftUpdatedEvent(applicationId, occurredAt);
   }
 
   /**

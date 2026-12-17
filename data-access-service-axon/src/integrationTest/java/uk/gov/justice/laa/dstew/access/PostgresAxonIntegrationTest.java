@@ -48,6 +48,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.annotation.DirtiesContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -97,6 +98,7 @@ import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHist
 import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHistoryResult;
 import uk.gov.justice.laa.dstew.access.query.application.history.FindApplicationHistoryQuery;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
@@ -189,7 +191,8 @@ class PostgresAxonIntegrationTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "originalFilename.pdf"));
+            "originalFilename.pdf",
+            AuthenticatedCallerFixture.providerForOffice("1A001B")));
 
     List<Map<String, Object>> events =
         jdbcTemplate.queryForList(
@@ -261,6 +264,13 @@ class PostgresAxonIntegrationTest {
         .contains(documentId.toString())
         .contains("fileSuffix", ".pdf")
         .doesNotContain("originalFilename.pdf", "fileName");
+    int eventsBeforeRejectedUpload =
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+            Integer.class,
+            applicationId.toString());
+    List<String> uploadedEventIdsBeforeRejectedUpload = uploadedEventIds(applicationId);
+
     assertThatThrownBy(
             () ->
                 commandGateway.sendAndWait(
@@ -273,12 +283,54 @@ class PostgresAxonIntegrationTest {
                         "application/pdf",
                         "checksum",
                         "CIVIL_APPLY",
-                        "another.pdf")))
+                        "another.pdf",
+                        AuthenticatedCallerFixture.providerForOffice("1A001B"))))
         .isInstanceOfSatisfying(
             ValidationException.class,
             failure ->
                 assertThat(failure.errors())
                     .contains("Documents can only be uploaded to an application draft"));
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+                Integer.class,
+                applicationId.toString()))
+        .isEqualTo(eventsBeforeRejectedUpload);
+    assertThat(uploadedEventIds(applicationId))
+        .containsExactlyElementsOf(uploadedEventIdsBeforeRejectedUpload);
+  }
+
+  @Test
+  void givenCallerFromDifferentOffice_whenUploadCommandHandled_thenRejectsBeforeAppending() {
+    UUID applicationId = UUID.randomUUID();
+    createDocumentDraft(applicationId);
+    int eventsBefore =
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+            Integer.class,
+            applicationId.toString());
+    ApplicationDocumentUploadCommand command =
+        new ApplicationDocumentUploadCommand(
+            applicationId,
+            UUID.randomUUID(),
+            "GATEWAY_EVIDENCE",
+            Instant.now(),
+            12L,
+            "application/pdf",
+            "checksum",
+            "CIVIL_APPLY",
+            "unauthorised.pdf",
+            AuthenticatedCallerFixture.providerForOffice("3C003D"));
+
+    assertThatThrownBy(() -> commandGateway.sendAndWait(command))
+        .isInstanceOf(AccessDeniedException.class);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+                Integer.class,
+                applicationId.toString()))
+        .isEqualTo(eventsBefore);
+    assertThat(uploadedEventIds(applicationId)).isEmpty();
   }
 
   @Test
@@ -296,7 +348,8 @@ class PostgresAxonIntegrationTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "client-report.pdf");
+            "client-report.pdf",
+            AuthenticatedCallerFixture.providerForOffice("1A001B"));
     jdbcTemplate.execute(
         """
                 CREATE OR REPLACE FUNCTION axon.reject_test_document_upload()
@@ -465,7 +518,8 @@ class PostgresAxonIntegrationTest {
         "application/pdf",
         "checksum",
         "CIVIL_APPLY",
-        filename);
+        filename,
+        AuthenticatedCallerFixture.providerForOffice("1A001B"));
   }
 
   private List<String> uploadedEventIds(UUID applicationId) {

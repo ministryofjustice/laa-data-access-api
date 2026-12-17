@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -14,6 +15,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
@@ -36,9 +39,13 @@ import org.springframework.web.multipart.MultipartFile;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadCommand;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccess;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccessQuery;
 import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsDeleteResult;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
@@ -49,6 +56,7 @@ class UploadDocumentUseCaseTest {
   @Mock private SdsService sdsService;
   @Mock private RetryingCommandDispatcher dispatcher;
   @Mock private QueryGateway queryGateway;
+  @Mock private OfficeCodeWriteAccessPolicy accessPolicy;
   @Spy private ErrorReporter errorReporter = new ErrorReporter();
 
   @InjectMocks private UploadDocumentUseCase uploadDocumentUseCase;
@@ -65,7 +73,7 @@ class UploadDocumentUseCaseTest {
             () -> {
               if (metadataUpload) {
                 uploadDocumentUseCase.execute(
-                    applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY");
+                    applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY", caller());
               } else {
                 uploadDocumentUseCase.execute(applicationId, file);
               }
@@ -110,13 +118,18 @@ class UploadDocumentUseCaseTest {
         .thenReturn(response);
 
     DocumentUploadResult result =
-        uploadDocumentUseCase.execute(applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY");
+        uploadDocumentUseCase.execute(
+            applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY", caller());
 
     ArgumentCaptor<ApplicationDocumentUploadCommand> commandCaptor =
         ArgumentCaptor.forClass(ApplicationDocumentUploadCommand.class);
     verify(dispatcher).dispatch(commandCaptor.capture());
     var order = inOrder(queryGateway, dispatcher, sdsService);
-    order.verify(queryGateway).query(new ApplicationDraftExistsQuery(applicationId), Boolean.class);
+    order
+        .verify(queryGateway)
+        .query(
+            new ApplicationDraftUploadAccessQuery(applicationId),
+            ApplicationDraftUploadAccess.class);
     order.verify(sdsService).saveEvidenceFile(applicationId, result.documentId(), file);
     order.verify(dispatcher).dispatch(commandCaptor.getValue());
     assertThat(commandCaptor.getValue())
@@ -127,7 +140,8 @@ class UploadDocumentUseCaseTest {
             ApplicationDocumentUploadCommand::contentType,
             ApplicationDocumentUploadCommand::checksum,
             ApplicationDocumentUploadCommand::sourceService,
-            ApplicationDocumentUploadCommand::originalFilename)
+            ApplicationDocumentUploadCommand::originalFilename,
+            ApplicationDocumentUploadCommand::caller)
         .containsExactly(
             applicationId,
             "GATEWAY_EVIDENCE",
@@ -135,7 +149,8 @@ class UploadDocumentUseCaseTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "test-file.pdf");
+            "test-file.pdf",
+            caller());
     assertThat(commandCaptor.getValue().documentId()).isNotNull();
     verify(sdsService).saveEvidenceFile(applicationId, commandCaptor.getValue().documentId(), file);
     assertThat(result)
@@ -177,7 +192,7 @@ class UploadDocumentUseCaseTest {
     assertThatThrownBy(
             () ->
                 uploadDocumentUseCase.execute(
-                    applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY"))
+                    applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY", caller()))
         .isSameAs(failure);
 
     ArgumentCaptor<ApplicationDocumentUploadCommand> command =
@@ -224,7 +239,7 @@ class UploadDocumentUseCaseTest {
       assertThatThrownBy(
               () ->
                   uploadDocumentUseCase.execute(
-                      applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY"))
+                      applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY", caller()))
           .isSameAs(failure);
       ArgumentCaptor<ApplicationDocumentUploadCommand> command =
           ArgumentCaptor.forClass(ApplicationDocumentUploadCommand.class);
@@ -267,7 +282,7 @@ class UploadDocumentUseCaseTest {
     assertThatThrownBy(
             () ->
                 uploadDocumentUseCase.execute(
-                    applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY"))
+                    applicationId, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY", caller()))
         .isSameAs(failure);
     verify(errorReporter, reported ? org.mockito.Mockito.times(1) : never())
         .report(ArgumentMatchers.contains(applicationId.toString()), ArgumentMatchers.any());
@@ -305,13 +320,13 @@ class UploadDocumentUseCaseTest {
 
     DocumentUploadResult noContentTypeResult =
         uploadDocumentUseCase.execute(
-            applicationId, noContentType, "GATEWAY_EVIDENCE", "CIVIL_APPLY");
+            applicationId, noContentType, "GATEWAY_EVIDENCE", "CIVIL_APPLY", caller());
     DocumentUploadResult blankContentTypeResult =
         uploadDocumentUseCase.execute(
-            applicationId, blankContentType, "GATEWAY_EVIDENCE", "CIVIL_APPLY");
+            applicationId, blankContentType, "GATEWAY_EVIDENCE", "CIVIL_APPLY", caller());
     DocumentUploadResult slashlessContentTypeResult =
         uploadDocumentUseCase.execute(
-            applicationId, slashlessContentType, "GATEWAY_EVIDENCE", "CIVIL_APPLY");
+            applicationId, slashlessContentType, "GATEWAY_EVIDENCE", "CIVIL_APPLY", caller());
 
     assertThat(noContentTypeResult.fileType()).isNull();
     assertThat(blankContentTypeResult.fileType()).isNull();
@@ -327,7 +342,21 @@ class UploadDocumentUseCaseTest {
   }
 
   private void givenDraftExists(UUID applicationId, boolean exists) {
-    when(queryGateway.query(new ApplicationDraftExistsQuery(applicationId), Boolean.class))
+    lenient()
+        .when(queryGateway.query(new ApplicationDraftExistsQuery(applicationId), Boolean.class))
         .thenReturn(CompletableFuture.completedFuture(exists));
+    lenient()
+        .when(
+            queryGateway.query(
+                new ApplicationDraftUploadAccessQuery(applicationId),
+                ApplicationDraftUploadAccess.class))
+        .thenReturn(
+            CompletableFuture.completedFuture(
+                new ApplicationDraftUploadAccess(exists, exists ? "1A001B" : null)));
+  }
+
+  private static AuthenticatedCaller caller() {
+    return new AuthenticatedCaller(
+        Optional.empty(), Set.of("access_as_provider"), Set.of("1A001B"), Set.of());
   }
 }

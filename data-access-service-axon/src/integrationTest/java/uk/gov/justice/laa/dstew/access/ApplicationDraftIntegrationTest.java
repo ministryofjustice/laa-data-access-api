@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -688,6 +689,34 @@ class ApplicationDraftIntegrationTest {
     }
   }
 
+  @Test
+  void givenLegacyDraft_whenUploadingEvidence_thenRequiresMatchingProviderBeforeSdsStorage() {
+    UUID applicationId = saveValidDraft();
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    int eventsBefore = eventCount(applicationId);
+
+    ResponseEntity<String> denied =
+        restTemplate.postForEntity(
+            applicationUrl(applicationId) + "/documents",
+            uploadRequest("denied.pdf", TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN),
+            String.class);
+    assertThat(denied.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(eventCount(applicationId)).isEqualTo(eventsBefore);
+    verify(sdsService, never()).saveEvidenceFile(any(), any(), any());
+
+    clearInvocations(sdsService);
+    ResponseEntity<String> accepted =
+        restTemplate.postForEntity(
+            applicationUrl(applicationId) + "/documents",
+            uploadRequest(
+                "accepted.pdf", TestJwtDecoderConfig.OFFICE_A_PROVIDER_WITHOUT_ROLE_BEARER_TOKEN),
+            String.class);
+    assertThat(accepted.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    assertThat(eventCount(applicationId)).isEqualTo(eventsBefore + 1);
+    verify(sdsService).saveEvidenceFile(eq(applicationId), any(), any());
+  }
+
   @ParameterizedTest
   @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
   void givenUploadOverlapsSubmission_whenEitherCommitsFirst_thenSubmittedContentIsConsistent(
@@ -1078,6 +1107,10 @@ class ApplicationDraftIntegrationTest {
   }
 
   private HttpEntity<MultiValueMap<String, Object>> uploadRequest(String filename) {
+    return uploadRequest(filename, TestJwtDecoderConfig.OFFICE_A_PROVIDER_WITHOUT_ROLE_BEARER_TOKEN);
+  }
+
+  private HttpEntity<MultiValueMap<String, Object>> uploadRequest(String filename, String token) {
     MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
     body.add(
         "file",
@@ -1088,7 +1121,7 @@ class ApplicationDraftIntegrationTest {
           }
         });
     body.add("documentType", "GATEWAY_EVIDENCE");
-    HttpHeaders multipartHeaders = headers();
+    HttpHeaders multipartHeaders = headers(token);
     multipartHeaders.setContentType(MediaType.MULTIPART_FORM_DATA);
 
     return new HttpEntity<>(body, multipartHeaders);
@@ -1236,10 +1269,14 @@ class ApplicationDraftIntegrationTest {
   }
 
   private HttpHeaders headers() {
+    return headers(TestJwtDecoderConfig.BEARER_TOKEN);
+  }
+
+  private HttpHeaders headers(String token) {
     HttpHeaders headers = new HttpHeaders();
     headers.set("X-Service-Name", "CIVIL_APPLY");
     headers.setContentType(MediaType.APPLICATION_JSON);
-    headers.setBearerAuth(TestJwtDecoderConfig.BEARER_TOKEN);
+    headers.setBearerAuth(token);
     return headers;
   }
 

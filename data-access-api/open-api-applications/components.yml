@@ -189,6 +189,42 @@ components:
           minimum: 0
           description: Current application version, used to protect changes before and after submission
 
+    ApplicationDraftV1Response:
+      allOf:
+        - $ref: "#/components/schemas/ApplicationDraftResponse"
+        - type: object
+          required:
+            - lifecycle
+          properties:
+            lifecycle:
+              type: string
+              enum:
+                - DRAFT
+              description: The Application lifecycle
+
+    ApplicationSubmittedV1Response:
+      allOf:
+        - $ref: "#/components/schemas/ApplicationResponse"
+        - type: object
+          required:
+            - lifecycle
+          properties:
+            lifecycle:
+              type: string
+              enum:
+                - SUBMITTED
+              description: The Application lifecycle
+
+    ApplicationV1Response:
+      oneOf:
+        - $ref: "#/components/schemas/ApplicationDraftV1Response"
+        - $ref: "#/components/schemas/ApplicationSubmittedV1Response"
+      discriminator:
+        propertyName: lifecycle
+        mapping:
+          DRAFT: "#/components/schemas/ApplicationDraftV1Response"
+          SUBMITTED: "#/components/schemas/ApplicationSubmittedV1Response"
+
     ApplicationResponse:
       type: object
       required:

@@ -10,7 +10,6 @@ import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationD
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
-import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ready.ApplicationReadyForManualAssessmentEvent;
 import uk.gov.justice.laa.dstew.access.command.application.update.ApplicationUpdatedEvent;
@@ -59,9 +58,6 @@ public class ApplicationAggregate implements OfficeCodeOwned {
     ApplicationEvolve.apply(state, event);
     this.applicationId = state.applicationId;
   }
-
-  @EventSourcingHandler
-  void on(ApplicationDraftUpdatedEvent event) {}
 
   @EventSourcingHandler
   void on(ApplicationDraftReplacedEvent event) {

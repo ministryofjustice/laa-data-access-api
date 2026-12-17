@@ -8,6 +8,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.UUID;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
@@ -28,10 +30,14 @@ import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.document.UploadDocumentUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccess;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccessQuery;
 import uk.gov.justice.laa.dstew.access.command.application.note.CreateNoteUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.decision.MakePriorAuthorityDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.update.UpdateApplicationUseCase;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.query.ProjectionReadinessGateway;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
@@ -64,6 +70,7 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
   @MockitoBean private SdsService sdsService;
   @MockitoBean private QueryGateway queryGateway;
   @MockitoBean private ErrorReporter errorReporter;
+  @MockitoBean private OfficeCodeWriteAccessPolicy accessPolicy;
 
   @Test
   void givenNoRole_whenExecuteSecuredCommandUseCases_thenThrowsAuthorizationDeniedException() {
@@ -75,7 +82,7 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
     assertDenied(() -> createNoteUseCase.execute(null));
     assertDenied(() -> makePriorAuthorityDecisionUseCase.execute(null));
     assertDenied(() -> uploadDocumentUseCase.execute(null, null));
-    assertDenied(() -> uploadDocumentUseCase.execute(null, null, null, null));
+    assertDenied(() -> uploadDocumentUseCase.execute(null, null, null, null, null));
 
     verifyNoInteractions(dispatcher, projectionGateway, sdsService, queryGateway);
   }
@@ -91,7 +98,7 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
     assertDenied(() -> createNoteUseCase.execute(null));
     assertDenied(() -> makePriorAuthorityDecisionUseCase.execute(null));
     assertDenied(() -> uploadDocumentUseCase.execute(null, null));
-    assertDenied(() -> uploadDocumentUseCase.execute(null, null, null, null));
+    assertDenied(() -> uploadDocumentUseCase.execute(null, null, null, null, null));
 
     verifyNoInteractions(dispatcher, projectionGateway, sdsService, queryGateway);
   }
@@ -108,7 +115,7 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
     SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
 
     assertDenied(() -> uploadDocumentUseCase.execute(null, null));
-    assertDenied(() -> uploadDocumentUseCase.execute(null, null, null, null));
+    assertDenied(() -> uploadDocumentUseCase.execute(null, null, null, null, null));
 
     verifyNoInteractions(dispatcher, projectionGateway, sdsService, queryGateway);
   }
@@ -121,12 +128,27 @@ class ApplicationCommandUseCasesSecurityTest extends BaseSecuredUseCaseTest {
     var uploadResult = new SdsUploadResult(null, null, "checksum");
     when(queryGateway.query(new ApplicationDraftExistsQuery(id), Boolean.class))
         .thenReturn(CompletableFuture.completedFuture(true));
+    when(
+            queryGateway.query(
+                new ApplicationDraftUploadAccessQuery(id), ApplicationDraftUploadAccess.class))
+        .thenReturn(
+            CompletableFuture.completedFuture(new ApplicationDraftUploadAccess(true, "1A001B")));
     when(sdsService.saveFile(id, file)).thenReturn(uploadResult);
     when(sdsService.saveEvidenceFile(eq(id), any(), eq(file))).thenReturn(uploadResult);
 
     assertThat(uploadDocumentUseCase.execute(id, file)).isEqualTo(uploadResult);
     assertThat(
-            uploadDocumentUseCase.execute(id, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY").documentId())
+            uploadDocumentUseCase.execute(
+                    id,
+                    file,
+                    "GATEWAY_EVIDENCE",
+                    "CIVIL_APPLY",
+                    new AuthenticatedCaller(
+                        Optional.empty(),
+                        Set.of("access_as_provider"),
+                        Set.of("1A001B"),
+                        Set.of()))
+                .documentId())
         .isNotNull();
   }
 

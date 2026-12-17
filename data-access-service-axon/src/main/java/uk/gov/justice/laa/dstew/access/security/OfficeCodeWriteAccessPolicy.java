@@ -51,6 +51,14 @@ public class OfficeCodeWriteAccessPolicy {
     requireProviderOfficeAccess(resourceOfficeCode, caller.providerOfficeCodes());
   }
 
+  /** Requires provider scope without resolving or disclosing a resource's ownership. */
+  public void requireProviderScope(AuthenticatedCaller caller) {
+    Objects.requireNonNull(caller, "caller must not be null");
+    if (!caller.delegatedScopes().contains(ACCESS_AS_PROVIDER)) {
+      throw new AccessDeniedException("Token does not contain provider scope");
+    }
+  }
+
   private void requireProviderOfficeAccess(
       String resourceOfficeCode, Set<String> permittedOfficeCodes) {
     String normalisedResourceOfficeCode = normalise(resourceOfficeCode);

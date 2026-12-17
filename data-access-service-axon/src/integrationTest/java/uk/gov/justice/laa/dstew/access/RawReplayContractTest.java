@@ -39,6 +39,7 @@ import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /**
@@ -93,7 +94,8 @@ class RawReplayContractTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "client-report.pdf"));
+            "client-report.pdf",
+            AuthenticatedCallerFixture.providerForOffice("1A001B")));
     commandGateway.sendAndWait(new SubmitApplicationDraftCommand(applicationId, Instant.now()));
     List<Map<String, Object>> rows =
         jdbcTemplate.queryForList(

@@ -14,12 +14,15 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.Opponent;
 import uk.gov.justice.laa.dstew.access.applicationcontent.Proceeding;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ScopeLimitation;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMeritsDecision;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftResult;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.model.AddressResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationDocumentResponse;
+import uk.gov.justice.laa.dstew.access.model.ApplicationDraftV1Response;
 import uk.gov.justice.laa.dstew.access.model.ApplicationProceedingResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
+import uk.gov.justice.laa.dstew.access.model.ApplicationSubmittedV1Response;
 import uk.gov.justice.laa.dstew.access.model.AutoGranted;
 import uk.gov.justice.laa.dstew.access.model.ClientResponse;
 import uk.gov.justice.laa.dstew.access.model.DecisionStatusResponse;
@@ -86,6 +89,52 @@ public class GetApplicationResponseMapper {
     response.setPotentialDuplicates(application.getPotentialDuplicates());
     response.setPriorAuthorities(PriorAuthoritySummaryMapper.toSummaries(priorAuthorities));
     response.setUploadedDocuments(toUploadedDocuments(application));
+    return response;
+  }
+
+  /** Builds the v1 submitted response from the existing Application representation. */
+  public ApplicationSubmittedV1Response toSubmittedV1Response(
+      ApplicationReadModel application,
+      LinkedApplicationGroupReadModel linkedGroup,
+      List<PriorAuthorityReadModel> priorAuthorities,
+      Map<UUID, LinkedApplicationMemberDetails> linkedMemberDetails) {
+    ApplicationResponse response =
+        toResponse(application, linkedGroup, priorAuthorities, linkedMemberDetails);
+    return new ApplicationSubmittedV1Response()
+        .applicationId(response.getApplicationId())
+        .status(response.getStatus())
+        .laaReference(response.getLaaReference())
+        .createdAt(response.getCreatedAt())
+        .lastUpdated(response.getLastUpdated())
+        .assignedTo(response.getAssignedTo())
+        .submittedAt(response.getSubmittedAt())
+        .isLead(response.getIsLead())
+        .usedDelegatedFunctions(response.getUsedDelegatedFunctions())
+        .autoGranted(response.getAutoGranted())
+        .decisionStatus(response.getDecisionStatus())
+        .client(response.getClient())
+        .opponents(response.getOpponents())
+        .proceedings(response.getProceedings())
+        .provider(response.getProvider())
+        .priorAuthorities(response.getPriorAuthorities())
+        .uploadedDocuments(response.getUploadedDocuments())
+        .linkedGroupVersion(response.getLinkedGroupVersion())
+        .linkedApplications(response.getLinkedApplications())
+        .version(response.getVersion())
+        .assignmentVersion(response.getAssignmentVersion())
+        .potentialDuplicates(response.getPotentialDuplicates())
+        .lifecycle(ApplicationSubmittedV1Response.LifecycleEnum.SUBMITTED);
+  }
+
+  /** Builds the v1 draft response from its authoritative draft result. */
+  public ApplicationDraftV1Response toDraftV1Response(ApplicationDraftResult draft) {
+    ApplicationDraftV1Response response =
+        new ApplicationDraftV1Response()
+            .applicationId(draft.applicationId())
+            .applicationContent(draft.applicationContent())
+            .version(draft.version())
+            .lifecycle(ApplicationDraftV1Response.LifecycleEnum.DRAFT);
+    response.setStash(draft.stash());
     return response;
   }
 

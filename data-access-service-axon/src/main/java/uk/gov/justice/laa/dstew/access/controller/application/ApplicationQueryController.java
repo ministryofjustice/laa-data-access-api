@@ -9,7 +9,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 import uk.gov.justice.laa.dstew.access.api.ApplicationQueryApi;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
-import uk.gov.justice.laa.dstew.access.model.ApplicationDraftResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationHistoryResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationNotesResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationOrderBy;
@@ -17,9 +16,9 @@ import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationSortBy;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.model.ApplicationSummaryResponse;
+import uk.gov.justice.laa.dstew.access.model.ApplicationV1Response;
 import uk.gov.justice.laa.dstew.access.model.AutoGranted;
 import uk.gov.justice.laa.dstew.access.model.DomainEventType;
-import uk.gov.justice.laa.dstew.access.model.GetApplicationById200Response;
 import uk.gov.justice.laa.dstew.access.model.ServiceName;
 import uk.gov.justice.laa.dstew.access.observability.logging.aspects.LogMethodArguments;
 import uk.gov.justice.laa.dstew.access.observability.logging.aspects.LogMethodResponse;
@@ -110,19 +109,30 @@ public class ApplicationQueryController implements ApplicationQueryApi {
   @Override
   @LogMethodArguments
   @LogMethodResponse
-  public ResponseEntity<GetApplicationById200Response> getApplicationById(
-      ServiceName serviceName, UUID id) {
-    var draft = applicationQueryUseCase.getDraft(id);
-    if (draft.applicationId() != null) {
-      var response =
-          new ApplicationDraftResponse(
-              draft.applicationId(), draft.applicationContent(), draft.version());
-      response.setStash(draft.stash());
-      return ResponseEntity.ok(response);
-    }
+  public ResponseEntity<ApplicationResponse> getApplicationById(ServiceName serviceName, UUID id) {
     ApplicationDetailResult detail = applicationQueryUseCase.getApplicationDetail(id);
     return ResponseEntity.ok(
         responseMapper.toResponse(
+            detail.application(),
+            detail.linkedGroup(),
+            detail.priorAuthorities(),
+            detail.linkedMemberDetails()));
+  }
+
+  /** Returns a versioned draft or submitted Application through the v1 read contract. */
+  @Override
+  @LogMethodArguments
+  @LogMethodResponse
+  public ResponseEntity<ApplicationV1Response> getApplicationByIdV1(
+      ServiceName serviceName, UUID applicationId) {
+    var draft = applicationQueryUseCase.getVersionedDraft(applicationId);
+    if (draft.applicationId() != null) {
+      return ResponseEntity.ok(responseMapper.toDraftV1Response(draft));
+    }
+
+    ApplicationDetailResult detail = applicationQueryUseCase.getApplicationDetail(applicationId);
+    return ResponseEntity.ok(
+        responseMapper.toSubmittedV1Response(
             detail.application(),
             detail.linkedGroup(),
             detail.priorAuthorities(),

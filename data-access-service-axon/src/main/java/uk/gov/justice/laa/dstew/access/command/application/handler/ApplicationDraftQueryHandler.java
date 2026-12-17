@@ -7,6 +7,8 @@ import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftResult;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccess;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftUploadAccessQuery;
 import uk.gov.justice.laa.dstew.access.command.application.draft.DraftDocumentResult;
 import uk.gov.justice.laa.dstew.access.command.application.draft.FindApplicationDraftQuery;
 import uk.gov.justice.laa.dstew.access.command.application.draft.FindDraftDocumentQuery;
@@ -51,6 +53,10 @@ public class ApplicationDraftQueryHandler {
     if (application == null) {
       return ApplicationDraftResult.NONE;
     }
+    if (application.getState().isSubmissionRecorded()
+        || (query.versionedOnly() && !application.getState().isVersionedDraft())) {
+      return ApplicationDraftResult.NONE;
+    }
     String officeCode = application.getState().getOfficeCode();
     if (officeCode == null || !query.accessScope().permitsOfficeCode(officeCode.trim())) {
       return ApplicationDraftResult.NONE;
@@ -72,5 +78,16 @@ public class ApplicationDraftQueryHandler {
       ApplicationDraftExistsQuery query,
       @InjectEntity(idProperty = "applicationId") @Nullable ApplicationAggregate application) {
     return ApplicationCommandHandlerSupport.findDraft(application).isPresent();
+  }
+
+  /** Returns open-draft status and owning office directly from the Application aggregate. */
+  @QueryHandler
+  public ApplicationDraftUploadAccess handle(
+      ApplicationDraftUploadAccessQuery query,
+      @InjectEntity(idProperty = "applicationId") @Nullable ApplicationAggregate application) {
+    if (ApplicationCommandHandlerSupport.findDraft(application).isEmpty()) {
+      return new ApplicationDraftUploadAccess(false, null);
+    }
+    return new ApplicationDraftUploadAccess(true, application.getOfficeCode());
   }
 }

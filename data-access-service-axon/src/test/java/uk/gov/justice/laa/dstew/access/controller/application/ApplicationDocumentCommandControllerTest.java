@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 import java.time.Instant;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,17 +18,22 @@ import uk.gov.justice.laa.dstew.access.command.application.document.UploadDocume
 import uk.gov.justice.laa.dstew.access.document.DocumentUploadResult;
 import uk.gov.justice.laa.dstew.access.model.DocumentType;
 import uk.gov.justice.laa.dstew.access.model.UploadApplicationDocumentResponse;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
 
 /** Verifies that each controller endpoint delegates to the appropriate use case. */
 @ExtendWith(MockitoExtension.class)
 public class ApplicationDocumentCommandControllerTest {
   private ApplicationDocumentCommandController controller;
   private UploadDocumentUseCase uploadDocumentUseCase;
+  private AuthenticatedCallerFactory authenticatedCallerFactory;
 
   @BeforeEach
   void setUp() {
     uploadDocumentUseCase = mock(UploadDocumentUseCase.class);
-    controller = new ApplicationDocumentCommandController(uploadDocumentUseCase);
+    authenticatedCallerFactory = mock(AuthenticatedCallerFactory.class);
+    controller =
+        new ApplicationDocumentCommandController(uploadDocumentUseCase, authenticatedCallerFactory);
   }
 
   @Test
@@ -36,6 +43,8 @@ public class ApplicationDocumentCommandControllerTest {
     Instant uploadedAt = Instant.parse("2026-09-28T15:10:27.430Z");
     MockMultipartFile file =
         new MockMultipartFile("file", "test.pdf", "application/pdf", "content".getBytes());
+    AuthenticatedCaller caller =
+        new AuthenticatedCaller(Optional.empty(), Set.of(), Set.of(), Set.of());
     DocumentUploadResult expected =
         new DocumentUploadResult(
             documentId,
@@ -46,7 +55,8 @@ public class ApplicationDocumentCommandControllerTest {
             uploadedAt,
             "CIVIL_APPLY",
             "checksum");
-    when(uploadDocumentUseCase.execute(id, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY"))
+    when(authenticatedCallerFactory.currentCaller()).thenReturn(caller);
+    when(uploadDocumentUseCase.execute(id, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY", caller))
         .thenReturn(expected);
 
     ResponseEntity<UploadApplicationDocumentResponse> response =
@@ -56,7 +66,8 @@ public class ApplicationDocumentCommandControllerTest {
             file,
             DocumentType.GATEWAY_EVIDENCE);
 
-    verify(uploadDocumentUseCase).execute(id, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY");
+    verify(authenticatedCallerFactory).currentCaller();
+    verify(uploadDocumentUseCase).execute(id, file, "GATEWAY_EVIDENCE", "CIVIL_APPLY", caller);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getBody()).isNotNull();
     assertThat(response.getBody().getDocumentId()).isEqualTo(documentId);

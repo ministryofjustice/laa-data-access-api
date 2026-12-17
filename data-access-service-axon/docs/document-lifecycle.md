@@ -129,6 +129,23 @@ not grant access or bypass the office check when both scopes are present. After 
 inaccessible draft documents return `404` without an SDS read. Submitted downloads retain the
 existing submitted-Application access policy. Prior Authority authorization is unchanged.
 
+## Application read URI
+
+`GET /api/v0/applications/{id}` retains its submitted-only `ApplicationResponse` contract. Open
+legacy and versioned drafts return `404` on that route.
+
+The v1 create response returns a `Location` for `GET /api/v1/applications/{applicationId}`.
+Submission and a successful submit retry return that same URI. The read uses the Application
+aggregate, so a committed draft or submission can be read without waiting for the Application
+projection.
+
+An open versioned draft returns `lifecycle: DRAFT`, its saved content, stash, and version only to a
+provider with access to the recorded owning office. Inaccessible drafts and open legacy drafts
+return `404`, including drafts without a recorded office. After submission, the recorded submission
+selects `lifecycle: SUBMITTED` under the existing submitted-Application read policy, regardless of
+how the Application was created. Submitted responses omit draft stash. If submitted content has
+been erased, the read remains unavailable and does not fall back to draft content.
+
 ## Dedicated document GET
 
 Application draft downloads read committed events directly. Submitted Application downloads use

@@ -63,7 +63,7 @@ public class ApplicationDraftV1CommandController implements ApplicationDraftsV1A
             authenticatedCallerFactory.currentCaller());
     URI location =
         ServletUriComponentsBuilder.fromCurrentContextPath()
-            .path("/api/v0/applications/{applicationId}")
+            .path("/api/v1/applications/{applicationId}")
             .buildAndExpand(command.applicationId())
             .toUri();
     long version = createUseCase.execute(command);
@@ -105,7 +105,7 @@ public class ApplicationDraftV1CommandController implements ApplicationDraftsV1A
             authenticatedCallerFactory.currentCaller());
     URI location =
         ServletUriComponentsBuilder.fromCurrentContextPath()
-            .path("/api/v0/applications/{id}")
+            .path("/api/v1/applications/{id}")
             .buildAndExpand(applicationId)
             .toUri();
     SubmitApplicationDraftResponse response =
