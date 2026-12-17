@@ -1,5 +1,7 @@
 package uk.gov.justice.laa.dstew.access.usecase.application;
 
+import static uk.gov.justice.laa.dstew.access.security.SecurityHelper.ACCESS_AS_PROVIDER;
+
 import java.util.UUID;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -12,6 +14,7 @@ import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationDocumentQuery;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.EvidenceDocumentDownload;
 import uk.gov.justice.laa.dstew.access.security.EffectiveAuthorizationProvider;
+import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 
 /** Retrieves streamable content and metadata for a document owned by an Application. */
@@ -40,6 +43,16 @@ public class DownloadApplicationDocumentUseCase {
             .join();
     EvidenceDocument document;
     if (draft.openDraft()) {
+      String officeCode = draft.officeCode();
+      if (!SecurityHelper.getScopes().contains(ACCESS_AS_PROVIDER)
+          || officeCode == null
+          || officeCode.isBlank()
+          || SecurityHelper.getLaaAccounts().stream()
+              .noneMatch(account -> account.trim().equals(officeCode.trim()))) {
+        throw new ResourceNotFoundException(
+            "No document found with ID: %s for application: %s"
+                .formatted(documentId, applicationId));
+      }
       document = draft.document();
     } else {
       if (!authorization.hasAppRole("LAA_CASEWORKER") || !authorization.hasName()) {

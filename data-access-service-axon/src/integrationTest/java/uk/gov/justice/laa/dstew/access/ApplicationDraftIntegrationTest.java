@@ -676,7 +676,7 @@ class ApplicationDraftIntegrationTest {
                     restTemplate.exchange(
                         documentUrl(applicationId, documentId),
                         HttpMethod.GET,
-                        new HttpEntity<>(headers()),
+                        new HttpEntity<>(providerHeaders()),
                         byte[].class);
                 assertThat(response.getStatusCode())
                     .withFailMessage("Download response: %s", new String(response.getBody()))
@@ -872,7 +872,7 @@ class ApplicationDraftIntegrationTest {
           restTemplate.exchange(
               documentUrl(applicationId, documentId),
               HttpMethod.GET,
-              new HttpEntity<>(headers()),
+              new HttpEntity<>(providerHeaders()),
               byte[].class);
       assertThat(beforeProjection.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(beforeProjection.getHeaders().getContentDisposition().getFilename())
@@ -1024,7 +1024,7 @@ class ApplicationDraftIntegrationTest {
                     restTemplate.exchange(
                         documentUrl(applicationId, documentId),
                         HttpMethod.GET,
-                        new HttpEntity<>(headers()),
+                        new HttpEntity<>(providerHeaders()),
                         byte[].class),
                 candidate -> candidate.getStatusCode() == HttpStatus.OK);
 
@@ -1240,6 +1240,12 @@ class ApplicationDraftIntegrationTest {
     headers.set("X-Service-Name", "CIVIL_APPLY");
     headers.setContentType(MediaType.APPLICATION_JSON);
     headers.setBearerAuth(TestJwtDecoderConfig.BEARER_TOKEN);
+    return headers;
+  }
+
+  private HttpHeaders providerHeaders() {
+    HttpHeaders headers = headers();
+    headers.setBearerAuth(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
     return headers;
   }
 

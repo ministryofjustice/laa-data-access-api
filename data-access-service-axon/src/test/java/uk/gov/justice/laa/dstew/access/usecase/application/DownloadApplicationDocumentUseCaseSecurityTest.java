@@ -29,6 +29,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import uk.gov.justice.laa.dstew.access.command.application.draft.DraftDocumentResult;
 import uk.gov.justice.laa.dstew.access.command.application.draft.FindDraftDocumentQuery;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
+import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.utils.BaseSecuredUseCaseTest;
 import uk.gov.justice.laa.dstew.access.utils.TestSecurityConfig;
@@ -84,12 +85,18 @@ class DownloadApplicationDocumentUseCaseSecurityTest extends BaseSecuredUseCaseT
     var resource = new ByteArrayResource(new byte[] {1, 2, 3});
     when(queryGateway.query(any(FindDraftDocumentQuery.class), eq(DraftDocumentResult.class)))
         .thenReturn(
-            CompletableFuture.completedFuture(new DraftDocumentResult(true, document)),
+            CompletableFuture.completedFuture(
+                new DraftDocumentResult(true, document, "another-office")),
             CompletableFuture.completedFuture(new DraftDocumentResult(false, null)));
-    when(sdsService.getEvidenceFile(applicationId, documentId, documentId + ".PDF"))
-        .thenReturn(resource);
-
-    assertThat(useCase.downloadDocument(applicationId, documentId).resource()).isSameAs(resource);
+    if ("access_as_provider".equals(scope)) {
+      when(sdsService.getEvidenceFile(applicationId, documentId, documentId + ".PDF"))
+          .thenReturn(resource);
+      assertThat(useCase.downloadDocument(applicationId, documentId).resource()).isSameAs(resource);
+    } else {
+      assertThatExceptionOfType(ResourceNotFoundException.class)
+          .isThrownBy(() -> useCase.downloadDocument(applicationId, documentId));
+      verifyNoInteractions(sdsService);
+    }
     assertThatExceptionOfType(AccessDeniedException.class)
         .isThrownBy(() -> useCase.downloadDocument(applicationId, documentId));
   }

@@ -32,6 +32,10 @@ public class TestJwtDecoderConfig {
   public static final String DELEGATED_WITHOUT_ROLE_BEARER_TOKEN = "test-obo-without-role-token";
   public static final String PROVIDER_WITHOUT_ROLE_BEARER_TOKEN =
       "test-provider-without-role-token";
+  public static final String OFFICE_A_PROVIDER_WITHOUT_ROLE_BEARER_TOKEN =
+      "office-a-provider-without-role-token";
+  public static final String OFFICE_A_USER_BEARER_TOKEN = "office-a-user-token";
+  public static final String OFFICE_C_BOTH_SCOPES_BEARER_TOKEN = "office-c-both-scopes-token";
   public static final String BOTH_SCOPES_BEARER_TOKEN = "test-provider-and-user-token";
   public static final UUID AUTO_GRANT_SERVICE_ID =
       UUID.fromString("33333333-3333-3333-3333-333333333333");
@@ -75,8 +79,31 @@ public class TestJwtDecoderConfig {
                 "oid", CASEWORKER_ID.toString(),
                 "scp", ACCESS_AS_PROVIDER,
                 "LAA_ACCOUNTS", List.of("3C003D"))),
+        new StubJwtToken(
+            OFFICE_A_PROVIDER_WITHOUT_ROLE_BEARER_TOKEN,
+            "office-a-provider@example.com",
+            null,
+            null,
+            Map.of(
+                "iss", ISSUER_URI,
+                "aud", List.of(AUDIENCE),
+                "oid", CASEWORKER_ID.toString(),
+                "scp", ACCESS_AS_PROVIDER,
+                "LAA_ACCOUNTS", List.of("1A001B"))),
         userToken(BEARER_TOKEN, "caseworker@example.com", CASEWORKER_ID),
         userToken(OTHER_BEARER_TOKEN, "other-caseworker@example.com", OTHER_CASEWORKER_ID),
+        token(
+            OFFICE_A_USER_BEARER_TOKEN,
+            "caseworker@example.com",
+            CASEWORKER_ID,
+            ACCESS_AS_USER,
+            Map.of("LAA_ACCOUNTS", List.of("1A001B"))),
+        token(
+            OFFICE_C_BOTH_SCOPES_BEARER_TOKEN,
+            "provider@example.com",
+            CASEWORKER_ID,
+            ACCESS_AS_PROVIDER + " " + ACCESS_AS_USER,
+            Map.of("LAA_ACCOUNTS", List.of("3C003D"))),
         token(
             BOTH_SCOPES_BEARER_TOKEN,
             "provider@example.com",

@@ -123,9 +123,11 @@ cannot restore them.
 Retrying submission with the successfully submitted Application version does not append another
 submission or change the document handoff. Stale replacements and submissions still fail the
 version check.
-Open draft downloads accept delegated providers and caseworkers across office codes. Submission
-still checks provider office access, and submitted downloads keep the existing submitted-Application
-access policy. Prior Authority authorization is unchanged.
+Open Application draft downloads require provider scope and entitlement to the recorded owning
+office. This applies to versioned and legacy drafts. A missing office denies access. User scope does
+not grant access or bypass the office check when both scopes are present. After endpoint checks,
+inaccessible draft documents return `404` without an SDS read. Submitted downloads retain the
+existing submitted-Application access policy. Prior Authority authorization is unchanged.
 
 ## Dedicated document GET
 
@@ -137,7 +139,7 @@ without buffering the file.
 ```mermaid
 flowchart TD
     Request[GET owner/documentId] --> Auth{Authorized for this owner?}
-    Auth -->|No| Denied[401 or 403]
+    Auth -->|No| Denied[401 or 403, or 404 for inaccessible Application drafts]
     Auth -->|Yes| Query[Dedicated owner-specific document query]
     Query --> Owned{Owner contains active document?}
     Owned -->|No| Missing[404 Not Found]
@@ -157,8 +159,9 @@ flowchart TD
 ```
 
 For Application drafts, the query handler folds the committed event stream, including erasable
-upload content. A delegated provider or caseworker can read any open draft, regardless of office.
-Submitted Application downloads retain the existing caseworker authorization and projection.
+upload content and the owning office. The download use case checks the caller's provider scope and
+office entitlement before requesting the file from SDS. Submitted Application downloads retain the
+existing caseworker authorization and projection.
 Prior Authority drafts use their draft filename map. Submitted owners use the content version
 referenced by the projection. Unknown or deleted documents are rejected before SDS is called.
 

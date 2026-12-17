@@ -1205,7 +1205,7 @@ class ApplicationDraftV1IntegrationTest {
                   restTemplate.exchange(
                       documentsUrl + "/" + documentId,
                       HttpMethod.GET,
-                      new HttpEntity<>(headers(TestJwtDecoderConfig.BEARER_TOKEN)),
+                      new HttpEntity<>(headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)),
                       byte[].class);
               assertThat(download.getStatusCode()).isEqualTo(HttpStatus.OK);
               assertThat(download.getHeaders().getContentDisposition().getFilename())
@@ -1346,7 +1346,125 @@ class ApplicationDraftV1IntegrationTest {
   }
 
   @Test
-  void draftDocumentsAllowDelegatedReadsAndCaseworkerWritesButRejectOtherServices() {
+  void draftDocumentDownloadDeniesOtherOfficesBeforeReadingSds() {
+    ResponseEntity<String> created = create(Map.of(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+    body.add(
+        "file",
+        new ByteArrayResource("%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8)) {
+          @Override
+          public String getFilename() {
+            return "evidence.PDF";
+          }
+        });
+    body.add("documentType", "GATEWAY_EVIDENCE");
+    HttpHeaders multipart = headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    multipart.setContentType(MediaType.MULTIPART_FORM_DATA);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    String documentsUrl = "http://localhost:" + port + "/api/v0/applications/" + id + "/documents";
+    ResponseEntity<String> upload =
+        restTemplate.postForEntity(documentsUrl, new HttpEntity<>(body, multipart), String.class);
+    assertThat(upload.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    UUID documentId =
+        UUID.fromString(objectMapper.readTree(upload.getBody()).path("documentId").asText());
+    when(sdsService.getEvidenceFile(UUID.fromString(id), documentId, documentId + ".PDF"))
+        .thenReturn(new ByteArrayResource("%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8)));
+    clearInvocations(sdsService);
+
+    for (String token :
+        List.of(
+            TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN,
+            TestJwtDecoderConfig.NO_ACCOUNTS_BEARER_TOKEN,
+            TestJwtDecoderConfig.OFFICE_A_USER_BEARER_TOKEN,
+            TestJwtDecoderConfig.OFFICE_C_BOTH_SCOPES_BEARER_TOKEN)) {
+      ResponseEntity<byte[]> download =
+          restTemplate.exchange(
+              documentsUrl + "/" + documentId,
+              HttpMethod.GET,
+              new HttpEntity<>(headers(token)),
+              byte[].class);
+      assertThat(download.getStatusCode()).as(token).isEqualTo(HttpStatus.NOT_FOUND);
+      verifyNoInteractions(sdsService);
+    }
+    for (String token :
+        List.of(
+            TestJwtDecoderConfig.OFFICE_A_PROVIDER_WITHOUT_ROLE_BEARER_TOKEN,
+            TestJwtDecoderConfig.BOTH_SCOPES_BEARER_TOKEN)) {
+      ResponseEntity<byte[]> download =
+          restTemplate.exchange(
+              documentsUrl + "/" + documentId,
+              HttpMethod.GET,
+              new HttpEntity<>(headers(token)),
+              byte[].class);
+      assertThat(download.getStatusCode()).as(token).isEqualTo(HttpStatus.OK);
+      assertThat(download.getBody())
+          .containsExactly("%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8));
+    }
+  }
+
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+  void legacyDraftEvidenceRequiresRecordedMatchingOffice(boolean hasOwner) {
+    UUID id = UUID.randomUUID();
+    commandGateway.sendAndWait(new HistoricalDraftCommand(id, hasOwner ? "1A001B" : null, null));
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    byte[] content = "%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8);
+    MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+    body.add(
+        "file",
+        new ByteArrayResource(content) {
+          @Override
+          public String getFilename() {
+            return "evidence.PDF";
+          }
+        });
+    body.add("documentType", "GATEWAY_EVIDENCE");
+    HttpHeaders multipart = headers(TestJwtDecoderConfig.BEARER_TOKEN);
+    multipart.setContentType(MediaType.MULTIPART_FORM_DATA);
+    String documentsUrl = "http://localhost:" + port + "/api/v0/applications/" + id + "/documents";
+    ResponseEntity<String> upload =
+        restTemplate.postForEntity(documentsUrl, new HttpEntity<>(body, multipart), String.class);
+    assertThat(upload.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    UUID documentId =
+        UUID.fromString(objectMapper.readTree(upload.getBody()).path("documentId").asText());
+    when(sdsService.getEvidenceFile(id, documentId, documentId + ".PDF"))
+        .thenReturn(new ByteArrayResource(content));
+    clearInvocations(sdsService);
+    for (String token :
+        List.of(
+            TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN,
+            TestJwtDecoderConfig.OFFICE_A_USER_BEARER_TOKEN)) {
+      assertThat(
+              restTemplate
+                  .exchange(
+                      documentsUrl + "/" + documentId,
+                      HttpMethod.GET,
+                      new HttpEntity<>(headers(token)),
+                      byte[].class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.NOT_FOUND);
+      verifyNoInteractions(sdsService);
+    }
+    ResponseEntity<byte[]> download =
+        restTemplate.exchange(
+            documentsUrl + "/" + documentId,
+            HttpMethod.GET,
+            new HttpEntity<>(
+                headers(TestJwtDecoderConfig.OFFICE_A_PROVIDER_WITHOUT_ROLE_BEARER_TOKEN)),
+            byte[].class);
+    assertThat(download.getStatusCode()).isEqualTo(hasOwner ? HttpStatus.OK : HttpStatus.NOT_FOUND);
+    if (hasOwner) {
+      assertThat(download.getBody()).containsExactly(content);
+    } else {
+      verifyNoInteractions(sdsService);
+    }
+  }
+
+  @Test
+  void draftDocumentsRestrictDelegatedReadsAndRetainEndpointChecks() {
     ResponseEntity<String> created = create(Map.of(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
     String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
     String documentsUrl = "http://localhost:" + port + "/api/v0/applications/" + id + "/documents";
@@ -1387,7 +1505,7 @@ class ApplicationDraftV1IntegrationTest {
                       new HttpEntity<>(headers(token)),
                       byte[].class)
                   .getStatusCode())
-          .isEqualTo(HttpStatus.OK);
+          .isEqualTo(HttpStatus.NOT_FOUND);
       assertThat(
               restTemplate
                   .exchange(

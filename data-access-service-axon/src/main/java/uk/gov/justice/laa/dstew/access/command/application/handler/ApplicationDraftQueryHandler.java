@@ -28,7 +28,7 @@ public class ApplicationDraftQueryHandler {
       return new DraftDocumentResult(false, null);
     }
     if (ApplicationCommandHandlerSupport.findDraft(application).isEmpty()) {
-      return new DraftDocumentResult(true, null);
+      return new DraftDocumentResult(true, null, application.getState().getOfficeCode());
     }
     var state = application.getState();
     EvidenceDocument document =
@@ -40,7 +40,7 @@ public class ApplicationDraftQueryHandler {
                     ApplicationDocumentMapper.toEvidenceDocument(
                         item, state.getDraftDocumentFilenames().get(item.documentId())))
             .orElse(null);
-    return new DraftDocumentResult(true, document);
+    return new DraftDocumentResult(true, document, state.getOfficeCode());
   }
 
   /** Loads content directly from the events so a projection cannot resurrect erased data. */
