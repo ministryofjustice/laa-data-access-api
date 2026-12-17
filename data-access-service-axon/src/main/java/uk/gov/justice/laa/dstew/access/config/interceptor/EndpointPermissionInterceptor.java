@@ -13,6 +13,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import uk.gov.justice.laa.dstew.access.config.ServiceNameContext;
 import uk.gov.justice.laa.dstew.access.model.ServiceName;
 import uk.gov.justice.laa.dstew.access.security.EndpointPermissionPolicy;
+import uk.gov.justice.laa.dstew.access.security.EndpointPermissionPolicy.CallingApp;
 import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 
 /**
@@ -47,7 +48,7 @@ public class EndpointPermissionInterceptor implements HandlerInterceptor {
     String operationId =
         operationId(handlerMethod)
             .orElseThrow(() -> new AccessDeniedException("Endpoint has no operation id"));
-    ServiceName callingApp =
+    CallingApp callingApp =
         SecurityHelper.getClaimAsString(policy.clientIdClaim())
             .flatMap(policy::callingApp)
             .orElseThrow(
@@ -55,7 +56,7 @@ public class EndpointPermissionInterceptor implements HandlerInterceptor {
                     new AccessDeniedException(
                         "The calling application could not be identified from the token"));
     ServiceName declaredApp = serviceNameContext.getServiceName();
-    if (declaredApp != null && declaredApp != callingApp) {
+    if (declaredApp != null && declaredApp != callingApp.serviceName()) {
       throw new AccessDeniedException("X-Service-Name does not match the calling application");
     }
     if (!policy.isAllowed(operationId, callingApp, scopes)) {

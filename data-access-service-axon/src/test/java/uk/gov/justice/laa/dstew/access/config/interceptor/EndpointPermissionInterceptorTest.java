@@ -26,6 +26,7 @@ import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.model.ServiceName;
 import uk.gov.justice.laa.dstew.access.security.EndpointPermissionPolicy;
 import uk.gov.justice.laa.dstew.access.security.EndpointPermissionProperties;
+import uk.gov.justice.laa.dstew.access.security.EndpointPermissionProperties.Caller;
 
 class EndpointPermissionInterceptorTest {
 
@@ -37,12 +38,19 @@ class EndpointPermissionInterceptorTest {
       new EndpointPermissionInterceptor(
           new EndpointPermissionPolicy(
               new EndpointPermissionProperties(
-                  Map.of("CM_AAU", Set.of("recordAutoGrantOutcome")),
                   Set.of(),
                   "azp",
                   Map.of(
-                      ServiceName.CIVIL_MANAGE, Set.of(MANAGE_CLIENT),
-                      ServiceName.CIVIL_DECIDE, Set.of(DECIDE_CLIENT)))),
+                      "CIVIL_MANAGE",
+                      new Caller(
+                          null,
+                          Set.of(MANAGE_CLIENT),
+                          Set.of("access_as_user"),
+                          Set.of("recordAutoGrantOutcome"),
+                          null),
+                      "CIVIL_DECIDE",
+                      new Caller(
+                          null, Set.of(DECIDE_CLIENT), Set.of("access_as_user"), null, null)))),
           serviceNameContext);
   private HandlerMethod recordAutoGrantOutcome;
 

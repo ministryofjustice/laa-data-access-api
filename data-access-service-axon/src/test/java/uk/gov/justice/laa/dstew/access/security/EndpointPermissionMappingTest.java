@@ -19,7 +19,7 @@ import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 import uk.gov.justice.laa.dstew.access.model.ServiceName;
 
-/** Checks the shipped role-to-operations mapping against application.yml and the API spec. */
+/** Checks the shipped caller-to-operations mapping against application.yml and the API spec. */
 class EndpointPermissionMappingTest {
 
   /** In the spec but granted to nobody in the Scope Roles sheet. */
@@ -45,19 +45,26 @@ class EndpointPermissionMappingTest {
   }
 
   @Test
-  void givenShippedMapping_whenLoaded_thenAauAndAapAreIdenticalForEachApp() {
-    assertThat(mapping.roles())
-        .containsOnlyKeys("CA_AAU", "CA_AAP", "CD_AAU", "CD_AAP", "CM_AAU", "CM_AAP");
-    assertThat(mapping.roles().get("CA_AAP")).isEqualTo(mapping.roles().get("CA_AAU")).hasSize(8);
-    assertThat(mapping.roles().get("CD_AAP")).isEqualTo(mapping.roles().get("CD_AAU")).hasSize(20);
-    assertThat(mapping.roles().get("CM_AAP")).isEqualTo(mapping.roles().get("CM_AAU")).hasSize(10);
+  void givenShippedMapping_whenLoaded_thenEachAppHasItsSheetOperationsForBothScopes() {
+    assertThat(mapping.callers()).containsOnlyKeys("CIVIL_APPLY", "CIVIL_DECIDE", "CIVIL_MANAGE");
+    assertThat(mapping.callers().get("CIVIL_APPLY").operations()).hasSize(8);
+    assertThat(mapping.callers().get("CIVIL_DECIDE").operations()).hasSize(20);
+    assertThat(mapping.callers().get("CIVIL_MANAGE").operations()).hasSize(10);
+    mapping
+        .callers()
+        .forEach(
+            (name, caller) -> {
+              assertThat(caller.serviceName()).isEqualTo(ServiceName.fromValue(name));
+              assertThat(caller.scopes())
+                  .containsExactlyInAnyOrder(
+                      SecurityHelper.ACCESS_AS_USER, SecurityHelper.ACCESS_AS_PROVIDER);
+              assertThat(caller.scopeOperations()).isEmpty();
+            });
   }
 
   @Test
   void givenShippedMapping_whenLoaded_thenEveryAppHasClientIds() {
-    assertThat(mapping.clientIds())
-        .containsOnlyKeys(
-            ServiceName.CIVIL_APPLY, ServiceName.CIVIL_DECIDE, ServiceName.CIVIL_MANAGE);
+    mapping.callers().values().forEach(caller -> assertThat(caller.clientIds()).isNotEmpty());
     assertThat(mapping.clientIdClaim()).isEqualTo("azp");
   }
 
@@ -66,7 +73,14 @@ class EndpointPermissionMappingTest {
       throws ClassNotFoundException {
     Set<String> specOperations = specOperationIds();
     Set<String> granted = new TreeSet<>();
-    mapping.roles().values().forEach(granted::addAll);
+    mapping
+        .callers()
+        .values()
+        .forEach(
+            caller -> {
+              granted.addAll(caller.operations());
+              caller.scopeOperations().values().forEach(granted::addAll);
+            });
     granted.addAll(mapping.unrestrictedOperations());
 
     Set<String> ungranted = new TreeSet<>(specOperations);

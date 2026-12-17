@@ -1,29 +1,21 @@
 package uk.gov.justice.laa.dstew.access.security;
 
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import uk.gov.justice.laa.dstew.access.model.ServiceName;
+import uk.gov.justice.laa.dstew.access.security.EndpointPermissionProperties.Caller;
 
 /**
- * Decides whether a caller may call an endpoint, using a mapping of role to operation ids.
+ * Decides whether a caller may call an endpoint, using each calling application's allowed scopes
+ * and operation ids.
  *
- * <p>The caller's role is the calling application plus the access type, for example {@code CM_AAU}
- * for Civil Manage using {@code access_as_user}. The calling application is resolved from the
- * client id in the validated token, never from a header the caller sets.
+ * <p>The calling application is resolved from the client id in the validated token, never from a
+ * header the caller sets.
  */
 public class EndpointPermissionPolicy {
 
-  private static final Map<ServiceName, String> APP_CODES =
-      Map.of(
-          ServiceName.CIVIL_APPLY, "CA",
-          ServiceName.CIVIL_DECIDE, "CD",
-          ServiceName.CIVIL_MANAGE, "CM");
-
-  private static final Map<String, String> ACCESS_CODES =
-      Map.of(
-          SecurityHelper.ACCESS_AS_USER, "AAU",
-          SecurityHelper.ACCESS_AS_PROVIDER, "AAP");
+  private static final Set<String> ACCESS_SCOPES =
+      Set.of(SecurityHelper.ACCESS_AS_USER, SecurityHelper.ACCESS_AS_PROVIDER);
 
   private final EndpointPermissionProperties properties;
 
@@ -31,14 +23,22 @@ public class EndpointPermissionPolicy {
     this.properties = properties;
   }
 
+  /**
+   * A calling application resolved from the token.
+   *
+   * @param name the caller's name in the configuration
+   * @param serviceName the {@code X-Service-Name} the caller sends
+   */
+  public record CallingApp(String name, ServiceName serviceName) {}
+
   /** The calling application whose configured client ids include the given one, if any. */
-  public Optional<ServiceName> callingApp(String clientId) {
+  public Optional<CallingApp> callingApp(String clientId) {
     if (clientId == null || clientId.isBlank()) {
       return Optional.empty();
     }
-    return properties.clientIds().entrySet().stream()
-        .filter(entry -> entry.getValue().contains(clientId))
-        .map(Map.Entry::getKey)
+    return properties.callers().entrySet().stream()
+        .filter(entry -> entry.getValue().clientIds().contains(clientId))
+        .map(entry -> new CallingApp(entry.getKey(), entry.getValue().serviceName()))
         .findFirst();
   }
 
@@ -52,19 +52,30 @@ public class EndpointPermissionPolicy {
    * as an application-only token, is left to the existing URI and role rules.
    */
   public boolean hasRecognisedAccess(Set<String> scopes) {
-    return scopes.stream().anyMatch(ACCESS_CODES::containsKey);
+    return scopes.stream().anyMatch(ACCESS_SCOPES::contains);
   }
 
-  /** Whether the calling application may call the operation with any of the token's scopes. */
-  public boolean isAllowed(String operationId, ServiceName callingApp, Set<String> scopes) {
+  /**
+   * Whether the calling application may call the operation with any of the token's scopes. A scope
+   * counts only if the caller may use it, and then grants the caller's operations plus any extra
+   * operations listed for that scope.
+   */
+  public boolean isAllowed(String operationId, CallingApp callingApp, Set<String> scopes) {
     if (properties.unrestrictedOperations().contains(operationId)) {
       return true;
     }
-    String appCode = APP_CODES.get(callingApp);
+    Caller caller = properties.callers().get(callingApp.name());
+    if (caller == null) {
+      return false;
+    }
     return scopes.stream()
-        .map(ACCESS_CODES::get)
-        .filter(accessCode -> accessCode != null)
-        .map(accessCode -> appCode + "_" + accessCode)
-        .anyMatch(role -> properties.roles().getOrDefault(role, Set.of()).contains(operationId));
+        .filter(caller.scopes()::contains)
+        .anyMatch(
+            scope ->
+                caller.operations().contains(operationId)
+                    || caller
+                        .scopeOperations()
+                        .getOrDefault(scope, Set.of())
+                        .contains(operationId));
   }
 }
