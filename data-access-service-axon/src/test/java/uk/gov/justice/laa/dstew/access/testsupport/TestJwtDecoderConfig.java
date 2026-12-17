@@ -30,6 +30,14 @@ public class TestJwtDecoderConfig {
   public static final String AUTO_GRANT_BEARER_TOKEN = "test-auto-grant-service-token";
   public static final String OTHER_SERVICE_BEARER_TOKEN = "test-other-service-token";
   public static final String DELEGATED_WITHOUT_ROLE_BEARER_TOKEN = "test-obo-without-role-token";
+  public static final String APPLY_USER_BEARER_TOKEN = "apply-user-token";
+  public static final String DECIDE_USER_BEARER_TOKEN = "decide-user-token";
+  public static final String MANAGE_PROVIDER_BEARER_TOKEN = "manage-provider-token";
+  public static final String UNKNOWN_CLIENT_BEARER_TOKEN = "unknown-client-user-token";
+  public static final String APPLY_CLIENT_ID = "apply-client";
+  public static final String DECIDE_CLIENT_ID = "decide-client";
+  public static final String MANAGE_CLIENT_ID = "manage-client";
+  public static final String AUTO_GRANT_CLIENT_ID = "44444444-4444-4444-4444-444444444444";
   public static final UUID AUTO_GRANT_SERVICE_ID =
       UUID.fromString("33333333-3333-3333-3333-333333333333");
   public static final String ACCESS_AS_USER = "access_as_user";
@@ -72,7 +80,11 @@ public class TestJwtDecoderConfig {
         providerToken(OFFICE_A_BEARER_TOKEN, List.of(TEST_LAA_ACCOUNTS.getFirst())),
         providerToken(OFFICE_A_AND_B_BEARER_TOKEN, TEST_LAA_ACCOUNTS),
         providerToken(OFFICE_C_BEARER_TOKEN, List.of("3C003D")),
-        providerToken(NO_ACCOUNTS_BEARER_TOKEN, List.of()));
+        providerToken(NO_ACCOUNTS_BEARER_TOKEN, List.of()),
+        clientToken(APPLY_USER_BEARER_TOKEN, ACCESS_AS_USER, APPLY_CLIENT_ID),
+        clientToken(DECIDE_USER_BEARER_TOKEN, ACCESS_AS_USER, DECIDE_CLIENT_ID),
+        clientToken(MANAGE_PROVIDER_BEARER_TOKEN, ACCESS_AS_PROVIDER, MANAGE_CLIENT_ID),
+        clientToken(UNKNOWN_CLIENT_BEARER_TOKEN, ACCESS_AS_USER, "unknown-client"));
   }
 
   private static StubJwtToken serviceToken(String token, String role) {
@@ -91,9 +103,14 @@ public class TestJwtDecoderConfig {
             "idtyp",
             "app",
             "azp",
-            "44444444-4444-4444-4444-444444444444",
+            AUTO_GRANT_CLIENT_ID,
             "oid",
             AUTO_GRANT_SERVICE_ID.toString()));
+  }
+
+  private static StubJwtToken clientToken(String token, String scope, String clientId) {
+    return token(
+        token, clientId + "-user@example.com", CASEWORKER_ID, scope, Map.of("azp", clientId));
   }
 
   private static StubJwtToken userToken(String token, String subject, UUID oid) {
