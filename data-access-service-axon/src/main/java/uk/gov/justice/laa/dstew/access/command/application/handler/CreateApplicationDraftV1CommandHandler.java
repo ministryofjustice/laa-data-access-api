@@ -28,7 +28,7 @@ public class CreateApplicationDraftV1CommandHandler {
     if (command.officeCode() == null || command.officeCode().isBlank()) {
       throw new ValidationException(List.of("officeCode is required"));
     }
-    accessPolicy.requireOfficeCodeWriteAccess(command.officeCode(), command.caller());
+    accessPolicy.requireProviderOfficeCodeWriteAccess(command.officeCode(), command.caller());
     ApplicationCommandHandlerSupport.requireConsistentOfficeCode(
         command.officeCode(), command.applicationContent());
     ApplicationState state = application == null ? new ApplicationState() : application.getState();

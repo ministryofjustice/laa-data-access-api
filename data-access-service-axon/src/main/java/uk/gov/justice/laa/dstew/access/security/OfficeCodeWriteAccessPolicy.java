@@ -41,6 +41,16 @@ public class OfficeCodeWriteAccessPolicy {
     throw new AccessDeniedException("Token does not contain a supported write access scope");
   }
 
+  /** Requires provider scope and entitlement to the resource's recorded office. */
+  public void requireProviderOfficeCodeWriteAccess(
+      String resourceOfficeCode, AuthenticatedCaller caller) {
+    Objects.requireNonNull(caller, "caller must not be null");
+    if (!caller.delegatedScopes().contains(ACCESS_AS_PROVIDER)) {
+      throw new AccessDeniedException("Token does not contain provider scope");
+    }
+    requireProviderOfficeAccess(resourceOfficeCode, caller.providerOfficeCodes());
+  }
+
   private void requireProviderOfficeAccess(
       String resourceOfficeCode, Set<String> permittedOfficeCodes) {
     String normalisedResourceOfficeCode = normalise(resourceOfficeCode);

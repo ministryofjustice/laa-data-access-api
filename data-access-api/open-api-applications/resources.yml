@@ -550,8 +550,8 @@ paths:
         Optional stash is stored separately from application content. Properties outside the
         create schema, including the obsolete id, applicationContent, laaReference and
         potentialDuplicates fields, are ignored by request binding.
-        The required officeCode is the immutable draft owner. Provider callers must have
-        access to that office.
+        The required officeCode is the immutable draft owner. Callers must have provider
+        scope and access to that office.
         Create has no idempotency key: retries can create separate drafts. The Location header
         points to the existing Application GET route.
       operationId: saveApplicationDraftV1
@@ -587,8 +587,8 @@ paths:
       summary: Replace the body of an in-progress Application draft
       description: |
         Supply the last-read application version. Missing or stale versions are rejected with a conflict.
-        Writes are authorized against the creation office. If provider.officeCode is supplied,
-        it must match that office.
+        Callers must have provider scope and access to the recorded creation office.
+        If provider.officeCode is supplied, it must match that office.
         Application content may be incomplete or invalid on save. The documented versioned content
         shape and its requirements apply at submission, not on PUT. Stash is separate draft-only data.
       operationId: updateApplicationDraftV1
@@ -627,8 +627,8 @@ paths:
       summary: Submit an in-progress Application draft after validating its content
       description: |
         Supply the last-read application version. A repeat submission of the submitted version
-        succeeds without submitting again. Submission and retries are authorized against the
-        creation office, and submitted provider.officeCode must match it.
+        succeeds without submitting again. Submission and retries require provider scope and
+        access to the recorded creation office, and submitted provider.officeCode must match it.
       operationId: submitApplicationDraftV1
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"

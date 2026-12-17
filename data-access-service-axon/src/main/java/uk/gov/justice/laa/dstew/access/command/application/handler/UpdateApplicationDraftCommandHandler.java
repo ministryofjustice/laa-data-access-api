@@ -21,7 +21,7 @@ public class UpdateApplicationDraftCommandHandler {
       OfficeCodeWriteAccessPolicy accessPolicy,
       EventAppender events) {
     ApplicationCommandHandlerSupport.requireApplicationExists(application, command.applicationId());
-    accessPolicy.requireOfficeCodeWriteAccess(
+    accessPolicy.requireProviderOfficeCodeWriteAccess(
         application.getState().getOfficeCode(), command.caller());
     if (application.getState().isVersionedDraft()
         && application.getState().isSubmissionRecorded()) {

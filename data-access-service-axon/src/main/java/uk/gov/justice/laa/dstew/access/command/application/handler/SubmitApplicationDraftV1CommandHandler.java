@@ -34,7 +34,7 @@ public class SubmitApplicationDraftV1CommandHandler {
       EventAppender events) {
     ApplicationCommandHandlerSupport.requireApplicationExists(application, command.applicationId());
     var state = application.getState();
-    accessPolicy.requireOfficeCodeWriteAccess(state.getOfficeCode(), command.caller());
+    accessPolicy.requireProviderOfficeCodeWriteAccess(state.getOfficeCode(), command.caller());
     if (!state.isVersionedDraft()
         || command.version() == null
         || command.version() != state.getApplicationVersion()) {
