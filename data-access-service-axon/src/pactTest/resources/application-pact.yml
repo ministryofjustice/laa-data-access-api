@@ -12,8 +12,8 @@ application:
     # Production keeps 5s.
     timeout: 10s
 
-# Real security stays on. Replayed requests carry the dev token, which the security config maps to
-# a caseworker identity with a fixed Entra OID (see SecurityConfig.DEV_TOKENS).
+# Real security stays on. Replayed requests use a dev caseworker token by default and a dev
+# provider token for application document uploads (see SecurityConfig.DEV_TOKENS).
 feature:
   disable-security: false
   enable-dev-token: true

@@ -12,11 +12,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
 import org.awaitility.Awaitility;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpStatus;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftExistsQuery;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.priorauthority.document.DeletePriorAuthorityDocumentUseCase;
@@ -34,10 +40,12 @@ import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
  * satisfies the domain rules fails the pull request rather than the next consumer-triggered
  * verification.
  *
- * <p>It does not replay any consumer contract. That is what {@link DataAccessApiProviderTests}
- * does, with the broker.
+ * <p>It checks that a replay can upload to a seeded application draft. It does not replay any
+ * consumer contract. That is what {@link DataAccessApiProviderTests} does, with the broker.
  */
 class PactProviderBootCheckTest extends AbstractProviderPactTests {
+
+  @LocalServerPort private int port;
 
   @Autowired private QueryGateway queryGateway;
   @Autowired private LifecycleStreamReader lifecycleStreamReader;
@@ -86,6 +94,32 @@ class PactProviderBootCheckTest extends AbstractProviderPactTests {
     assertThat(first).isNotEqualTo(second);
     assertThat(draftExists(first)).isTrue();
     assertThat(draftExists(second)).isTrue();
+  }
+
+  @Test
+  void replayCanUploadDocumentToFreshApplicationDraft() throws Exception {
+    UUID applicationId = applicationDraft(states.newApplicationDraftExists());
+    HttpPost request =
+        new HttpPost(
+            "http://localhost:" + port + "/api/v0/applications/" + applicationId + "/documents");
+    request.setHeader("X-Service-Name", "CIVIL_APPLY");
+    request.setEntity(
+        MultipartEntityBuilder.create()
+            .addBinaryBody("file", new byte[] {1}, ContentType.APPLICATION_PDF, "evidence.pdf")
+            .addTextBody("documentType", "GATEWAY_EVIDENCE")
+            .build());
+    DataAccessApiProviderTests.authorizeReplayRequest(request);
+
+    try (var client = HttpClients.createDefault()) {
+      client.execute(
+          request,
+          response -> {
+            assertThat(response.getCode()).isEqualTo(HttpStatus.CREATED.value());
+            assertThat(ContentType.parse(response.getEntity().getContentType()).getMimeType())
+                .isEqualTo(ContentType.APPLICATION_JSON.getMimeType());
+            return null;
+          });
+    }
   }
 
   @Test

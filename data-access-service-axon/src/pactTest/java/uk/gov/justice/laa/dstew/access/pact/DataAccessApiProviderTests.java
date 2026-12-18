@@ -6,12 +6,14 @@ import au.com.dius.pact.provider.junit5.PactVerificationInvocationContextProvide
 import au.com.dius.pact.provider.junitsupport.Provider;
 import au.com.dius.pact.provider.junitsupport.State;
 import au.com.dius.pact.provider.junitsupport.loader.PactBroker;
+import java.net.URISyntaxException;
 import java.util.Map;
 import org.apache.hc.core5.http.HttpRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpMethod;
 
 /**
  * Pact provider verification entry point for {@code laa-data-access-api}.
@@ -29,6 +31,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 public class DataAccessApiProviderTests extends AbstractProviderPactTests {
 
   private static final String DEV_CASEWORKER_TOKEN = "Bearer swagger-caseworker-token";
+  private static final String DEV_PROVIDER_TOKEN = "Bearer swagger-provider-token";
 
   @LocalServerPort private int port;
 
@@ -43,15 +46,23 @@ public class DataAccessApiProviderTests extends AbstractProviderPactTests {
    *
    * <p>Only the bearer token is replaced. Credentials are the one thing Pact's own guidance says
    * may be substituted at replay time, because a consumer cannot persist a valid token in its pact
-   * file. The dev token maps to a caseworker with a fixed Entra OID in {@code SecurityConfig}.
-   * Everything else, including {@code X-Service-Name}, is replayed exactly as the consumer wrote
-   * it.
+   * file. Application document uploads require a provider token. Other requests use the dev
+   * caseworker with a fixed Entra OID. All other headers are replayed unchanged.
    */
   @TestTemplate
   @ExtendWith(PactVerificationInvocationContextProvider.class)
-  void pactVerificationTestTemplate(PactVerificationContext context, HttpRequest request) {
-    request.setHeader("Authorization", DEV_CASEWORKER_TOKEN);
+  void pactVerificationTestTemplate(PactVerificationContext context, HttpRequest request)
+      throws URISyntaxException {
+    authorizeReplayRequest(request);
     context.verifyInteraction();
+  }
+
+  static void authorizeReplayRequest(HttpRequest request) throws URISyntaxException {
+    boolean applicationDocumentUpload =
+        HttpMethod.POST.matches(request.getMethod())
+            && request.getUri().getPath().matches("/api/v0/applications/[^/]+/documents");
+    request.setHeader(
+        "Authorization", applicationDocumentUpload ? DEV_PROVIDER_TOKEN : DEV_CASEWORKER_TOKEN);
   }
 
   // ─── Applications ────────────────────────────────────────────────────────────
