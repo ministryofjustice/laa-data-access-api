@@ -30,8 +30,6 @@ out/
 ### agent plans and prompts ###
 plans/
 prompts/
-.scratch/
-
 ### Generated local monitoring dashboard (source of truth is the Helm template) ###
 infra/grafana/provisioning/dashboards/laa-data-access-api.json
 plans/k6-perf.md
@@ -42,9 +40,12 @@ volume/
 ### Agent instructions (local only) ###
 AGENTS.md
 CLAUDE.md
-.github/instructions/
 
 graphify-out/
+
+
+# APM dependencies
+apm_modules/
 
 
 # APM dependencies
