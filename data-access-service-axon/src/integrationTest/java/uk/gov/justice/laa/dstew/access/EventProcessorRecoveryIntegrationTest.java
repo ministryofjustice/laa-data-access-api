@@ -26,6 +26,7 @@ import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -34,6 +35,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.annotation.DirtiesContext;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import uk.gov.justice.laa.dstew.access.command.EventTypes;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadCommand;
 import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftCommand;
@@ -48,29 +52,22 @@ import uk.gov.justice.laa.dstew.access.model.ManualOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadRepository;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
 import uk.gov.justice.laa.dstew.access.query.lifecycle.LifecycleStreamRepository;
-import uk.gov.justice.laa.dstew.access.testsupport.InMemoryEventContentStoreConfig;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 
 /** Verifies replay and transient-failure recovery using real tracking event processors. */
+@Testcontainers
 @SpringBootTest(
     classes = DataAccessServiceAxonApplication.class,
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = {
-      "spring.flyway.enabled=false",
-      "spring.jpa.hibernate.ddl-auto=create-drop",
-      "spring.jpa.properties.hibernate.default_schema=PUBLIC",
-      "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
-      "spring.datasource.url=jdbc:h2:mem:axon-recovery;DB_CLOSE_DELAY=-1"
-    })
+    properties = {})
 @AutoConfigureTestRestTemplate
-@Import({
-  EventProcessorRecoveryInMemoryTest.RecoveryConfig.class,
-  TestJwtDecoderConfig.class,
-  InMemoryEventContentStoreConfig.class
-})
+@Import({EventProcessorRecoveryIntegrationTest.RecoveryConfig.class, TestJwtDecoderConfig.class})
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-class EventProcessorRecoveryInMemoryTest {
+class EventProcessorRecoveryIntegrationTest {
+
+  @Container @ServiceConnection
+  static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
   @Autowired private TestRestTemplate restTemplate;
   @Autowired private AxonConfiguration axonConfiguration;

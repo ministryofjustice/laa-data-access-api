@@ -679,7 +679,6 @@ Both restore modes run `pg_restore --clean --if-exists`, so use a disposable dat
   methods like getters, setters, constructors etc. at compile-time using annotations.
 - [MapStruct](https://mapstruct.org/) - used for object mapping, specifically for converting between different Java object types, such as Data Transfer Objects (DTOs)
   and Entity objects. It generates mapping code at compile code.
-- [H2](https://www.h2database.com/html/main.html) - used to provide an example database and should not be used in production.
 
 ### Gradle plugin used
 The project uses the `laa-spring-boot-gradle-plugin` Gradle plugin which provides

@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -23,6 +24,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.AutoGrantOutcome;
@@ -34,7 +38,6 @@ import uk.gov.justice.laa.dstew.access.model.ManualOutcomeRequest;
 import uk.gov.justice.laa.dstew.access.model.MeritsDecisionDetailsRequest;
 import uk.gov.justice.laa.dstew.access.model.MeritsDecisionStatus;
 import uk.gov.justice.laa.dstew.access.model.WorkListAssignRequest;
-import uk.gov.justice.laa.dstew.access.testsupport.InMemoryEventContentStoreConfig;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
@@ -47,21 +50,18 @@ import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
  * wait completes in well under one second. {@code @DirtiesContext} discards the stopped processor
  * after the class so it cannot leak into other test contexts.
  */
+@Testcontainers
 @SpringBootTest(
     classes = DataAccessServiceAxonApplication.class,
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = {
-      "spring.flyway.enabled=false",
-      "spring.jpa.hibernate.ddl-auto=create-drop",
-      "spring.jpa.properties.hibernate.default_schema=PUBLIC",
-      "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
-      "spring.datasource.url=jdbc:h2:mem:axon-timeout;DB_CLOSE_DELAY=-1",
-      "application.projection.timeout=200ms"
-    })
+    properties = {"application.projection.timeout=200ms"})
 @AutoConfigureTestRestTemplate
-@Import({TestJwtDecoderConfig.class, InMemoryEventContentStoreConfig.class})
+@Import({TestJwtDecoderConfig.class})
 @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
-class ProjectionTimeoutInMemoryTest {
+class ProjectionTimeoutIntegrationTest {
+
+  @Container @ServiceConnection
+  static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
   @Autowired private TestRestTemplate restTemplate;
 
@@ -107,7 +107,7 @@ class ProjectionTimeoutInMemoryTest {
         .isEqualTo("/api/v0/applications/" + applicationId);
     assertThat(
             jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM domain_event_entry "
+                "SELECT COUNT(*) FROM axon.domain_event_entry "
                     + "WHERE aggregate_identifier = ? AND sequence_number = 1",
                 Integer.class,
                 applicationId.toString()))
@@ -170,7 +170,7 @@ class ProjectionTimeoutInMemoryTest {
     assertThat(repeated.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(
             jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM domain_event_entry WHERE aggregate_identifier = ?",
+                "SELECT COUNT(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
                 Integer.class,
                 applicationId.toString()))
         .isEqualTo(3);
@@ -301,7 +301,7 @@ class ProjectionTimeoutInMemoryTest {
     assertThat(repeated.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(
             jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM domain_event_entry WHERE aggregate_identifier = ?",
+                "SELECT COUNT(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
                 Integer.class,
                 applicationId.toString()))
         .isEqualTo(5);

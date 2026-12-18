@@ -6,23 +6,27 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import uk.gov.justice.laa.dstew.access.DataAccessServiceAxonApplication;
 import uk.gov.justice.laa.dstew.access.security.EffectiveAuthorizationProvider;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 
+@Testcontainers
 @SpringBootTest(
     classes = DataAccessServiceAxonApplication.class,
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {
-      "spring.flyway.enabled=false",
-      "spring.jpa.hibernate.ddl-auto=create-drop",
-      "spring.jpa.properties.hibernate.default_schema=PUBLIC",
-      "spring.datasource.url=jdbc:h2:mem:axon-disabled-security;DB_CLOSE_DELAY=-1",
       "feature.disable-security=true",
       "ENTRA_ISSUER_URI=" + TestJwtDecoderConfig.ISSUER_URI,
       "ENTRA_AUD=" + TestJwtDecoderConfig.AUDIENCE
     })
-class DisabledSecurityAuthorizationBypassConfigTest {
+class DisabledSecurityAuthorizationBypassConfigIntegrationTest {
+
+  @Container @ServiceConnection
+  static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
   @Autowired
   @Qualifier("entra")

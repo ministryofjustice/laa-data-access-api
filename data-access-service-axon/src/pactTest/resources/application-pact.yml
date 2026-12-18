@@ -1,24 +1,9 @@
 # Pact provider verification profile (activated with @ActiveProfiles("pact") on the base class).
 #
-# The real application runs on in-memory H2 with the schema generated on start, exactly as the
-# module's in-memory tests do. Nothing below the controllers is mocked: state handlers create data
-# through the real use cases, so the responses Pact compares come from real events, projections
-# and mappers. Only systems outside the service are stubbed or switched off.
-
-spring:
-  datasource:
-    url: jdbc:h2:mem:axon-pact;DB_CLOSE_DELAY=-1
-    username: sa
-    password: ""
-  flyway:
-    enabled: false
-  jpa:
-    database-platform: org.hibernate.dialect.H2Dialect
-    hibernate:
-      ddl-auto: create-drop
-    properties:
-      hibernate:
-        default_schema: PUBLIC
+# The real application runs on a PostgreSQL Testcontainer (declared in AbstractProviderPactTests),
+# with the schema created by the Flyway migrations, as in production. Nothing below the controllers
+# is mocked: state handlers create data through the real use cases, so the responses Pact compares
+# come from real events, projections and mappers. Only systems outside the service are stubbed or switched off.
 
 application:
   projection:
