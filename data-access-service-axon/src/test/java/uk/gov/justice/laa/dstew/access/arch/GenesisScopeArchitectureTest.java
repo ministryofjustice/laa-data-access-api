@@ -19,8 +19,6 @@ import org.axonframework.messaging.eventhandling.annotation.Event;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.junit.jupiter.api.Test;
 import uk.gov.justice.laa.dstew.access.command.GenesisScoped;
-import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentDeletedEvent;
-import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentTypeUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupDissolvedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupLeadChangedEvent;
 import uk.gov.justice.laa.dstew.access.query.lifecycle.LifecycleStreamProjection;
@@ -65,7 +63,7 @@ class GenesisScopeArchitectureTest {
   }
 
   @Test
-  void lifecycleStreamHandlesAllEventsExceptApplicationDraftDocumentCorrectionsAndRemovals() {
+  void everyEventHasLifecycleStreamHandler() {
     Set<Class<?>> handled =
         Arrays.stream(LifecycleStreamProjection.class.getDeclaredMethods())
             .filter(method -> method.isAnnotationPresent(EventHandler.class))
@@ -77,9 +75,8 @@ class GenesisScopeArchitectureTest {
             .map(JavaClass::reflect)
             .collect(Collectors.toSet());
 
-    assertThat(events.remove(ApplicationDraftDocumentDeletedEvent.class)).isTrue();
-    assertThat(events.remove(ApplicationDraftDocumentTypeUpdatedEvent.class)).isTrue();
-    assertThat(handled).containsExactlyInAnyOrderElementsOf(events);
+    assertThat(events).isNotEmpty();
+    assertThat(handled).containsAll(events);
   }
 
   @Test

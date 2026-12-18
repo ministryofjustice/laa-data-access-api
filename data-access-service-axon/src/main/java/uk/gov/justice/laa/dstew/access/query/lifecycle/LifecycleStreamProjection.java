@@ -8,6 +8,8 @@ import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.GenesisScoped;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentDeletedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentTypeUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
@@ -32,9 +34,9 @@ import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssigned;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
 
 /**
- * Writes event pointers for each genesis application, so history can read across aggregates without
- * holding state. Application draft document corrections and removals are not included in this
- * history index. {@code GenesisScopeArchitectureTest} enforces that boundary.
+ * Writes a pointer to every event for each genesis application it names, so history can read an
+ * application's events across aggregates without holding state. Every event type has a handler
+ * here; {@code GenesisScopeArchitectureTest} enforces that.
  */
 @Component
 @Namespace(LifecycleStreamProjection.PROCESSING_GROUP)
@@ -68,6 +70,16 @@ public class LifecycleStreamProjection {
 
   @EventHandler
   void on(ApplicationDocumentUploadedEvent event, EventMessage message) {
+    record(event, message);
+  }
+
+  @EventHandler
+  void on(ApplicationDraftDocumentDeletedEvent event, EventMessage message) {
+    record(event, message);
+  }
+
+  @EventHandler
+  void on(ApplicationDraftDocumentTypeUpdatedEvent event, EventMessage message) {
     record(event, message);
   }
 
