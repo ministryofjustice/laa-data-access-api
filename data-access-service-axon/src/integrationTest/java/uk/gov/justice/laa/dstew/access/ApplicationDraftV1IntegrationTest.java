@@ -1900,8 +1900,8 @@ class ApplicationDraftV1IntegrationTest {
                     .contains("COURT_ORDER", documentId)
                     .doesNotContain("filename", "evidence.PDF"));
 
-    int eventsBeforeRetry = eventCount(id);
-    String modifiedAt = projectedModifiedAt(id);
+    final int eventsBeforeRetry = eventCount(id);
+    final String modifiedAt = projectedModifiedAt(id);
     clearInvocations(sdsService);
     var unchanged = patchDocumentType(id, documentId, Map.of("documentType", "COURT_ORDER"), owner);
     assertThat(unchanged.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -1923,7 +1923,7 @@ class ApplicationDraftV1IntegrationTest {
         objectMapper.readTree(create(Map.of(), owner).getBody()).path("applicationId").asText();
     String documentId = uploadDraftEvidence(id);
     var request = Map.<String, Object>of("documentType", "COURT_ORDER");
-    int eventsBefore = eventCount(id);
+    final int eventsBefore = eventCount(id);
     clearInvocations(sdsService);
 
     assertThat(patchDocumentType(id, documentId, request, null).getStatusCode())
@@ -1979,12 +1979,12 @@ class ApplicationDraftV1IntegrationTest {
     String owner = TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN;
     String id =
         objectMapper.readTree(create(Map.of(), owner).getBody()).path("applicationId").asText();
-    String otherDraft =
+    final String otherDraft =
         objectMapper.readTree(create(Map.of(), owner).getBody()).path("applicationId").asText();
     String documentId = uploadDraftEvidence(id);
     UUID legacy = UUID.randomUUID();
     commandGateway.sendAndWait(new HistoricalDraftCommand(legacy, "1A001B", null));
-    String legacyDocument = uploadDraftEvidence(legacy.toString());
+    final String legacyDocument = uploadDraftEvidence(legacy.toString());
     var request = Map.<String, Object>of("documentType", "COURT_ORDER");
     clearInvocations(sdsService);
 
@@ -2150,7 +2150,7 @@ class ApplicationDraftV1IntegrationTest {
       throws Exception {
     var executor = Executors.newSingleThreadExecutor();
     try {
-      var inFlight = CompletableFuture.supplyAsync(delayed, executor);
+      final var inFlight = CompletableFuture.supplyAsync(delayed, executor);
       assertThat(loaded.await(10, TimeUnit.SECONDS)).isTrue();
       firstToCommit.run();
       release.countDown();

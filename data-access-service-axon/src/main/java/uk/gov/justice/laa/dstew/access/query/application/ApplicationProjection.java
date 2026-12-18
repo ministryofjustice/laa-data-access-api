@@ -416,13 +416,6 @@ public class ApplicationProjection {
     applicationReadRepository.save(application);
   }
 
-  private static void advanceDocumentModifiedAt(
-      ApplicationReadModel application, Instant occurredAt) {
-    if (application.getModifiedAt() == null || occurredAt.isAfter(application.getModifiedAt())) {
-      application.setModifiedAt(occurredAt);
-    }
-  }
-
   /** Creates the current-state row when an application draft is started. */
   @EventHandler
   public void on(ApplicationDraftStartedEvent event) {
@@ -525,6 +518,13 @@ public class ApplicationProjection {
   @ResetHandler
   public void reset() {
     applicationReadRepository.deleteAllInBatch();
+  }
+
+  private static void advanceDocumentModifiedAt(
+      ApplicationReadModel application, Instant occurredAt) {
+    if (application.getModifiedAt() == null || occurredAt.isAfter(application.getModifiedAt())) {
+      application.setModifiedAt(occurredAt);
+    }
   }
 
   private Sort buildSort(String sortBy, String orderBy) {
