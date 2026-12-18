@@ -23,8 +23,8 @@ import uk.gov.justice.laa.dstew.access.query.utils.security.OfficeCodeReadAccess
 /**
  * Answers the application list from the per-aggregate read tables.
  *
- * <p>Every filter and the office scope are on {@code data_access_read_model.application}. The group link, the
- * lead and the latest group change come from joins to the group tables for the page.
+ * <p>Every filter and the office scope are on {@code data_access_read_model.application}. The group
+ * link, the lead and the latest group change come from joins to the group tables for the page.
  */
 @Component
 public class ApplicationListReadQuery {
@@ -51,7 +51,9 @@ public class ApplicationListReadQuery {
     }
     Long total =
         jdbc.queryForObject(
-            "SELECT count(*) FROM data_access_read_model.application a WHERE " + where, params, Long.class);
+            "SELECT count(*) FROM data_access_read_model.application a WHERE " + where,
+            params,
+            Long.class);
 
     params
         .addValue("limit", query.pageSize())

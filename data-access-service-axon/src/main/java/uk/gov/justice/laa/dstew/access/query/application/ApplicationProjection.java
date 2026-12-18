@@ -78,8 +78,8 @@ public class ApplicationProjection {
    * Returns a paginated, filtered list of Applications.
    *
    * <p>Spike: filtering, sorting, counting and paging run on the per-aggregate read tables in
-   * {@code data_access_read_model}. Content is then bulk-loaded for the page only; prior authorities still come
-   * from their projection.
+   * {@code data_access_read_model}. Content is then bulk-loaded for the page only; prior
+   * authorities still come from their projection.
    */
   @QueryHandler
   public FindAllApplicationsResult handle(FindAllApplicationsQuery query) {

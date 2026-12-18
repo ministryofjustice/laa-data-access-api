@@ -26,8 +26,9 @@ import uk.gov.justice.laa.dstew.access.query.utils.security.ReadAccessScope;
 import uk.gov.justice.laa.dstew.access.query.utils.security.UnrestrictedReadAccessScope;
 
 /**
- * Runs {@link ApplicationListReadQuery} against rows seeded straight into the {@code data_access_read_model}
- * tables, so each case controls exactly the timestamps, groups and fields it needs.
+ * Runs {@link ApplicationListReadQuery} against rows seeded straight into the {@code
+ * data_access_read_model} tables, so each case controls exactly the timestamps, groups and fields
+ * it needs.
  */
 class ApplicationListReadQueryIntegrationTest extends BaseIntegrationTest {
 
@@ -314,7 +315,10 @@ class ApplicationListReadQueryIntegrationTest extends BaseIntegrationTest {
     }
   }
 
-  /** A {@code data_access_read_model.application} row with sensible defaults for a submitted application. */
+  /**
+   * A {@code data_access_read_model.application} row with sensible defaults for a submitted
+   * application.
+   */
   private static final class Row {
     private final Map<String, @Nullable Object> values = new HashMap<>();
 

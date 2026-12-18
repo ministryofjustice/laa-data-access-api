@@ -22,8 +22,8 @@ import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.MemberAdd
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.MemberRemovedFromGroupEvent;
 
 /**
- * Keeps {@code data_access_read_model.linked_group} and {@code data_access_read_model.linked_group_member} in step with
- * each linked group's stream.
+ * Keeps {@code data_access_read_model.linked_group} and {@code
+ * data_access_read_model.linked_group_member} in step with each linked group's stream.
  *
  * <p>Every handled event remaps the group from the loaded aggregate, as {@link
  * ApplicationReadTable} does for applications. The group row is upserted and stamped with the
@@ -120,8 +120,7 @@ public class LinkedGroupReadTable {
     jdbc.getJdbcOperations().update("DELETE FROM data_access_read_model.linked_group");
   }
 
-  private void remap(
-      UUID groupId, long sequence, StateManager states, ProcessingContext context) {
+  private void remap(UUID groupId, long sequence, StateManager states, ProcessingContext context) {
     LinkedApplicationGroupAggregate aggregate =
         states.loadEntity(LinkedApplicationGroupAggregate.class, groupId, context).join();
     if (aggregate == null || aggregate.getState().getGroupId() == null) {

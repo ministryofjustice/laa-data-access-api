@@ -103,10 +103,12 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
     resetTokens(ApplicationReadTable.PROCESSING_GROUP);
     resetTokens(LinkedGroupReadTable.PROCESSING_GROUP);
     assertThat(
-            jdbcTemplate.queryForObject("SELECT count(*) FROM data_access_read_model.application", Long.class))
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM data_access_read_model.application", Long.class))
         .isZero();
     assertThat(
-            jdbcTemplate.queryForObject("SELECT count(*) FROM data_access_read_model.linked_group", Long.class))
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM data_access_read_model.linked_group", Long.class))
         .isZero();
     start(ApplicationReadTable.PROCESSING_GROUP);
     start(LinkedGroupReadTable.PROCESSING_GROUP);
@@ -224,7 +226,8 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
     for (UUID applicationId : applicationIds) {
       rows.addAll(
           jdbcTemplate.queryForList(
-              "SELECT * FROM data_access_read_model.application WHERE application_id = ?", applicationId));
+              "SELECT * FROM data_access_read_model.application WHERE application_id = ?",
+              applicationId));
     }
     for (UUID groupId : groupIds) {
       rows.addAll(
