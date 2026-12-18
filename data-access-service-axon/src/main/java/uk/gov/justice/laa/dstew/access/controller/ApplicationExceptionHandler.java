@@ -20,6 +20,7 @@ import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.route.App
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssignmentConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ApplicationAutoGrantOutcomeConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ApplicationCreationConflictException;
+import uk.gov.justice.laa.dstew.access.exception.ApplicationDraftSubmittedConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ApplicationVersionConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ConcurrentWriteConflictException;
 import uk.gov.justice.laa.dstew.access.exception.FileConflictException;
@@ -214,6 +215,14 @@ public class ApplicationExceptionHandler {
   ResponseEntity<ProblemDetail> handleApplicationVersionConflictException(
       ApplicationVersionConflictException exception) {
     log.warn("Application version conflict: {}", exception.getMessage());
+    return ResponseEntity.status(HttpStatus.CONFLICT)
+        .body(ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage()));
+  }
+
+  /** Returns a conflict when a draft-only operation targets a submitted Application. */
+  @ExceptionHandler(ApplicationDraftSubmittedConflictException.class)
+  ResponseEntity<ProblemDetail> handleApplicationDraftSubmittedConflictException(
+      ApplicationDraftSubmittedConflictException exception) {
     return ResponseEntity.status(HttpStatus.CONFLICT)
         .body(ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage()));
   }

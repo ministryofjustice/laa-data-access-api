@@ -852,6 +852,39 @@ paths:
         '404': { description: Application or document not found }
         '500': { description: Internal server error }
 
+  /api/v1/applications/{applicationId}/documents/{documentId}:
+    delete:
+      tags:
+        - application-draft-document-deletion-v1
+      summary: Delete evidence from a v1 Application draft
+      operationId: deleteApplicationDraftDocumentV1
+      description: >-
+        Removes the document from draft evidence. Repeating the deletion while the draft is
+        open succeeds without another storage cleanup attempt. Success confirms removal from
+        the draft, not erasure of the stored bytes.
+      parameters:
+        - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
+        - name: applicationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204': { description: Document removed from the draft }
+        '400': { description: Bad request }
+        '401': { description: Unauthorized }
+        '403': { description: Forbidden }
+        '404': { description: Application draft or document not found }
+        '409': { description: Application already submitted or concurrent write conflict }
+        '500': { description: Internal server error }
+
   /api/v0/sds/health:
     get:
       tags:

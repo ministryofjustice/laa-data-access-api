@@ -1,5 +1,7 @@
 package uk.gov.justice.laa.dstew.access.document;
 
+import java.util.UUID;
+
 /** Extracts the exact storage suffix without retaining the original filename. */
 public final class DocumentFileSuffix {
 
@@ -12,5 +14,10 @@ public final class DocumentFileSuffix {
     }
     int separator = filename.lastIndexOf('.');
     return separator < 0 ? "" : filename.substring(separator);
+  }
+
+  /** Returns the SDS file ID using the same suffix rules for upload, download and deletion. */
+  public static String storageFileId(UUID documentId, String filename) {
+    return documentId + fromFilename(filename);
   }
 }

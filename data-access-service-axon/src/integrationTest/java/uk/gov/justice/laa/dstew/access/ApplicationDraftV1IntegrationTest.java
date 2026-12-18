@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.axonframework.messaging.core.configuration.MessagingConfigurationDefaults.COMMAND_SEQUENCING_POLICY;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreateRequestFixture.validApplicationContent;
 
@@ -25,16 +28,22 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.axonframework.common.configuration.ConfigurationEnhancer;
+import org.axonframework.common.configuration.AxonConfiguration;
 import org.axonframework.messaging.commandhandling.annotation.Command;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
 import org.axonframework.messaging.core.sequencing.NoOpSequencingPolicy;
 import org.axonframework.messaging.core.sequencing.SequencingPolicy;
 import org.axonframework.messaging.eventhandling.gateway.EventAppender;
+import org.axonframework.messaging.eventhandling.processing.streaming.StreamingEventProcessor;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
+import org.axonframework.modelling.annotation.InjectEntity;
+import org.axonframework.modelling.annotation.TargetEntityId;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
@@ -64,16 +73,22 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.DraftDocumentResult;
 import uk.gov.justice.laa.dstew.access.command.application.draft.FindDraftDocumentQuery;
+import uk.gov.justice.laa.dstew.access.command.application.handler.DeleteApplicationDraftDocumentV1CommandHandler;
 import uk.gov.justice.laa.dstew.access.command.application.handler.SubmitApplicationDraftV1CommandHandler;
 import uk.gov.justice.laa.dstew.access.command.application.handler.UpdateApplicationDraftCommandHandler;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
+import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
+import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadRepository;
+import uk.gov.justice.laa.dstew.access.service.sds.SdsDeleteResult;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
@@ -90,7 +105,6 @@ import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 })
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ApplicationDraftV1IntegrationTest {
-
   @TestConfiguration(proxyBeanMethods = false)
   static class ConcurrentCommandsConfig {
 
@@ -104,6 +118,10 @@ class ApplicationDraftV1IntegrationTest {
     }
   }
 
+  private static final String DRAFT_DELETE_OWNER = TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN;
+  private static final byte[] DRAFT_DELETE_EVIDENCE_BYTES =
+      "%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8);
+
   @Container @ServiceConnection
   static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
@@ -115,9 +133,13 @@ class ApplicationDraftV1IntegrationTest {
   @Autowired private CommandGateway commandGateway;
   @Autowired private QueryGateway queryGateway;
   @Autowired private ApplicationDataStore applicationDataStore;
+  @Autowired private AxonConfiguration axonConfiguration;
+  @Autowired private ApplicationReadRepository applicationReadRepository;
   @MockitoBean private SdsService sdsService;
   @MockitoSpyBean private UpdateApplicationDraftCommandHandler updateHandler;
   @MockitoSpyBean private SubmitApplicationDraftV1CommandHandler submitHandler;
+  @MockitoSpyBean private DeleteApplicationDraftDocumentV1CommandHandler deleteHandler;
+  @MockitoSpyBean private ErrorReporter errorReporter;
 
   @Command
   record HistoricalDraftCommand(UUID id, String owner, String replacementOwner) {}
@@ -125,7 +147,31 @@ class ApplicationDraftV1IntegrationTest {
   @Command
   record HistoricalConflictingContentCommand(UUID id) {}
 
+  @Command(routingKey = "applicationId")
+  record DraftUploadWithoutSuffix(
+      @TargetEntityId UUID applicationId, UUID documentId, Instant uploadedAt) {}
+
   static class FixtureHandler {
+    @CommandHandler
+    void handle(
+        DraftUploadWithoutSuffix command,
+        @InjectEntity(idProperty = "applicationId") ApplicationAggregate application,
+        EventAppender events) {
+      events.append(
+          new ApplicationDocumentUploadedEvent(
+              application.getApplicationId(),
+              command.documentId(),
+              "GATEWAY_EVIDENCE",
+              command.uploadedAt(),
+              (long) DRAFT_DELETE_EVIDENCE_BYTES.length,
+              "application/pdf",
+              "checksum",
+              "CIVIL_APPLY",
+              null,
+              null,
+              "evidence.PdF"));
+    }
+
     @CommandHandler
     void handle(HistoricalDraftCommand command, EventAppender events) {
       Instant occurredAt = Instant.now();
@@ -1808,6 +1854,508 @@ class ApplicationDraftV1IntegrationTest {
         "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
         Integer.class,
         applicationId);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void deletesDraftEvidenceOnceUsingTheDownloadKey(boolean historicalUpload) {
+    var created = create(Map.of(), DRAFT_DELETE_OWNER);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    UUID applicationId = UUID.fromString(id);
+    UUID documentId;
+    if (historicalUpload) {
+      documentId = UUID.randomUUID();
+      commandGateway.sendAndWait(
+          new DraftUploadWithoutSuffix(applicationId, documentId, Instant.now()));
+    } else {
+      documentId = uploadEvidenceForDeletion(id);
+    }
+    String key = documentId + ".PdF";
+    when(sdsService.getEvidenceFile(
+            applicationId, documentId, historicalUpload ? "evidence.PdF" : key))
+        .thenReturn(new ByteArrayResource(DRAFT_DELETE_EVIDENCE_BYTES));
+    when(sdsService.deleteDraftEvidenceFile(applicationId, key))
+        .thenAnswer(
+            invocation -> {
+              assertThat(deletionEvents(id)).hasSize(1);
+              return new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion(key, 404)));
+            });
+    assertThat(downloadEvidenceForDeletion(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    clearInvocations(sdsService);
+
+    var deleted = deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER);
+    assertThat(deleted.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(deleted.getBody()).isNull();
+    verify(sdsService).deleteDraftEvidenceFile(applicationId, key);
+    verifyNoMoreInteractions(sdsService);
+    verifyNoInteractions(errorReporter);
+    clearInvocations(sdsService);
+
+    assertThat(deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(downloadEvidenceForDeletion(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    verifyNoInteractions(sdsService);
+    var draft = get(created.getHeaders().getLocation(), DRAFT_DELETE_OWNER);
+    assertThat(objectMapper.readTree(draft.getBody()).path("version").asLong()).isZero();
+    assertThat(deletionEvents(id))
+        .singleElement()
+        .asString()
+        .contains(documentId.toString())
+        .doesNotContain("evidence.PdF", ".PdF", "filename");
+  }
+
+  @Test
+  void draftEvidenceDeletionUsesDraftWriteAuthorityAndMembership() {
+    var created = create(Map.of(), DRAFT_DELETE_OWNER);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    UUID documentId = uploadEvidenceForDeletion(id);
+    final String otherId =
+        objectMapper
+            .readTree(create(Map.of(), DRAFT_DELETE_OWNER).getBody())
+            .path("applicationId")
+            .asText();
+    clearInvocations(sdsService);
+
+    assertThat(deleteDraftEvidence(id, documentId, null).getStatusCode())
+        .isEqualTo(HttpStatus.UNAUTHORIZED);
+    for (String token :
+        List.of(
+            TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN,
+            TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN,
+            TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN,
+            TestJwtDecoderConfig.NAMELESS_OFFICE_A_BEARER_TOKEN,
+            TestJwtDecoderConfig.NO_ACCOUNTS_BEARER_TOKEN,
+            TestJwtDecoderConfig.OFFICE_A_USER_BEARER_TOKEN,
+            TestJwtDecoderConfig.OFFICE_C_BOTH_SCOPES_BEARER_TOKEN)) {
+      assertThat(deleteDraftEvidence(id, documentId, token).getStatusCode())
+          .as(token)
+          .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    assertThat(
+            deleteDraftEvidence(id, UUID.randomUUID(), TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    for (String incorrectId : List.of(otherId, UUID.randomUUID().toString())) {
+      assertThat(deleteDraftEvidence(incorrectId, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+          .isEqualTo(HttpStatus.NOT_FOUND);
+    }
+    HttpHeaders missingService = headers(DRAFT_DELETE_OWNER);
+    missingService.remove("X-Service-Name");
+    assertThat(
+            restTemplate
+                .exchange(
+                    "http://localhost:"
+                        + port
+                        + "/api/v1/applications/"
+                        + id
+                        + "/documents/"
+                        + documentId,
+                    HttpMethod.DELETE,
+                    new HttpEntity<>(missingService),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(deletionEvents(id)).isEmpty();
+    verifyNoInteractions(sdsService);
+
+    String key = documentId + ".PdF";
+    when(sdsService.deleteDraftEvidenceFile(UUID.fromString(id), key))
+        .thenReturn(new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion(key, 204))));
+    assertThat(
+            deleteDraftEvidence(id, documentId, TestJwtDecoderConfig.BOTH_SCOPES_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    verify(sdsService).deleteDraftEvidenceFile(UUID.fromString(id), key);
+    verifyNoMoreInteractions(sdsService);
+  }
+
+  @Test
+  void draftEvidenceDeletionHidesLegacyAndErasedDraftsFromTheOwningProvider() {
+    var legacyId = UUID.randomUUID();
+    commandGateway.sendAndWait(new HistoricalDraftCommand(legacyId, "1A001B", null));
+    UUID legacyDocumentId = uploadEvidenceForDeletion(legacyId.toString());
+
+    var created = create(Map.of("stash", Map.of("saved", true)), DRAFT_DELETE_OWNER);
+    String erasedId = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    final UUID erasedDocumentId = uploadEvidenceForDeletion(erasedId);
+    String erasedEventId =
+        jdbcTemplate.queryForObject(
+            "SELECT event_identifier FROM axon.domain_event_entry WHERE aggregate_identifier = ?"
+                + " AND payload_type = 'access.ApplicationDraftCreated'",
+            String.class,
+            erasedId);
+    eventContentStore.erase(List.of(erasedEventId));
+    clearInvocations(sdsService);
+
+    assertThat(
+            deleteDraftEvidence(legacyId.toString(), legacyDocumentId, DRAFT_DELETE_OWNER)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(deleteDraftEvidence(erasedId, erasedDocumentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(deletionEvents(legacyId.toString())).isEmpty();
+    assertThat(deletionEvents(erasedId)).isEmpty();
+    verifyNoInteractions(sdsService);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"timeout", "wrong key", "accepted", "missing status", "no response"})
+  void draftEvidenceDeletionIsFinalThroughSubmissionWhenCleanupIsUnconfirmed(String failure) {
+    String id = createSubmittableDraftForDeletion();
+    UUID applicationId = UUID.fromString(id);
+    UUID documentId = uploadEvidenceForDeletion(id);
+    String key = documentId + ".PdF";
+    when(sdsService.deleteDraftEvidenceFile(applicationId, key))
+        .thenAnswer(
+            invocation ->
+                switch (failure) {
+                  case "timeout" -> throw new ResourceAccessException("timeout for " + key);
+                  case "wrong key" ->
+                      new SdsDeleteResult(
+                          List.of(new SdsDeleteResult.DocumentDeletion(documentId + ".pdf", 404)));
+                  case "accepted" ->
+                      new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion(key, 202)));
+                  case "missing status" ->
+                      new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion(key, null)));
+                  case "no response" -> null;
+                  default -> throw new AssertionError(failure);
+                });
+    clearInvocations(sdsService);
+
+    assertThat(deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    String diagnostic =
+        failure.equals("timeout")
+            ? "SDS document cleanup failed: ResourceAccessException"
+            : "SDS did not confirm document cleanup";
+    verify(errorReporter)
+        .report(
+            contains("applicationId=" + id + " documentId=" + documentId),
+            argThat(
+                exception ->
+                    exception.getCause() == null && diagnostic.equals(exception.getMessage())));
+    assertThat(downloadEvidenceForDeletion(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+
+    assertThat(submit(id, 1, DRAFT_DELETE_OWNER).getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(
+            downloadEvidenceForDeletion(id, documentId, TestJwtDecoderConfig.BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(applicationDataStore.get(applicationId, 0L).documentFilenames()).isEmpty();
+    assertThat(deletionEvents(id)).hasSize(1);
+    verify(sdsService).deleteDraftEvidenceFile(applicationId, key);
+    verifyNoMoreInteractions(sdsService);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void draftEvidenceDeletionAndSubmissionFollowCommitOrder(boolean deleteFirst) throws Exception {
+    String id = createSubmittableDraftForDeletion();
+    UUID applicationId = UUID.fromString(id);
+    UUID documentId = uploadEvidenceForDeletion(id);
+    String key = documentId + ".PdF";
+    when(sdsService.getEvidenceFile(applicationId, documentId, key))
+        .thenReturn(new ByteArrayResource(DRAFT_DELETE_EVIDENCE_BYTES));
+    when(sdsService.deleteDraftEvidenceFile(applicationId, key))
+        .thenReturn(new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion(key, 204))));
+    clearInvocations(sdsService);
+
+    CountDownLatch loaded = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicInteger attempts = new AtomicInteger();
+    Answer<Object> pauseOnce =
+        invocation -> {
+          if (attempts.incrementAndGet() == 1) {
+            loaded.countDown();
+            assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
+          }
+          return invocation.callRealMethod();
+        };
+    if (deleteFirst) {
+      doAnswer(pauseOnce)
+          .when(submitHandler)
+          .handle(any(), any(), any(), any(), any(), any(), any());
+    } else {
+      doAnswer(pauseOnce).when(deleteHandler).handle(any(), any(), any(), any());
+    }
+
+    try (var executor = Executors.newSingleThreadExecutor()) {
+      try {
+        final var staleRequest =
+            CompletableFuture.supplyAsync(
+                () ->
+                    deleteFirst
+                        ? submit(id, 1, DRAFT_DELETE_OWNER)
+                        : deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER),
+                executor);
+        assertThat(loaded.await(10, TimeUnit.SECONDS)).isTrue();
+        if (deleteFirst) {
+          assertThat(deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+              .isEqualTo(HttpStatus.NO_CONTENT);
+        } else {
+          assertThat(submit(id, 1, DRAFT_DELETE_OWNER).getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+        release.countDown();
+        assertThat(staleRequest.get(30, TimeUnit.SECONDS).getStatusCode())
+            .isEqualTo(deleteFirst ? HttpStatus.OK : HttpStatus.CONFLICT);
+      } finally {
+        release.countDown();
+      }
+    }
+
+    var closedDraft = deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER);
+    assertThat(closedDraft.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(objectMapper.readTree(closedDraft.getBody()).path("detail").asText())
+        .contains(id, "has already been submitted");
+    assertThat(
+            deleteDraftEvidence(id, documentId, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    var filenames = applicationDataStore.get(applicationId, 0L).documentFilenames();
+    if (deleteFirst) {
+      assertThat(filenames).isEmpty();
+      verify(sdsService).deleteDraftEvidenceFile(applicationId, key);
+      assertThat(deletionEvents(id)).hasSize(1);
+    } else {
+      assertThat(filenames).containsExactly(Map.entry(documentId, "evidence.PdF"));
+      assertThat(deletionEvents(id)).isEmpty();
+    }
+    verifyNoMoreInteractions(sdsService);
+
+    var submitted =
+        get(
+            URI.create("http://localhost:" + port + "/api/v0/applications/" + id),
+            TestJwtDecoderConfig.BEARER_TOKEN);
+    assertThat(submitted.getStatusCode()).isEqualTo(HttpStatus.OK);
+    var submittedBody = objectMapper.readTree(submitted.getBody());
+    assertThat(submittedBody.path("version").asLong()).isEqualTo(1);
+    var downloaded = downloadEvidenceForDeletion(id, documentId, TestJwtDecoderConfig.BEARER_TOKEN);
+    assertThat(downloaded.getStatusCode())
+        .isEqualTo(deleteFirst ? HttpStatus.NOT_FOUND : HttpStatus.OK);
+    var visibleEvidence = submittedBody.path("uploadedDocuments");
+    if (deleteFirst) {
+      assertThat(visibleEvidence.isEmpty()).isTrue();
+    } else {
+      assertThat(visibleEvidence)
+          .singleElement()
+          .satisfies(
+              document ->
+                  assertThat(document.path("documentId").asText())
+                      .isEqualTo(documentId.toString()));
+      assertThat(downloaded.getBody()).containsExactly(DRAFT_DELETE_EVIDENCE_BYTES);
+      verify(sdsService).getEvidenceFile(applicationId, documentId, key);
+    }
+    verifyNoMoreInteractions(sdsService);
+  }
+
+  @Test
+  void rolledBackDraftEvidenceDeletionDoesNotStartCleanup() {
+    var created = create(Map.of(), DRAFT_DELETE_OWNER);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    UUID documentId = uploadEvidenceForDeletion(id);
+    clearInvocations(sdsService);
+    jdbcTemplate.execute(
+        """
+        CREATE FUNCTION axon.reject_draft_document_delete() RETURNS trigger AS $$
+        BEGIN
+          IF NEW.aggregate_identifier = '%s'
+              AND NEW.payload_type = 'access.ApplicationDraftDocumentDeleted' THEN
+            RAISE EXCEPTION 'forced failure';
+          END IF;
+          RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql
+        """
+            .formatted(id));
+    try {
+      jdbcTemplate.execute(
+          """
+          CREATE TRIGGER reject_draft_document_delete BEFORE INSERT ON axon.domain_event_entry
+          FOR EACH ROW EXECUTE FUNCTION axon.reject_draft_document_delete()
+          """);
+      assertThat(
+              deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER)
+                  .getStatusCode()
+                  .is5xxServerError())
+          .isTrue();
+      assertThat(deletionEvents(id)).isEmpty();
+      verifyNoInteractions(sdsService);
+    } finally {
+      jdbcTemplate.execute(
+          "DROP TRIGGER IF EXISTS reject_draft_document_delete ON axon.domain_event_entry");
+      jdbcTemplate.execute("DROP FUNCTION IF EXISTS axon.reject_draft_document_delete()");
+    }
+    when(sdsService.getEvidenceFile(UUID.fromString(id), documentId, documentId + ".PdF"))
+        .thenReturn(new ByteArrayResource(DRAFT_DELETE_EVIDENCE_BYTES));
+    assertThat(downloadEvidenceForDeletion(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+  }
+
+  @Test
+  void replayPreservesDeletionWithoutRewindingLastModifiedOrRepeatingCleanup() {
+    var created = create(Map.of(), DRAFT_DELETE_OWNER);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    UUID applicationId = UUID.fromString(id);
+    UUID documentId = UUID.randomUUID();
+    Instant uploadedAt = Instant.parse("2099-01-01T00:00:00Z");
+    commandGateway.sendAndWait(new DraftUploadWithoutSuffix(applicationId, documentId, uploadedAt));
+    String key = documentId + ".PdF";
+    when(sdsService.deleteDraftEvidenceFile(applicationId, key))
+        .thenReturn(new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion(key, 204))));
+    assertThat(deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    verify(sdsService).deleteDraftEvidenceFile(applicationId, key);
+    clearInvocations(sdsService);
+
+    awaitProjectedDeletion(applicationId, documentId, uploadedAt);
+    var processors = axonConfiguration.getComponents(StreamingEventProcessor.class);
+    var projections =
+        List.of(
+            processors.get("application-projection"),
+            processors.get("application-list-index-projection"),
+            processors.get("lifecycle-stream"));
+    projections.forEach(processor -> processor.shutdown().join());
+    try {
+      projections.forEach(processor -> processor.resetTokens().join());
+      assertThat(applicationReadRepository.findById(applicationId)).isEmpty();
+    } finally {
+      projections.forEach(processor -> processor.start().join());
+    }
+
+    awaitProjectedDeletion(applicationId, documentId, uploadedAt);
+    assertThat(downloadEvidenceForDeletion(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(deletionEvents(id)).hasSize(1);
+    verifyNoInteractions(sdsService);
+  }
+
+  private void awaitProjectedDeletion(UUID applicationId, UUID documentId, Instant uploadedAt) {
+    await()
+        .atMost(Duration.ofSeconds(15))
+        .untilAsserted(
+            () -> {
+              var row = applicationReadRepository.findById(applicationId).orElseThrow();
+              assertThat(row.getModifiedAt()).isEqualTo(uploadedAt);
+              assertThat(row.getUploadedDocuments())
+                  .singleElement()
+                  .satisfies(
+                      document -> {
+                        assertThat(document.documentId()).isEqualTo(documentId);
+                        assertThat(document.deleted()).isTrue();
+                      });
+              assertThat(
+                      jdbcTemplate.queryForObject(
+                          "SELECT uploaded_documents::text FROM axon.application_current_state WHERE application_id = ?",
+                          String.class,
+                          applicationId))
+                  .doesNotContain("evidence.PdF", "filename");
+            });
+  }
+
+  private String createSubmittableDraftForDeletion() {
+    var created = create(Map.of(), DRAFT_DELETE_OWNER);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    assertThat(
+            update(
+                    id,
+                    Map.of(
+                        "version",
+                        0,
+                        "laaReference",
+                        "LAA-123",
+                        "applicationContent",
+                        validApplicationContent(UUID.randomUUID(), UUID.randomUUID())),
+                    DRAFT_DELETE_OWNER)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    return id;
+  }
+
+  private List<String> deletionEvents(String id) {
+    return jdbcTemplate.queryForList(
+        "SELECT convert_from(payload, 'UTF8') FROM axon.domain_event_entry"
+            + " WHERE aggregate_identifier = ? AND payload_type = 'access.ApplicationDraftDocumentDeleted'",
+        String.class,
+        id);
+  }
+
+  private UUID uploadEvidenceForDeletion(String id) {
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+    body.add(
+        "file",
+        new ByteArrayResource(DRAFT_DELETE_EVIDENCE_BYTES) {
+          @Override
+          public String getFilename() {
+            return "evidence.PdF";
+          }
+        });
+    body.add("documentType", "GATEWAY_EVIDENCE");
+    HttpHeaders multipart = headers(DRAFT_DELETE_OWNER);
+    multipart.setContentType(MediaType.MULTIPART_FORM_DATA);
+    var upload =
+        restTemplate.postForEntity(
+            "http://localhost:" + port + "/api/v0/applications/" + id + "/documents",
+            new HttpEntity<>(body, multipart),
+            String.class);
+    assertThat(upload.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    return UUID.fromString(objectMapper.readTree(upload.getBody()).path("documentId").asText());
+  }
+
+  private ResponseEntity<String> deleteDraftEvidence(String id, UUID documentId, String token) {
+    return restTemplate.exchange(
+        "http://localhost:" + port + "/api/v1/applications/" + id + "/documents/" + documentId,
+        HttpMethod.DELETE,
+        new HttpEntity<>(headers(token)),
+        String.class);
+  }
+
+  private ResponseEntity<byte[]> downloadEvidenceForDeletion(
+      String id, UUID documentId, String token) {
+    return restTemplate.exchange(
+        "http://localhost:" + port + "/api/v0/applications/" + id + "/documents/" + documentId,
+        HttpMethod.GET,
+        new HttpEntity<>(headers(token)),
+        byte[].class);
+  }
+
+  @Test
+  void publishesDraftEvidenceDeletionWithoutChangingExistingDocumentRoutes() {
+    var response = restTemplate.getForEntity("/v3/api-docs", String.class);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    var paths = objectMapper.readTree(response.getBody()).path("paths");
+    var operation =
+        paths.path("/api/v1/applications/{applicationId}/documents/{documentId}").path("delete");
+    assertThat(operation.path("operationId").asText())
+        .isEqualTo("deleteApplicationDraftDocumentV1");
+    var responses = operation.path("responses");
+    for (String code : List.of("204", "400", "401", "403", "404", "409", "500")) {
+      assertThat(responses.has(code)).as("DELETE response %s", code).isTrue();
+    }
+    assertThat(responses.path("204").has("content")).isFalse();
+    assertThat(operation.path("parameters"))
+        .anySatisfy(
+            parameter -> {
+              assertThat(parameter.path("name").asText()).isEqualTo("X-Service-Name");
+              assertThat(parameter.path("required").asBoolean()).isTrue();
+            });
+    assertThat(paths.path("/api/v0/applications/{id}/documents").has("post")).isTrue();
+    assertThat(paths.path("/api/v0/applications/{applicationId}/documents/{documentId}").has("get"))
+        .isTrue();
+    assertThat(
+            paths
+                .path("/api/v0/prior-authorities/{priorAuthorityId}/documents/{documentId}")
+                .has("delete"))
+        .isTrue();
   }
 
   @Test

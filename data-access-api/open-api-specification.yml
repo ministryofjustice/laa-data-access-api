@@ -35,6 +35,8 @@ paths:
     $ref: "./open-api-applications/resources.yml#/paths/~1api~1v1~1applications~1{applicationId}"
   /api/v1/applications/{applicationId}/submit:
     $ref: "./open-api-applications/resources.yml#/paths/~1api~1v1~1applications~1{applicationId}~1submit"
+  /api/v1/applications/{applicationId}/documents/{documentId}:
+    $ref: "./open-api-applications/resources.yml#/paths/~1api~1v1~1applications~1{applicationId}~1documents~1{documentId}"
   /api/v0/applications/{id}/notes:
     $ref: "./open-api-applications/resources.yml#/paths/~1api~1v0~1applications~1{id}~1notes"
   /api/v0/applications/{id}/documents:

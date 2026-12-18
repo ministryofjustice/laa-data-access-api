@@ -251,6 +251,19 @@ public final class ApplicationEvolve {
     }
   }
 
+  /** Removes the filename and marks the metadata deleted without advancing the draft version. */
+  public static void apply(ApplicationState state, ApplicationDraftDocumentDeletedEvent event) {
+    state.uploadedDocuments.replaceAll(
+        document ->
+            document.documentId().equals(event.documentId())
+                ? document.withDeleted(true)
+                : document);
+    state.draftDocumentFilenames.remove(event.documentId());
+    if (state.modifiedAt == null || event.occurredAt().isAfter(state.modifiedAt)) {
+      state.modifiedAt = event.occurredAt();
+    }
+  }
+
   private static @Nullable ApplicationDataPayload createdContent(
       ApplicationState state, ApplicationCreatedEvent event) {
     if (event.content() == null) {

@@ -35,6 +35,7 @@ public class TestJwtDecoderConfig {
   public static final String OFFICE_A_PROVIDER_WITHOUT_ROLE_BEARER_TOKEN =
       "office-a-provider-without-role-token";
   public static final String OFFICE_A_USER_BEARER_TOKEN = "office-a-user-token";
+  public static final String NAMELESS_OFFICE_A_BEARER_TOKEN = "nameless-office-a-token";
   public static final String OFFICE_C_BOTH_SCOPES_BEARER_TOKEN = "office-c-both-scopes-token";
   public static final String BOTH_SCOPES_BEARER_TOKEN = "test-provider-and-user-token";
   public static final UUID AUTO_GRANT_SERVICE_ID =
@@ -97,6 +98,12 @@ public class TestJwtDecoderConfig {
             "caseworker@example.com",
             CASEWORKER_ID,
             ACCESS_AS_USER,
+            Map.of("LAA_ACCOUNTS", List.of("1A001B"))),
+        token(
+            NAMELESS_OFFICE_A_BEARER_TOKEN,
+            " ",
+            CASEWORKER_ID,
+            ACCESS_AS_PROVIDER,
             Map.of("LAA_ACCOUNTS", List.of("1A001B"))),
         token(
             OFFICE_C_BOTH_SCOPES_BEARER_TOKEN,

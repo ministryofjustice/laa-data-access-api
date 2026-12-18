@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.GenesisScoped;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentDeletedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
@@ -68,6 +69,11 @@ public class LifecycleStreamProjection {
 
   @EventHandler
   void on(ApplicationDocumentUploadedEvent event, EventMessage message) {
+    record(event, message);
+  }
+
+  @EventHandler
+  void on(ApplicationDraftDocumentDeletedEvent event, EventMessage message) {
     record(event, message);
   }
 

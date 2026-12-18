@@ -13,6 +13,7 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationClient;
 import uk.gov.justice.laa.dstew.access.applicationcontent.DecisionValue;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentDeletedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
@@ -287,6 +288,21 @@ public class ApplicationListIndexProjection {
         .ifPresent(
             row -> {
               row.setModifiedAt(event.uploadedAt());
+              row.setProjectionPosition(message.identifier().hashCode());
+              listIndexRepository.save(row);
+            });
+  }
+
+  /** Updates application list ordering after removal from draft evidence. */
+  @EventHandler
+  public void on(ApplicationDraftDocumentDeletedEvent event, EventMessage message) {
+    listIndexRepository
+        .findById(event.applicationId())
+        .ifPresent(
+            row -> {
+              if (row.getModifiedAt() == null || event.occurredAt().isAfter(row.getModifiedAt())) {
+                row.setModifiedAt(event.occurredAt());
+              }
               row.setProjectionPosition(message.identifier().hashCode());
               listIndexRepository.save(row);
             });

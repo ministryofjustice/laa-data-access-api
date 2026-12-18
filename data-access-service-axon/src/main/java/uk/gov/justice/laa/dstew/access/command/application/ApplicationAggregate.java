@@ -104,6 +104,11 @@ public class ApplicationAggregate implements OfficeCodeOwned {
     ApplicationEvolve.apply(state, event);
   }
 
+  @EventSourcingHandler
+  void on(ApplicationDraftDocumentDeletedEvent event) {
+    ApplicationEvolve.apply(state, event);
+  }
+
   @EntityCreator
   protected ApplicationAggregate() {
     // Required by Axon when rebuilding the aggregate from its event stream.

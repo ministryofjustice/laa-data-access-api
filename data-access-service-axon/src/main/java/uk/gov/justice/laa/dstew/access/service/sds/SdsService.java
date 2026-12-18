@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,7 +31,6 @@ import uk.gov.justice.laa.dstew.access.model.SdsHealthResponse;
 
 /** Service class for interacting with the Secure Document Storage (SDS) API. */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class SdsService {
 
@@ -48,8 +46,8 @@ public class SdsService {
   private static final String FOLDER_FIELD = "folder";
   private static final String PATH_SEPARATOR = "/";
 
-  @Qualifier("sdsRestClient")
   private final RestClient sdsRestClient;
+  private final RestClient sdsDraftCleanupRestClient;
 
   private final SdsUploadResponseHandler sdsUploadResponseHandler;
 
@@ -57,6 +55,18 @@ public class SdsService {
 
   @Value("${app.sds-api.bucket-name}")
   private String bucketName;
+
+  /** Uses a separate no-retry client for draft cleanup while preserving legacy SDS calls. */
+  public SdsService(
+      @Qualifier("sdsRestClient") RestClient sdsRestClient,
+      @Qualifier("sdsDraftCleanupRestClient") RestClient sdsDraftCleanupRestClient,
+      SdsUploadResponseHandler sdsUploadResponseHandler,
+      ObjectMapper objectMapper) {
+    this.sdsRestClient = sdsRestClient;
+    this.sdsDraftCleanupRestClient = sdsDraftCleanupRestClient;
+    this.sdsUploadResponseHandler = sdsUploadResponseHandler;
+    this.objectMapper = objectMapper;
+  }
 
   /**
    * Save a file in the SDS service.
@@ -201,6 +211,11 @@ public class SdsService {
     return deleteFiles(folderId, List.of(evidenceFileName(documentId, originalFileName)));
   }
 
+  /** Attempts cleanup of one removed draft document without transport retries. */
+  public SdsDeleteResult deleteDraftEvidenceFile(UUID applicationId, String fileId) {
+    return requestFileDeletion(sdsDraftCleanupRestClient, applicationId, List.of(fileId));
+  }
+
   /**
    * Delete files from the SDS service.
    *
@@ -209,11 +224,16 @@ public class SdsService {
    * @return per-file deletion results
    */
   public SdsDeleteResult deleteFiles(UUID applicationId, List<String> fileIds) {
+    return requestFileDeletion(sdsRestClient, applicationId, fileIds);
+  }
+
+  private SdsDeleteResult requestFileDeletion(
+      RestClient client, UUID applicationId, List<String> fileIds) {
     List<String> fileKeys =
         fileIds.stream().map(fileId -> buildFileKey(applicationId, fileId)).toList();
 
     Map<String, Integer> sdsResults =
-        sdsRestClient
+        client
             .delete()
             .uri(
                 uriBuilder -> {
@@ -255,12 +275,8 @@ public class SdsService {
     return applicationId.toString() + PATH_SEPARATOR + documentId;
   }
 
-  private String getFileExtension(String fileName) {
-    return DocumentFileSuffix.fromFilename(fileName);
-  }
-
   private String evidenceFileName(UUID documentId, String originalFileName) {
-    return documentId + getFileExtension(originalFileName);
+    return DocumentFileSuffix.storageFileId(documentId, originalFileName);
   }
 
   private MultipartBodyBuilder buildMultipartBody(
