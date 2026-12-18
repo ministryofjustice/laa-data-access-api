@@ -112,6 +112,7 @@ jobs:
           done
           ./gradlew :data-access-service-axon:bddTest \
             -Dcucumber.filter.tags='@smoke' \
+            -Dbdd.parallelism=4 \
             -Dreport.customfields.environment=uat \
             --console=plain
 
