@@ -11,6 +11,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import org.axonframework.messaging.core.unitofwork.ProcessingContext;
+import org.axonframework.modelling.StateManager;
 import org.junit.jupiter.api.Test;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
@@ -19,6 +22,11 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationEvolve;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupAggregate;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupState;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.route.ApplicationGroupMembershipLookup;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.route.ApplicationGroupRouteKind;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.route.ApplicationGroupRouteMembership;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
@@ -41,6 +49,10 @@ class ApplicationQueryHandlerTest {
       mock(LinkedApplicationGroupReadRepository.class);
   private final PriorAuthorityReadRepository priorAuthorityReadRepository =
       mock(PriorAuthorityReadRepository.class);
+  private final ApplicationGroupMembershipLookup routes =
+      mock(ApplicationGroupMembershipLookup.class);
+  private final StateManager states = mock(StateManager.class);
+  private final ProcessingContext context = mock(ProcessingContext.class);
   private final ApplicationQueryHandler handler =
       new ApplicationQueryHandler(
           new ApplicationReadModelAssembler(
@@ -48,7 +60,8 @@ class ApplicationQueryHandlerTest {
               applicationReadRepository,
               groupReadRepository,
               mock(ApplicationListIndexReadRepository.class),
-              priorAuthorityReadRepository));
+              priorAuthorityReadRepository),
+          routes);
 
   private final ApplicationCreatedEvent created = applicationCreatedEvent(APPLICATION_ID);
   private final Instant startedAt = created.occurredAt().minusSeconds(3600);
@@ -57,11 +70,16 @@ class ApplicationQueryHandlerTest {
   void givenSubmittedApplication_whenDetailQueried_thenReturnsContentFromItsEvents() {
     Instant notedAt = created.occurredAt().plusSeconds(60);
     when(applicationReadRepository.findById(APPLICATION_ID)).thenReturn(Optional.empty());
+    var standalone = mock(ApplicationGroupRouteMembership.class);
+    when(standalone.getRouteKind()).thenReturn(ApplicationGroupRouteKind.STANDALONE);
+    when(routes.findMembershipByApplicationId(APPLICATION_ID)).thenReturn(Optional.of(standalone));
 
     ApplicationDetailResult detail =
         handler.handle(
             new FindApplicationDetailQuery(APPLICATION_ID, ALL),
-            aggregateOf(draftStarted(), created, note(notedAt)));
+            aggregateOf(draftStarted(), created, note(notedAt)),
+            states,
+            context);
 
     ApplicationReadModel application = detail.application();
     assertThat(application.getApplicationId()).isEqualTo(APPLICATION_ID);
@@ -116,24 +134,69 @@ class ApplicationQueryHandlerTest {
   }
 
   @Test
+  void givenUnlinkBetweenReads_whenDetailQueried_thenDoesNotReturnFormerGroup() {
+    UUID groupId = UUID.randomUUID();
+    var linked = mock(ApplicationGroupRouteMembership.class);
+    when(linked.getRouteKind()).thenReturn(ApplicationGroupRouteKind.LINKED_GROUP);
+    when(linked.getGroupId()).thenReturn(groupId);
+    var standalone = mock(ApplicationGroupRouteMembership.class);
+    when(standalone.getRouteKind()).thenReturn(ApplicationGroupRouteKind.STANDALONE);
+    when(routes.findMembershipByApplicationId(APPLICATION_ID))
+        .thenReturn(Optional.of(linked))
+        .thenReturn(Optional.of(standalone));
+    var group = mock(LinkedApplicationGroupAggregate.class);
+    var state = mock(LinkedApplicationGroupState.class);
+    when(group.getState()).thenReturn(state);
+    when(state.memberIdsOrEmpty()).thenReturn(List.of(UUID.randomUUID()));
+    when(states.loadEntity(LinkedApplicationGroupAggregate.class, groupId, context))
+        .thenReturn(CompletableFuture.completedFuture(group));
+
+    var detail =
+        handler.handle(
+            new FindApplicationDetailQuery(APPLICATION_ID, ALL),
+            aggregateOf(created),
+            states,
+            context);
+
+    assertThat(detail.linkedGroup()).isNull();
+    assertThat(detail.linkedMemberDetails()).isEmpty();
+  }
+
+  @Test
   void givenUnreadableApplication_whenDetailQueried_thenReturnsNull() {
     ReadAccessScope otherOffice = new OfficeCodeReadAccessScope(Set.of("9Z999Z"));
 
-    assertThat(handler.handle(new FindApplicationDetailQuery(APPLICATION_ID, ALL), null)).isNull();
-    assertThat(handler.handle(new FindApplicationDetailQuery(APPLICATION_ID, ALL), aggregateOf()))
-        .isNull();
     assertThat(
             handler.handle(
-                new FindApplicationDetailQuery(APPLICATION_ID, ALL), aggregateOf(draftStarted())))
+                new FindApplicationDetailQuery(APPLICATION_ID, ALL), null, states, context))
         .isNull();
     assertThat(
             handler.handle(
                 new FindApplicationDetailQuery(APPLICATION_ID, ALL),
-                aggregateOf(withoutContent(created))))
+                aggregateOf(),
+                states,
+                context))
         .isNull();
     assertThat(
             handler.handle(
-                new FindApplicationDetailQuery(APPLICATION_ID, otherOffice), aggregateOf(created)))
+                new FindApplicationDetailQuery(APPLICATION_ID, ALL),
+                aggregateOf(draftStarted()),
+                states,
+                context))
+        .isNull();
+    assertThat(
+            handler.handle(
+                new FindApplicationDetailQuery(APPLICATION_ID, ALL),
+                aggregateOf(withoutContent(created)),
+                states,
+                context))
+        .isNull();
+    assertThat(
+            handler.handle(
+                new FindApplicationDetailQuery(APPLICATION_ID, otherOffice),
+                aggregateOf(created),
+                states,
+                context))
         .isNull();
     assertThat(
             handler.handle(
