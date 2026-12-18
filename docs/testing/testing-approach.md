@@ -116,6 +116,8 @@ givenEmptyApplicationUpdateRequest_whenUpdateApplicationEntity_thenMapperOnlyUpd
 
 **Base class:** `BaseIntegrationTest`
 
+**Database isolation:** each test JVM starts one Postgres container and runs the Flyway migrations once into a template database. `TemplatePostgres` then gives every test class its own database cloned from that template, so classes are isolated without deleting data, which the append-only tables reject. A test class that does not extend `BaseIntegrationTest` should call `TemplatePostgres.registerNewDatabase` from a `@DynamicPropertySource` method rather than declare its own `PostgreSQLContainer`. Only tests that need a fresh, unmigrated database or direct container access should keep their own container, such as `PostgresAxonIntegrationTest`, which checks Flyway against a fresh database.
+
 **What to test:**
 
 | Concern | Example |

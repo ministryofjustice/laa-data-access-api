@@ -30,11 +30,13 @@ build-test
   ├── vulnerability-scan-app
   ├── vulnerability-scan-docker
   └── build-push-docker
-        └── deploy-ephemeral        ← ephemeral PR environment (UAT namespace)
-              └── ephemeral-smoke-test
+        ├── deploy-ephemeral        ← ephemeral PR environment (UAT namespace)
+        └── smoke-tests             ← per-run smoke stack; runs concurrently with deploy-ephemeral
 ```
 
-`openapi/` branches skip `build-test` and `ephemeral-smoke-test` entirely.
+A smoke-test failure fails the PR workflow run but does not block or undo the preview deployment.
+
+`openapi/` branches skip `build-test` and `smoke-tests` entirely.
 
 ### On push to `main`
 
