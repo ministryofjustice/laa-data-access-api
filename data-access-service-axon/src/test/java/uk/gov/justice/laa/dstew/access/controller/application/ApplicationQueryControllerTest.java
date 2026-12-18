@@ -79,7 +79,7 @@ class ApplicationQueryControllerTest {
         .isInstanceOf(ResourceNotFoundException.class);
 
     verify(applicationQueryUseCase).getApplicationDetail(applicationId);
-    verify(applicationQueryUseCase, never()).getDraft(applicationId);
+    verify(applicationQueryUseCase, never()).getVersionedDraft(applicationId);
   }
 
   @Test
@@ -105,7 +105,7 @@ class ApplicationQueryControllerTest {
 
     assertThat(response.getBody()).isSameAs(expectedResponse);
     verify(applicationQueryUseCase).getApplicationDetail(applicationId);
-    verify(applicationQueryUseCase, never()).getDraft(applicationId);
+    verify(applicationQueryUseCase, never()).getVersionedDraft(applicationId);
     verify(responseMapper)
         .toResponse(application, linkedGroup, priorAuthorities, linkedMemberDetails);
   }

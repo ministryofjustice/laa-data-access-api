@@ -90,23 +90,14 @@ public class ApplicationQueryUseCase {
     return detail;
   }
 
-  /** Loads an open draft directly from its event stream. */
-  public ApplicationDraftResult getDraft(UUID id) {
-    return loadDraft(id, false);
-  }
-
   /** Loads an open versioned draft directly from its event stream. */
   public ApplicationDraftResult getVersionedDraft(UUID id) {
-    return loadDraft(id, true);
-  }
-
-  private ApplicationDraftResult loadDraft(UUID id, boolean versionedOnly) {
     if (!SecurityHelper.getScopes().contains(SecurityHelper.ACCESS_AS_PROVIDER)) {
       return ApplicationDraftResult.NONE;
     }
     return queryGateway
         .query(
-            new FindApplicationDraftQuery(id, accessPolicyProvider.resolve(), versionedOnly),
+            new FindApplicationDraftQuery(id, accessPolicyProvider.resolve(), true),
             ApplicationDraftResult.class)
         .join();
   }
