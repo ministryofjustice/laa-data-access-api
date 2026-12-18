@@ -12,10 +12,7 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftContent;
 import uk.gov.justice.laa.dstew.access.eventcontent.ContentErasedException;
-import uk.gov.justice.laa.dstew.access.exception.ApplicationDraftSubmittedConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
-import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
-import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 
 final class ApplicationCommandHandlerSupport {
@@ -47,24 +44,6 @@ final class ApplicationCommandHandlerSupport {
       throw new ValidationException(
           List.of("Documents can only be uploaded to an application draft"));
     }
-  }
-
-  static ApplicationDraftContent requireDraftForDocumentWrite(
-      ApplicationAggregate application,
-      UUID applicationId,
-      AuthenticatedCaller caller,
-      OfficeCodeWriteAccessPolicy accessPolicy) {
-    requireApplicationExists(application, applicationId);
-    var state = application.getState();
-    accessPolicy.requireProviderOfficeCodeWriteAccess(state.getOfficeCode(), caller);
-    if (!state.isVersionedDraft()) {
-      throw new ResourceNotFoundException(
-          "No application draft found with Application ID: " + applicationId);
-    }
-    if (state.isSubmissionRecorded()) {
-      throw new ApplicationDraftSubmittedConflictException(applicationId);
-    }
-    return requireDraft(application, applicationId);
   }
 
   /**

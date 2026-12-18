@@ -6,6 +6,8 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.command.RetryingCommandDispatcher;
+import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
+import uk.gov.justice.laa.dstew.access.document.DocumentFileSuffix;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
 import uk.gov.justice.laa.dstew.access.security.AllowApiCaseworker;
 import uk.gov.justice.laa.dstew.access.security.AuthenticatedCaller;
@@ -24,18 +26,21 @@ public class DeleteApplicationDraftDocumentV1UseCase {
   /** Removes the evidence and attempts cleanup only when this request committed the deletion. */
   @AllowApiCaseworker
   public void execute(UUID applicationId, UUID documentId, AuthenticatedCaller caller) {
-    String fileId =
+    EvidenceDocument evidence =
         dispatcher.dispatch(
             new DeleteApplicationDraftDocumentV1Command(
                 applicationId, documentId, Instant.now(clock), caller),
-            String.class);
-    if (fileId == null) {
+            EvidenceDocument.class);
+    if (evidence == null) {
       return;
     }
 
     String failure = "SDS did not confirm document cleanup";
     try {
-      if (confirmed(sdsService.deleteDraftEvidenceFile(applicationId, fileId), fileId)) {
+      if (confirmed(
+          sdsService.deleteEvidenceFile(applicationId, documentId, evidence.storageFilename()),
+          documentId,
+          evidence.storageFilename())) {
         return;
       }
     } catch (RuntimeException exception) {
@@ -48,7 +53,9 @@ public class DeleteApplicationDraftDocumentV1UseCase {
         new IllegalStateException(failure));
   }
 
-  private static boolean confirmed(SdsDeleteResult result, String fileId) {
+  private static boolean confirmed(
+      SdsDeleteResult result, UUID documentId, String originalFileName) {
+    String fileId = documentId + DocumentFileSuffix.fromFilename(originalFileName);
     if (result == null || result.results() == null || result.results().size() != 1) {
       return false;
     }

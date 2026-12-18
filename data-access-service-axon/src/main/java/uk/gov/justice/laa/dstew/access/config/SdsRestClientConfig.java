@@ -7,16 +7,12 @@ import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.convert.DurationStyle;
-import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
-import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpRequest;
 import org.springframework.http.client.ClientHttpRequestExecution;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.http.client.ClientHttpResponse;
-import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.web.client.OAuth2ClientHttpRequestInterceptor;
 import org.springframework.web.client.RestClient;
@@ -44,37 +40,6 @@ public class SdsRestClientConfig {
         .baseUrl(sdsApiUrl)
         .requestInterceptor(new SdsLoggingInterceptor())
         .requestInterceptor(oauth2Interceptor)
-        .build();
-  }
-
-  @Bean(defaultCandidate = false)
-  HttpComponentsClientHttpRequestFactory draftCleanupRequestFactory(
-      HttpClientSettings settings,
-      @Value("${app.sds-api.draft-cleanup-timeout:2s}") String configuredTimeout) {
-    var timeout = DurationStyle.detectAndParse(configuredTimeout);
-    if (timeout.toMillis() < 1) {
-      throw new IllegalArgumentException("SDS draft cleanup timeout must be at least 1 ms");
-    }
-    var factory =
-        ClientHttpRequestFactoryBuilder.httpComponents()
-            .withHttpClientCustomizer(
-                builder -> builder.disableAutomaticRetries().disableRedirectHandling())
-            .build(settings.withTimeouts(timeout, timeout));
-    factory.setConnectionRequestTimeout(timeout);
-    return factory;
-  }
-
-  @Bean(defaultCandidate = false)
-  RestClient sdsDraftCleanupRestClient(
-      @Qualifier("sdsRestClient") RestClient sdsRestClient,
-      @Qualifier("draftCleanupRequestFactory")
-          HttpComponentsClientHttpRequestFactory requestFactory) {
-    return sdsRestClient
-        .mutate()
-        .requestFactory(requestFactory)
-        // The use case reports failure without upstream exception messages or request keys.
-        .requestInterceptors(
-            interceptors -> interceptors.removeIf(SdsLoggingInterceptor.class::isInstance))
         .build();
   }
 

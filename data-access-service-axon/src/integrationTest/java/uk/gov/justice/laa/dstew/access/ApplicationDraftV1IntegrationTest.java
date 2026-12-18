@@ -2268,10 +2268,11 @@ class ApplicationDraftV1IntegrationTest {
       documentId = uploadEvidenceForDeletion(id);
     }
     String key = documentId + ".PdF";
+    String storageFilename = historicalUpload ? "evidence.PdF" : key;
     when(sdsService.getEvidenceFile(
             applicationId, documentId, historicalUpload ? "evidence.PdF" : key))
         .thenReturn(new ByteArrayResource(DRAFT_DELETE_EVIDENCE_BYTES));
-    when(sdsService.deleteDraftEvidenceFile(applicationId, key))
+    when(sdsService.deleteEvidenceFile(applicationId, documentId, storageFilename))
         .thenAnswer(
             invocation -> {
               assertThat(deletionEvents(id)).hasSize(1);
@@ -2284,7 +2285,7 @@ class ApplicationDraftV1IntegrationTest {
     var deleted = deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER);
     assertThat(deleted.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     assertThat(deleted.getBody()).isNull();
-    verify(sdsService).deleteDraftEvidenceFile(applicationId, key);
+    verify(sdsService).deleteEvidenceFile(applicationId, documentId, storageFilename);
     verifyNoMoreInteractions(sdsService);
     verifyNoInteractions(errorReporter);
     clearInvocations(sdsService);
@@ -2352,7 +2353,7 @@ class ApplicationDraftV1IntegrationTest {
     verifyNoInteractions(sdsService);
 
     String key = documentId + ".PdF";
-    when(sdsService.deleteDraftEvidenceFile(UUID.fromString(id), key))
+    when(sdsService.deleteEvidenceFile(UUID.fromString(id), documentId, key))
         .thenReturn(new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion(key, 204))));
     HttpHeaders textAccept = headers(TestJwtDecoderConfig.BOTH_SCOPES_BEARER_TOKEN);
     textAccept.setAccept(List.of(MediaType.TEXT_PLAIN));
@@ -2370,7 +2371,7 @@ class ApplicationDraftV1IntegrationTest {
                     String.class)
                 .getStatusCode())
         .isEqualTo(HttpStatus.NO_CONTENT);
-    verify(sdsService).deleteDraftEvidenceFile(UUID.fromString(id), key);
+    verify(sdsService).deleteEvidenceFile(UUID.fromString(id), documentId, key);
     verifyNoMoreInteractions(sdsService);
   }
 
@@ -2410,7 +2411,7 @@ class ApplicationDraftV1IntegrationTest {
     UUID applicationId = UUID.fromString(id);
     UUID documentId = uploadEvidenceForDeletion(id);
     String key = documentId + ".PdF";
-    when(sdsService.deleteDraftEvidenceFile(applicationId, key))
+    when(sdsService.deleteEvidenceFile(applicationId, documentId, key))
         .thenAnswer(
             invocation ->
                 switch (failure) {
@@ -2451,7 +2452,7 @@ class ApplicationDraftV1IntegrationTest {
         .isEqualTo(HttpStatus.NOT_FOUND);
     assertThat(applicationDataStore.get(applicationId, 0L).documentFilenames()).isEmpty();
     assertThat(deletionEvents(id)).hasSize(1);
-    verify(sdsService).deleteDraftEvidenceFile(applicationId, key);
+    verify(sdsService).deleteEvidenceFile(applicationId, documentId, key);
     verifyNoMoreInteractions(sdsService);
   }
 
@@ -2464,7 +2465,7 @@ class ApplicationDraftV1IntegrationTest {
     String key = documentId + ".PdF";
     when(sdsService.getEvidenceFile(applicationId, documentId, key))
         .thenReturn(new ByteArrayResource(DRAFT_DELETE_EVIDENCE_BYTES));
-    when(sdsService.deleteDraftEvidenceFile(applicationId, key))
+    when(sdsService.deleteEvidenceFile(applicationId, documentId, key))
         .thenReturn(new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion(key, 204))));
     clearInvocations(sdsService);
 
@@ -2522,7 +2523,7 @@ class ApplicationDraftV1IntegrationTest {
     var filenames = applicationDataStore.get(applicationId, 0L).documentFilenames();
     if (deleteFirst) {
       assertThat(filenames).isEmpty();
-      verify(sdsService).deleteDraftEvidenceFile(applicationId, key);
+      verify(sdsService).deleteEvidenceFile(applicationId, documentId, key);
       assertThat(deletionEvents(id)).hasSize(1);
     } else {
       assertThat(filenames).containsExactly(Map.entry(documentId, "evidence.PdF"));
@@ -2564,7 +2565,7 @@ class ApplicationDraftV1IntegrationTest {
     UUID applicationId = UUID.fromString(id);
     UUID documentId = uploadEvidenceForDeletion(id);
     String key = documentId + ".PdF";
-    when(sdsService.deleteDraftEvidenceFile(applicationId, key))
+    when(sdsService.deleteEvidenceFile(applicationId, documentId, key))
         .thenReturn(new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion(key, 204))));
     clearInvocations(sdsService);
 
@@ -2606,7 +2607,7 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(downloadEvidenceForDeletion(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
         .isEqualTo(HttpStatus.NOT_FOUND);
     assertThat(delete.get().getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-    verify(sdsService).deleteDraftEvidenceFile(applicationId, key);
+    verify(sdsService).deleteEvidenceFile(applicationId, documentId, key);
     verifyNoMoreInteractions(sdsService);
     assertThat(
             objectMapper
@@ -2679,11 +2680,11 @@ class ApplicationDraftV1IntegrationTest {
     Instant uploadedAt = Instant.parse("2099-01-01T00:00:00Z");
     commandGateway.sendAndWait(new DraftUploadWithoutSuffix(applicationId, documentId, uploadedAt));
     String key = documentId + ".PdF";
-    when(sdsService.deleteDraftEvidenceFile(applicationId, key))
+    when(sdsService.deleteEvidenceFile(applicationId, documentId, "evidence.PdF"))
         .thenReturn(new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion(key, 204))));
     assertThat(deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
         .isEqualTo(HttpStatus.NO_CONTENT);
-    verify(sdsService).deleteDraftEvidenceFile(applicationId, key);
+    verify(sdsService).deleteEvidenceFile(applicationId, documentId, "evidence.PdF");
     clearInvocations(sdsService);
 
     awaitProjectedDeletion(applicationId, documentId, uploadedAt);
@@ -2821,19 +2822,12 @@ class ApplicationDraftV1IntegrationTest {
     assertThat(responses.path("204").has("content")).isFalse();
     var patch =
         paths.path("/api/v1/applications/{applicationId}/documents/{documentId}").path("patch");
+    for (String code : List.of("200", "400", "401", "403", "404", "409", "500")) {
+      assertThat(patch.path("responses").has(code)).as("PATCH response %s", code).isTrue();
+    }
     assertThat(patch.at("/responses/200/content").size()).isEqualTo(1);
     assertResponseSchema(
         openApi, patch, "200", "application~1json", "UpdateApplicationDraftDocumentTypeV1Response");
-    for (var mutation : List.of(operation, patch)) {
-      for (String code : List.of("401", "403", "404", "409", "500")) {
-        assertResponseSchema(openApi, mutation, code, "application~1problem+json", "ApiProblem");
-        assertThat(mutation.at("/responses/" + code + "/content").size()).isEqualTo(1);
-      }
-      assertResponseSchema(openApi, mutation, "400", "application~1json", "MvcBadRequest");
-    }
-    assertResponseSchema(openApi, patch, "400", "application~1problem+json", "ValidationProblem");
-    assertThat(openApi.at("/components/schemas/ValidationProblem/allOf/0/$ref").asText())
-        .isEqualTo("#/components/schemas/ApiProblem");
     assertThat(operation.path("parameters"))
         .anySatisfy(
             parameter -> {

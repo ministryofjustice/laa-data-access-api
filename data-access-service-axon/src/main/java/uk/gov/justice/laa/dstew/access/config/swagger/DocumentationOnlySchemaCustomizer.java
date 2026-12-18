@@ -5,14 +5,11 @@ import io.swagger.v3.core.util.Yaml31;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.media.Schema;
-import io.swagger.v3.oas.models.responses.ApiResponse;
-import io.swagger.v3.oas.models.responses.ApiResponses;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springdoc.core.customizers.OpenApiCustomizer;
@@ -23,8 +20,7 @@ import tools.jackson.databind.JsonNode;
 /**
  * Publishes schemas from the bundled source specification when springdoc omits them or flattens
  * their discriminator-based oneOf structure. This copies documentation-only schemas and preserves
- * discriminated unions and their variants exactly as written in the source spec. Operations can
- * also publish bundled responses where generated annotations cannot represent their media types.
+ * discriminated unions and their variants exactly as written in the source spec.
  */
 @Slf4j
 @Component
@@ -60,15 +56,15 @@ public class DocumentationOnlySchemaCustomizer implements OpenApiCustomizer {
       openApi.setComponents(new Components());
     }
     Components components = openApi.getComponents();
-    var sourceSchemas = new HashSet<>(contractUnionSchemas);
-    sourceSchemas.addAll(publishBundledResponses(openApi, spec));
 
     var pending = new ArrayDeque<String>();
     specSchemas
         .propertyNames()
         .forEach(
             name -> {
-              if (!referencedByOperations.contains(name) || sourceSchemas.contains(name)) {
+              if (!referencedByOperations.contains(name)) {
+                pending.add(name);
+              } else if (contractUnionSchemas.contains(name)) {
                 pending.add(name);
               }
             });
@@ -80,47 +76,12 @@ public class DocumentationOnlySchemaCustomizer implements OpenApiCustomizer {
       if (!visited.add(name) || schemaNode == null) {
         continue;
       }
-      if (hasSchema(components, name) && !sourceSchemas.contains(name)) {
+      if (hasSchema(components, name) && !contractUnionSchemas.contains(name)) {
         continue;
       }
       components.addSchemas(name, toSchema(schemaNode));
       pending.addAll(schemaNames(refsIn(schemaNode)));
     }
-  }
-
-  private static Set<String> publishBundledResponses(OpenAPI openApi, JsonNode spec) {
-    Set<String> schemas = new HashSet<>();
-    if (openApi.getPaths() == null) {
-      return schemas;
-    }
-    for (var path : openApi.getPaths().entrySet()) {
-      var sourcePath = spec.path("paths").path(path.getKey());
-      for (var operation : path.getValue().readOperationsMap().entrySet()) {
-        var source = sourcePath.path(operation.getKey().name().toLowerCase(Locale.ROOT));
-        if (!source.path("x-publish-bundled-responses").asBoolean()) {
-          continue;
-        }
-        var responses = new ApiResponses();
-        source
-            .path("responses")
-            .fields()
-            .forEachRemaining(
-                response -> {
-                  var node = response.getValue();
-                  var reference = node.path("$ref").asText();
-                  if (reference.startsWith("#/components/responses/")) {
-                    node = spec.at(reference.substring(1));
-                  }
-                  responses.addApiResponse(
-                      response.getKey(), Json31.mapper().convertValue(node, ApiResponse.class));
-                  if (response.getKey().startsWith("4") || response.getKey().startsWith("5")) {
-                    schemas.addAll(schemaNames(refsIn(node)));
-                  }
-                });
-        operation.getValue().setResponses(responses);
-      }
-    }
-    return schemas;
   }
 
   private static Schema<?> toSchema(JsonNode schemaNode) {

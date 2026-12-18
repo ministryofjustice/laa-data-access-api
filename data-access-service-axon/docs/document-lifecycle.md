@@ -61,12 +61,11 @@ and list projections retain their existing freshness. The corrected type is eras
 Replaying after erasure does not recover the corrected type or fall back to the old type.
 Replay does not repeat file cleanup.
 
-After DELETE commits, the API attempts to remove the exact SDS object once. It does not follow
-redirects or retry. Confirmed absence counts as success. The
-`app.sds-api.draft-cleanup-timeout` setting defaults to `2s` and applies to this SDS client's
-connection acquisition, connect and response timeouts. It does not change upload, download or
-Prior Authority client settings. Timeouts and unconfirmed results are reported with the
-Application and document IDs, without the storage key. `204` confirms logical removal, not
+After DELETE commits, the API makes one application-level call through the existing
+`SdsService.deleteFiles` path to remove the exact SDS object. Confirmed absence counts as success.
+Timeouts or unconfirmed results are reported with the Application and document IDs, without the
+storage key. Transport retry and timeout behaviour is governed by the existing SDS client
+configuration and is not a separate draft-cleanup guarantee. `204` confirms logical removal, not
 physical erasure. A download already in progress can finish.
 
 ## Prior Authority concurrency and retries

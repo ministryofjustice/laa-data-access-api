@@ -47,7 +47,6 @@ public class SdsService {
   private static final String PATH_SEPARATOR = "/";
 
   private final RestClient sdsRestClient;
-  private final RestClient sdsDraftCleanupRestClient;
 
   private final SdsUploadResponseHandler sdsUploadResponseHandler;
 
@@ -56,14 +55,12 @@ public class SdsService {
   @Value("${app.sds-api.bucket-name}")
   private String bucketName;
 
-  /** Uses a separate no-retry client for draft cleanup while preserving legacy SDS calls. */
+  /** Creates the SDS adapter with its client and upload response handler. */
   public SdsService(
       @Qualifier("sdsRestClient") RestClient sdsRestClient,
-      @Qualifier("sdsDraftCleanupRestClient") RestClient sdsDraftCleanupRestClient,
       SdsUploadResponseHandler sdsUploadResponseHandler,
       ObjectMapper objectMapper) {
     this.sdsRestClient = sdsRestClient;
-    this.sdsDraftCleanupRestClient = sdsDraftCleanupRestClient;
     this.sdsUploadResponseHandler = sdsUploadResponseHandler;
     this.objectMapper = objectMapper;
   }
@@ -211,11 +208,6 @@ public class SdsService {
     return deleteFiles(folderId, List.of(evidenceFileName(documentId, originalFileName)));
   }
 
-  /** Attempts cleanup of one removed draft document without transport retries. */
-  public SdsDeleteResult deleteDraftEvidenceFile(UUID applicationId, String fileId) {
-    return requestFileDeletion(sdsDraftCleanupRestClient, applicationId, List.of(fileId));
-  }
-
   /**
    * Delete files from the SDS service.
    *
@@ -276,7 +268,7 @@ public class SdsService {
   }
 
   private String evidenceFileName(UUID documentId, String originalFileName) {
-    return DocumentFileSuffix.storageFileId(documentId, originalFileName);
+    return documentId + DocumentFileSuffix.fromFilename(originalFileName);
   }
 
   private MultipartBodyBuilder buildMultipartBody(

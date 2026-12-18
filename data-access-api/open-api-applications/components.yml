@@ -1,12 +1,4 @@
 components:
-  responses:
-    DraftDocumentMutationConflict:
-      description: Application already submitted or concurrent write conflict
-      content:
-        application/problem+json:
-          schema:
-            $ref: "../open-api-common/components.yml#/components/schemas/ApiProblem"
-
   schemas:
     ApplicationSortBy:
       type: string

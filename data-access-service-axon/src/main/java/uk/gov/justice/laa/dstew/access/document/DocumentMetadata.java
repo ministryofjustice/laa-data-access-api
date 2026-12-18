@@ -40,14 +40,4 @@ public record DocumentMetadata(
         deleted,
         null);
   }
-
-  /** Applies a classification change only to the matching active document. */
-  public DocumentMetadata updateTypeIfActive(UUID targetId, @Nullable String updatedType) {
-    return documentId.equals(targetId) && !deleted ? withDocumentType(updatedType) : this;
-  }
-
-  /** Marks this document deleted only if it matches the deletion target. */
-  public DocumentMetadata deleteIfMatching(UUID targetId) {
-    return documentId.equals(targetId) ? withDeleted(true) : this;
-  }
 }

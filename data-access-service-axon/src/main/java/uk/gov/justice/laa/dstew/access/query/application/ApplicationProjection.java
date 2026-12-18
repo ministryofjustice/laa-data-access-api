@@ -383,7 +383,11 @@ public class ApplicationProjection {
                         "Application not found for document deletion: " + event.applicationId()));
     application.setUploadedDocuments(
         application.getUploadedDocuments().stream()
-            .map(document -> document.deleteIfMatching(event.documentId()))
+            .map(
+                document ->
+                    document.documentId().equals(event.documentId())
+                        ? document.withDeleted(true)
+                        : document)
             .toList());
     advanceDocumentModifiedAt(application, event.occurredAt());
     applicationReadRepository.save(application);
@@ -402,7 +406,11 @@ public class ApplicationProjection {
                             + event.applicationId()));
     application.setUploadedDocuments(
         application.getUploadedDocuments().stream()
-            .map(document -> document.updateTypeIfActive(event.documentId(), event.documentType()))
+            .map(
+                document ->
+                    document.documentId().equals(event.documentId()) && !document.deleted()
+                        ? document.withDocumentType(event.documentType())
+                        : document)
             .toList());
     advanceDocumentModifiedAt(application, event.occurredAt());
     applicationReadRepository.save(application);
