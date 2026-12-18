@@ -23,6 +23,7 @@ public class TestJwtDecoderConfig {
   public static final String BEARER_TOKEN = "test-caseworker-token";
   public static final String OTHER_BEARER_TOKEN = "other-test-caseworker-token";
   public static final String OFFICE_A_BEARER_TOKEN = "office-a-caseworker-token";
+  public static final String PADDED_OFFICE_A_BEARER_TOKEN = "padded-office-a-caseworker-token";
   public static final String OFFICE_A_AND_B_BEARER_TOKEN = "office-a-and-b-caseworker-token";
   public static final String OFFICE_C_BEARER_TOKEN = "office-c-caseworker-token";
   public static final String NO_ACCOUNTS_BEARER_TOKEN = "no-accounts-caseworker-token";
@@ -126,6 +127,7 @@ public class TestJwtDecoderConfig {
             null,
             Map.of()),
         providerToken(OFFICE_A_BEARER_TOKEN, List.of(TEST_LAA_ACCOUNTS.getFirst())),
+        providerToken(PADDED_OFFICE_A_BEARER_TOKEN, List.of(" 1A001B ", " ")),
         providerToken(OFFICE_A_AND_B_BEARER_TOKEN, TEST_LAA_ACCOUNTS),
         providerToken(OFFICE_C_BEARER_TOKEN, List.of("3C003D")),
         providerToken(NO_ACCOUNTS_BEARER_TOKEN, List.of()));

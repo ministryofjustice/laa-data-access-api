@@ -11,6 +11,7 @@ import uk.gov.justice.laa.dstew.access.command.application.draft.DraftDocumentRe
 import uk.gov.justice.laa.dstew.access.command.application.draft.FindDraftDocumentQuery;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
+import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadAccessPolicyProvider;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationDocumentQuery;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.EvidenceDocumentDownload;
 import uk.gov.justice.laa.dstew.access.security.EffectiveAuthorizationProvider;
@@ -24,15 +25,18 @@ public class DownloadApplicationDocumentUseCase {
   private final QueryGateway queryGateway;
   private final SdsService sdsService;
   private final EffectiveAuthorizationProvider authorization;
+  private final ApplicationReadAccessPolicyProvider readAccessPolicyProvider;
 
-  /** Creates the use case with projection and SDS dependencies. */
+  /** Creates the use case with query, SDS and access policy dependencies. */
   public DownloadApplicationDocumentUseCase(
       QueryGateway queryGateway,
       SdsService sdsService,
-      @Qualifier("entra") EffectiveAuthorizationProvider authorization) {
+      @Qualifier("entra") EffectiveAuthorizationProvider authorization,
+      ApplicationReadAccessPolicyProvider readAccessPolicyProvider) {
     this.queryGateway = queryGateway;
     this.sdsService = sdsService;
     this.authorization = authorization;
+    this.readAccessPolicyProvider = readAccessPolicyProvider;
   }
 
   /** Retrieves document metadata and content when the document belongs to the Application. */
@@ -47,8 +51,7 @@ public class DownloadApplicationDocumentUseCase {
       if (!SecurityHelper.getScopes().contains(ACCESS_AS_PROVIDER)
           || officeCode == null
           || officeCode.isBlank()
-          || SecurityHelper.getLaaAccounts().stream()
-              .noneMatch(account -> account.trim().equals(officeCode.trim()))) {
+          || !readAccessPolicyProvider.resolve().permitsOfficeCode(officeCode.trim())) {
         throw new ResourceNotFoundException(
             "No document found with ID: %s for application: %s"
                 .formatted(documentId, applicationId));

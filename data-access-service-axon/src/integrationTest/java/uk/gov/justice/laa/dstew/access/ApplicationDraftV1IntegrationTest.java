@@ -43,6 +43,7 @@ import org.axonframework.modelling.annotation.TargetEntityId;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -1591,7 +1592,7 @@ class ApplicationDraftV1IntegrationTest {
   }
 
   @Test
-  void draftDocumentDownloadDeniesOtherOfficesBeforeReadingSds() {
+  void versionedDraftDetailDownloadAndSaveAgreeOnProviderOfficeEntitlement() {
     ResponseEntity<String> created = create(Map.of(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
     when(sdsService.saveEvidenceFile(any(), any(), any()))
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
@@ -1617,6 +1618,8 @@ class ApplicationDraftV1IntegrationTest {
     when(sdsService.getEvidenceFile(UUID.fromString(id), documentId, documentId + ".PDF"))
         .thenReturn(new ByteArrayResource("%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8)));
     clearInvocations(sdsService);
+    URI draftUri = created.getHeaders().getLocation();
+    var draftUpdate = Map.of("version", 0, "applicationContent", Map.of("incomplete", true));
 
     for (String token :
         List.of(
@@ -1624,6 +1627,10 @@ class ApplicationDraftV1IntegrationTest {
             TestJwtDecoderConfig.NO_ACCOUNTS_BEARER_TOKEN,
             TestJwtDecoderConfig.OFFICE_A_USER_BEARER_TOKEN,
             TestJwtDecoderConfig.OFFICE_C_BOTH_SCOPES_BEARER_TOKEN)) {
+      assertThat(get(draftUri, token).getStatusCode()).as(token).isEqualTo(HttpStatus.NOT_FOUND);
+      assertThat(update(id, draftUpdate, token).getStatusCode())
+          .as(token)
+          .isEqualTo(HttpStatus.FORBIDDEN);
       ResponseEntity<byte[]> download =
           restTemplate.exchange(
               documentsUrl + "/" + documentId,
@@ -1636,7 +1643,8 @@ class ApplicationDraftV1IntegrationTest {
     for (String token :
         List.of(
             TestJwtDecoderConfig.OFFICE_A_PROVIDER_WITHOUT_ROLE_BEARER_TOKEN,
-            TestJwtDecoderConfig.BOTH_SCOPES_BEARER_TOKEN)) {
+            TestJwtDecoderConfig.BOTH_SCOPES_BEARER_TOKEN,
+            TestJwtDecoderConfig.PADDED_OFFICE_A_BEARER_TOKEN)) {
       ResponseEntity<byte[]> download =
           restTemplate.exchange(
               documentsUrl + "/" + documentId,
@@ -1647,13 +1655,17 @@ class ApplicationDraftV1IntegrationTest {
       assertThat(download.getBody())
           .containsExactly("%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8));
     }
+    String paddedOfficeToken = TestJwtDecoderConfig.PADDED_OFFICE_A_BEARER_TOKEN;
+    assertThat(get(draftUri, paddedOfficeToken).getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(update(id, draftUpdate, paddedOfficeToken).getStatusCode()).isEqualTo(HttpStatus.OK);
   }
 
   @ParameterizedTest
-  @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
-  void legacyDraftEvidenceRequiresRecordedMatchingOffice(boolean hasOwner) {
+  @NullSource
+  @ValueSource(strings = {"1A001B", " 1A001B "})
+  void legacyDraftEvidenceRequiresRecordedMatchingOffice(String officeCode) {
     UUID id = UUID.randomUUID();
-    commandGateway.sendAndWait(new HistoricalDraftCommand(id, hasOwner ? "1A001B" : null, null));
+    commandGateway.sendAndWait(new HistoricalDraftCommand(id, officeCode, null));
     when(sdsService.saveEvidenceFile(any(), any(), any()))
         .thenReturn(new SdsUploadResult(null, null, "checksum"));
     byte[] content = "%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8);
@@ -1673,7 +1685,7 @@ class ApplicationDraftV1IntegrationTest {
     String documentsUrl = "http://localhost:" + port + "/api/v0/applications/" + id + "/documents";
     ResponseEntity<String> upload =
         restTemplate.postForEntity(documentsUrl, new HttpEntity<>(body, multipart), String.class);
-    if (!hasOwner) {
+    if (officeCode == null) {
       assertThat(upload.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
       verifyNoInteractions(sdsService);
       return;
@@ -1687,7 +1699,9 @@ class ApplicationDraftV1IntegrationTest {
     for (String token :
         List.of(
             TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN,
-            TestJwtDecoderConfig.OFFICE_A_USER_BEARER_TOKEN)) {
+            TestJwtDecoderConfig.OFFICE_A_USER_BEARER_TOKEN,
+            TestJwtDecoderConfig.OFFICE_C_BOTH_SCOPES_BEARER_TOKEN,
+            TestJwtDecoderConfig.NO_ACCOUNTS_BEARER_TOKEN)) {
       assertThat(
               restTemplate
                   .exchange(
@@ -1706,12 +1720,8 @@ class ApplicationDraftV1IntegrationTest {
             new HttpEntity<>(
                 headers(TestJwtDecoderConfig.OFFICE_A_PROVIDER_WITHOUT_ROLE_BEARER_TOKEN)),
             byte[].class);
-    assertThat(download.getStatusCode()).isEqualTo(hasOwner ? HttpStatus.OK : HttpStatus.NOT_FOUND);
-    if (hasOwner) {
-      assertThat(download.getBody()).containsExactly(content);
-    } else {
-      verifyNoInteractions(sdsService);
-    }
+    assertThat(download.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(download.getBody()).containsExactly(content);
   }
 
   @Test
