@@ -1,5 +1,12 @@
 # Application List Projection with Query-Time Rehydration
 
+> **Superseded for the list endpoint.** `GET /applications` now filters, counts, sorts and pages
+> on the per-aggregate read tables in the `data_access_read_model` schema, through `ApplicationListReadQuery`.
+> `ApplicationListIndexSpecification` and the list-index path of the `FindAllApplicationsQuery`
+> handler have been removed. `ApplicationListIndexProjection` still maintains
+> `application_list_index`, because application detail reads linked members' summary details from
+> it. This page describes the original design.
+
 ## Background
 
 The `GET /applications` endpoint supports paginated, filterable queries across all applications. Each application's rich content — client PII, proceedings, certificate, application content — is stored as a versioned JSONB payload in the `application_data` table, deliberately separated from the event log for GDPR reasons.
@@ -61,7 +68,7 @@ application query's linked-group lookup key. Application detail and list summari
 group through `application_current_state.linked_group_id`, fetch the group read model by its ID,
 and derive `isLead` from the group's current lead.
 
-### `ApplicationListIndexSpecification`
+### `ApplicationListIndexSpecification` (removed)
 
 A Spring Data JPA `Specification` factory that converts `FindAllApplicationsQuery` filter parameters into database predicates. A non-null `matterTypeCode` filter uses exact equality against the lead proceeding's `matter_type_code`; the display name is not used as a filter. The response exposes the raw lead-proceeding `matterType` and `matterTypeCode` pair, alongside the raw `categoryOfLaw` and `categoryOfLawCode`; display values are not guessed from a closed enum. The index stores the lead proceeding's matter-type display name separately from its code. Application `submitted_at` is event-derived and is the stable column used by submitted-date sorting. Client name filters use `lower()` to match their functional indexes.
 

@@ -1,9 +1,7 @@
 package uk.gov.justice.laa.dstew.access.query.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -13,12 +11,10 @@ import static uk.gov.justice.laa.dstew.access.testutils.ApplicationCreatedEventF
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,9 +23,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
@@ -51,13 +44,10 @@ import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemType;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
-import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
-import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexAccessPolicy;
-import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
-import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityReadRepository;
+import uk.gov.justice.laa.dstew.access.query.readmodel.ApplicationListReadQuery;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 
 @ExtendWith(MockitoExtension.class)
@@ -68,9 +58,7 @@ class ApplicationProjectionTest {
   @Mock private ApplicationDataStore applicationDataStore;
   @Mock private ApplicationListIndexReadRepository listIndexRepository;
   @Mock private PriorAuthorityReadRepository priorAuthorityReadRepository;
-  @Mock private ApplicationReadQueryGateway applicationReadQueryGateway;
-  @Mock private ApplicationCurrentStateAccessPolicy currentStateAccessPolicy;
-  @Mock private ApplicationListIndexAccessPolicy listIndexAccessPolicy;
+  @Mock private ApplicationListReadQuery listReadQuery;
   private ApplicationProjection projection;
 
   @BeforeEach
@@ -79,15 +67,13 @@ class ApplicationProjectionTest {
         new ApplicationProjection(
             applicationReadRepository,
             applicationDataStore,
-            applicationReadQueryGateway,
-            currentStateAccessPolicy,
-            listIndexAccessPolicy,
             new ApplicationReadModelAssembler(
                 applicationDataStore,
                 applicationReadRepository,
                 groupReadRepository,
                 listIndexRepository,
-                priorAuthorityReadRepository));
+                priorAuthorityReadRepository),
+            listReadQuery);
   }
 
   @Test
@@ -745,140 +731,6 @@ class ApplicationProjectionTest {
     verify(applicationReadRepository).save(existing);
   }
 
-  @Test
-  @SuppressWarnings("unchecked")
-  void givenIndexReturnsPage_whenFindAllApplicationsQuery_thenBatchLoadsBothSourcesAndAssembles() {
-    UUID appId = UUID.randomUUID();
-    ApplicationListIndexReadModel indexRow =
-        ApplicationListIndexReadModel.builder().applicationId(appId).build();
-
-    when(applicationReadQueryGateway.findApplicationIndexPage(any(), any(), any()))
-        .thenReturn(new PageImpl<>(List.of(indexRow)));
-
-    ApplicationReadModel state =
-        ApplicationReadModel.builder()
-            .applicationId(appId)
-            .applicationDataVersion(0L)
-            .modifiedAt(Instant.EPOCH)
-            .build();
-    when(applicationReadQueryGateway.findApplications(eq(List.of(appId)), any()))
-        .thenReturn(List.of(state));
-
-    ApplicationDataId dataId = new ApplicationDataId(appId, 0L);
-    ApplicationDataPayload payload = ApplicationDataPayload.from(applicationCreationDetails(appId));
-    when(applicationDataStore.getAll(List.of(dataId))).thenReturn(Map.of(dataId, payload));
-
-    when(groupReadRepository.findAllById(any())).thenReturn(List.of());
-
-    PriorAuthorityReadModel priorAuthority =
-        PriorAuthorityReadModel.builder()
-            .priorAuthorityId(UUID.randomUUID())
-            .applicationId(appId)
-            .status("DRAFT")
-            .createdAt(Instant.parse("2026-09-11T10:00:00Z"))
-            .build();
-    when(priorAuthorityReadRepository.findAllByApplicationIdIn(List.of(appId)))
-        .thenReturn(List.of(priorAuthority));
-
-    FindAllApplicationsResult result =
-        projection.handle(
-            new FindAllApplicationsQuery(null, null, null, null, null, null, null, null, 1, 20));
-
-    assertThat(result.applications()).hasSize(1);
-    assertThat(result.applications().getFirst().getApplicationId()).isEqualTo(appId);
-    assertThat(result.totalElements()).isEqualTo(1L);
-    assertThat(result.priorAuthoritiesByApplicationId())
-        .containsEntry(appId, List.of(priorAuthority));
-
-    // Verify batch loads — not per-row findById calls
-    verify(applicationReadQueryGateway).findApplications(eq(List.of(appId)), any());
-    verify(applicationDataStore).getAll(List.of(dataId));
-    verify(priorAuthorityReadRepository).findAllByApplicationIdIn(List.of(appId));
-  }
-
-  @Test
-  @SuppressWarnings("unchecked")
-  void givenEmptyIndexPage_whenFindAllApplicationsQuery_thenReturnsEmptyResult() {
-    when(applicationReadQueryGateway.findApplicationIndexPage(any(), any(), any()))
-        .thenReturn(new PageImpl<>(List.of()));
-    when(groupReadRepository.findAllById(any())).thenReturn(List.of());
-    when(priorAuthorityReadRepository.findAllByApplicationIdIn(List.of())).thenReturn(List.of());
-
-    FindAllApplicationsResult result =
-        projection.handle(
-            new FindAllApplicationsQuery(null, null, null, null, null, null, null, null, 1, 20));
-
-    assertThat(result.applications()).isEmpty();
-    assertThat(result.totalElements()).isZero();
-    assertThat(result.priorAuthoritiesByApplicationId()).isEmpty();
-    verify(priorAuthorityReadRepository).findAllByApplicationIdIn(List.of());
-  }
-
-  @Test
-  @SuppressWarnings("unchecked")
-  void givenTwoApplicationsOnPage_whenFindAllApplicationsQuery_thenPriorAuthoritiesStayIsolated() {
-    UUID applicationIdWithPriorAuthority = UUID.randomUUID();
-    UUID applicationIdWithout = UUID.randomUUID();
-
-    when(applicationReadQueryGateway.findApplicationIndexPage(any(), any(), any()))
-        .thenReturn(
-            new PageImpl<>(
-                List.of(
-                    ApplicationListIndexReadModel.builder()
-                        .applicationId(applicationIdWithPriorAuthority)
-                        .build(),
-                    ApplicationListIndexReadModel.builder()
-                        .applicationId(applicationIdWithout)
-                        .build())));
-
-    List<UUID> pageIds = List.of(applicationIdWithPriorAuthority, applicationIdWithout);
-    when(applicationReadQueryGateway.findApplications(eq(pageIds), any()))
-        .thenReturn(pageIds.stream().map(ApplicationProjectionTest::pageState).toList());
-
-    when(applicationDataStore.getAll(any()))
-        .thenReturn(
-            pageIds.stream()
-                .collect(
-                    Collectors.toMap(
-                        id -> new ApplicationDataId(id, 0L),
-                        id -> ApplicationDataPayload.from(applicationCreationDetails(id)))));
-
-    when(groupReadRepository.findAllById(any())).thenReturn(List.of());
-
-    PriorAuthorityReadModel priorAuthority =
-        PriorAuthorityReadModel.builder()
-            .priorAuthorityId(UUID.randomUUID())
-            .applicationId(applicationIdWithPriorAuthority)
-            .status("DRAFT")
-            .createdAt(Instant.parse("2026-09-11T10:00:00Z"))
-            .build();
-    when(priorAuthorityReadRepository.findAllByApplicationIdIn(pageIds))
-        .thenReturn(List.of(priorAuthority));
-
-    FindAllApplicationsResult result =
-        projection.handle(
-            new FindAllApplicationsQuery(null, null, null, null, null, null, null, null, 1, 20));
-
-    assertThat(result.applications()).hasSize(2);
-    assertThat(result.priorAuthoritiesByApplicationId())
-        .containsExactly(entry(applicationIdWithPriorAuthority, List.of(priorAuthority)));
-    assertThat(result.priorAuthoritiesByApplicationId()).doesNotContainKey(applicationIdWithout);
-
-    // Both page IDs must reach the repository in a single batch call, not one call per application
-    ArgumentCaptor<Collection<UUID>> captor = ArgumentCaptor.forClass(Collection.class);
-    verify(priorAuthorityReadRepository).findAllByApplicationIdIn(captor.capture());
-    assertThat(captor.getValue())
-        .containsExactlyInAnyOrder(applicationIdWithPriorAuthority, applicationIdWithout);
-  }
-
-  private static ApplicationReadModel pageState(UUID applicationId) {
-    return ApplicationReadModel.builder()
-        .applicationId(applicationId)
-        .applicationDataVersion(0L)
-        .modifiedAt(Instant.EPOCH)
-        .build();
-  }
-
   private ApplicationReadModel reconciliationReadModel(UUID applicationId, Instant submittedAt) {
     return ApplicationReadModel.builder()
         .applicationId(applicationId)
@@ -928,124 +780,6 @@ class ApplicationProjectionTest {
     when(applicationDataStore.getAll(any())).thenReturn(Map.of(dataId(app), data));
 
     StalledAssessments result = projection.handle(new FindStalledAssessmentsQuery(threshold));
-
-    assertThat(result.applications()).isEmpty();
-  }
-
-  @Test
-  @SuppressWarnings("unchecked")
-  void givenLastUpdatedSortAndDescOrder_whenFindAllQuery_thenPagedWithCorrectSort() {
-    ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
-    when(applicationReadQueryGateway.findApplicationIndexPage(
-            any(), pageableCaptor.capture(), any()))
-        .thenReturn(new PageImpl<>(List.of()));
-    when(groupReadRepository.findAllById(any())).thenReturn(List.of());
-
-    projection.handle(
-        new FindAllApplicationsQuery(
-            null, null, null, null, null, null, "LAST_UPDATED_DATE", "DESC", 1, 20));
-
-    Sort sort = pageableCaptor.getValue().getSort();
-    assertThat(sort.getOrderFor("modifiedAt")).isNotNull();
-    assertThat(sort.getOrderFor("modifiedAt").getDirection()).isEqualTo(Sort.Direction.DESC);
-  }
-
-  @Test
-  @SuppressWarnings("unchecked")
-  void givenSubmittedDateSort_whenFindAllQuery_thenUsesSubmittedAtIndexColumn() {
-    ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
-    when(applicationReadQueryGateway.findApplicationIndexPage(
-            any(), pageableCaptor.capture(), any()))
-        .thenReturn(new PageImpl<>(List.of()));
-    when(groupReadRepository.findAllById(any())).thenReturn(List.of());
-
-    projection.handle(
-        new FindAllApplicationsQuery(
-            null, null, null, null, null, null, "SUBMITTED_DATE", "ASC", 1, 20));
-
-    assertThat(pageableCaptor.getValue().getSort().getOrderFor("submittedAt")).isNotNull();
-  }
-
-  @Test
-  @SuppressWarnings("unchecked")
-  void givenApplicationWithGroupId_whenFindAllQuery_thenFetchesGroupAndMemberDetails() {
-    UUID appId = UUID.randomUUID();
-    UUID groupId = UUID.randomUUID();
-    ApplicationListIndexReadModel indexRow =
-        ApplicationListIndexReadModel.builder().applicationId(appId).build();
-    when(applicationReadQueryGateway.findApplicationIndexPage(any(), any(), any()))
-        .thenReturn(new PageImpl<>(List.of(indexRow)));
-
-    ApplicationReadModel state =
-        ApplicationReadModel.builder()
-            .applicationId(appId)
-            .applicationDataVersion(0L)
-            .linkedGroupId(groupId)
-            .modifiedAt(Instant.EPOCH)
-            .build();
-    when(applicationReadQueryGateway.findApplications(eq(List.of(appId)), any()))
-        .thenReturn(List.of(state));
-
-    ApplicationDataId dataId = new ApplicationDataId(appId, 0L);
-    ApplicationDataPayload payload = ApplicationDataPayload.from(applicationCreationDetails(appId));
-    when(applicationDataStore.getAll(List.of(dataId))).thenReturn(Map.of(dataId, payload));
-
-    ArgumentCaptor<List<UUID>> groupIdsCaptor = ArgumentCaptor.forClass(List.class);
-    LinkedApplicationGroupReadModel group =
-        LinkedApplicationGroupReadModel.builder()
-            .groupId(groupId)
-            .leadApplicationId(appId)
-            .memberIds(List.of(appId))
-            .build();
-    when(groupReadRepository.findAllById(groupIdsCaptor.capture())).thenReturn(List.of(group));
-    when(listIndexRepository.findAllById(List.of(appId)))
-        .thenReturn(
-            List.of(
-                ApplicationListIndexReadModel.builder()
-                    .applicationId(appId)
-                    .laaReference("LAA-123")
-                    .status("APPLICATION_SUBMITTED")
-                    .clientFirstName("Ada")
-                    .clientLastName("Lovelace")
-                    .build()));
-
-    FindAllApplicationsResult result =
-        projection.handle(
-            new FindAllApplicationsQuery(null, null, null, null, null, null, null, null, 1, 20));
-
-    assertThat(groupIdsCaptor.getValue()).containsExactly(groupId);
-    assertThat(result.groupsByGroupId()).containsEntry(groupId, group);
-    assertThat(result.linkedMemberDetails())
-        .containsExactly(
-            entry(
-                appId,
-                new LinkedApplicationMemberDetails(
-                    "LAA-123", "APPLICATION_SUBMITTED", "Ada", "Lovelace")));
-  }
-
-  @Test
-  @SuppressWarnings("unchecked")
-  void givenDataMissingForStateRow_whenFindAllQuery_thenExcludesFromResult() {
-    UUID appId = UUID.randomUUID();
-    ApplicationListIndexReadModel indexRow =
-        ApplicationListIndexReadModel.builder().applicationId(appId).build();
-    when(applicationReadQueryGateway.findApplicationIndexPage(any(), any(), any()))
-        .thenReturn(new PageImpl<>(List.of(indexRow)));
-
-    ApplicationReadModel state =
-        ApplicationReadModel.builder()
-            .applicationId(appId)
-            .applicationDataVersion(0L)
-            .modifiedAt(Instant.EPOCH)
-            .build();
-    when(applicationReadQueryGateway.findApplications(eq(List.of(appId)), any()))
-        .thenReturn(List.of(state));
-    when(applicationDataStore.getAll(any())).thenReturn(Map.of());
-    when(groupReadRepository.findAllById(any())).thenReturn(List.of());
-
-    FindAllApplicationsResult result =
-        projection.handle(
-            new FindAllApplicationsQuery(null, null, null, null, null, null, null, null, 1, 20));
 
     assertThat(result.applications()).isEmpty();
   }

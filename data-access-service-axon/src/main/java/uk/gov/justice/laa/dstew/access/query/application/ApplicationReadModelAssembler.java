@@ -44,8 +44,8 @@ public class ApplicationReadModelAssembler {
    * Builds a detached read model from a submitted Application's aggregate. Returns empty when the
    * aggregate is absent, still a draft, outside the caller's access, or its content is erased.
    *
-   * <p>Group events are not sourced by the Application aggregate, so the group link, and the latest
-   * change made only by group events, come from the current-state projection and can lag.
+   * <p>Group events are not sourced by the Application aggregate, so the group link comes from the
+   * current-state projection and can lag.
    */
   public Optional<ApplicationReadModel> fromAggregate(
       @Nullable ApplicationAggregate aggregate, ReadAccessScope accessScope) {
@@ -80,11 +80,7 @@ public class ApplicationReadModelAssembler {
             .assignmentVersion(state.getAssignmentVersion())
             .createdAt(toStoredPrecision(state.getCreatedAt()))
             .submittedAt(toStoredPrecision(state.getSubmittedAt()))
-            .modifiedAt(
-                toStoredPrecision(
-                    latest(
-                        state.getModifiedAt(),
-                        projected == null ? null : projected.getModifiedAt())))
+            .modifiedAt(toStoredPrecision(state.getModifiedAt()))
             .linkedGroupId(projected == null ? null : projected.getLinkedGroupId())
             .leadApplicationId(projected == null ? null : projected.getLeadApplicationId())
             .uploadedDocuments(List.copyOf(state.getUploadedDocuments()))
@@ -107,13 +103,6 @@ public class ApplicationReadModelAssembler {
    */
   private static @Nullable Instant toStoredPrecision(@Nullable Instant instant) {
     return instant == null ? null : instant.plusNanos(500).truncatedTo(ChronoUnit.MICROS);
-  }
-
-  private static @Nullable Instant latest(@Nullable Instant first, @Nullable Instant second) {
-    if (first == null) {
-      return second;
-    }
-    return second == null || first.isAfter(second) ? first : second;
   }
 
   /**

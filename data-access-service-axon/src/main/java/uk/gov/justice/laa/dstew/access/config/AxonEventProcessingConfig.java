@@ -16,6 +16,8 @@ import uk.gov.justice.laa.dstew.access.observability.ReportingErrorHandler;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationProjection;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityProjection;
 import uk.gov.justice.laa.dstew.access.query.lifecycle.LifecycleStreamProjection;
+import uk.gov.justice.laa.dstew.access.query.readmodel.ApplicationReadTable;
+import uk.gov.justice.laa.dstew.access.query.readmodel.LinkedGroupReadTable;
 
 /** Defines isolated processors for projections and synchronous command-side route updates. */
 @Configuration
@@ -69,6 +71,18 @@ public class AxonEventProcessingConfig {
   @Bean
   EventProcessorDefinition workListProjectionProcessor() {
     return pooledStreamingProcessor("work-list-projection");
+  }
+
+  /** Projects application aggregate state into the per-aggregate read table. */
+  @Bean
+  EventProcessorDefinition applicationReadTableProcessor() {
+    return pooledStreamingProcessor(ApplicationReadTable.PROCESSING_GROUP);
+  }
+
+  /** Projects linked-group aggregate state into the per-aggregate read tables. */
+  @Bean
+  EventProcessorDefinition linkedGroupReadTableProcessor() {
+    return pooledStreamingProcessor(LinkedGroupReadTable.PROCESSING_GROUP);
   }
 
   /** Keeps write-side application-group routes synchronous with group membership events. */

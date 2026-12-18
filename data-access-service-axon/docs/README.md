@@ -30,7 +30,7 @@ experience should follow the learning path below before using the documents as a
 | [Endpoint errors](endpoint-errors.md) | Public linked-application command conflict and validation responses |
 | [Events and sensitive data](events-and-sensitive-data.md) | Why events are thin, how `application_data` versions are connected to events, and what retention means |
 | [Projections and replay](projections-and-replay.md) | Which read models exist, how they are hydrated, and how reset/replay behaves |
-| [Application list projection — `ApplicationListIndexSpecification`](application-list-projection.md#applicationlistindexspecification) | Exact `matterTypeCode` filtering, raw lead-proceeding names and codes, and event-time sorting |
+| [Application list projection](application-list-projection.md) | The original list-index design, now superseded for the list endpoint by the `data_access_read_model` tables |
 | [Projection ownership and catch-up](projections-and-replay.md#processing-groups) | Which processor owns each new response field and why read fields require replay catch-up |
 | [Storage model](storage-model.md) | Which tables are authoritative or disposable and how their identifiers and versions relate |
 | [Document lifecycle](document-lifecycle.md) | Application and Prior Authority upload, document queries, type updates, deletion, and SDS key decisions |
