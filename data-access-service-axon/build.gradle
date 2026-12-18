@@ -145,6 +145,8 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    // Capped at 4 to match the 4-vCPU CI runner; JaCoCo appends every fork to test.exec.
+    maxParallelForks = Math.min(4, Runtime.runtime.availableProcessors())
     finalizedBy jacocoTestReport
 }
 
