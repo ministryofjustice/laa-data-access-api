@@ -23,7 +23,7 @@ import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedAppli
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityReadModel;
-import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityReadRepository;
+import uk.gov.justice.laa.dstew.access.query.readmodel.PriorAuthorityReadQuery;
 import uk.gov.justice.laa.dstew.access.query.utils.security.ReadAccessScope;
 
 /**
@@ -38,7 +38,7 @@ public class ApplicationReadModelAssembler {
   private final ApplicationReadRepository applicationReadRepository;
   private final LinkedApplicationGroupReadRepository groupReadRepository;
   private final ApplicationListIndexReadRepository listIndexRepository;
-  private final PriorAuthorityReadRepository priorAuthorityReadRepository;
+  private final PriorAuthorityReadQuery priorAuthorityReadQuery;
 
   /**
    * Builds a detached read model from a submitted Application's aggregate. Returns empty when the
@@ -150,8 +150,7 @@ public class ApplicationReadModelAssembler {
             ? null
             : groupReadRepository.findById(application.getLinkedGroupId()).orElse(null);
     List<PriorAuthorityReadModel> priorAuthorities =
-        priorAuthorityReadRepository.findAllByApplicationIdIn(
-            List.of(application.getApplicationId()));
+        priorAuthorityReadQuery.findByApplicationIds(List.of(application.getApplicationId()));
     return new ApplicationDetailResult(
         application,
         linkedGroup,
@@ -178,7 +177,7 @@ public class ApplicationReadModelAssembler {
       List<ApplicationReadModel> applications) {
     List<UUID> applicationIds =
         applications.stream().map(ApplicationReadModel::getApplicationId).toList();
-    return priorAuthorityReadRepository.findAllByApplicationIdIn(applicationIds).stream()
+    return priorAuthorityReadQuery.findByApplicationIds(applicationIds).stream()
         .collect(Collectors.groupingBy(PriorAuthorityReadModel::getApplicationId));
   }
 

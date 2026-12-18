@@ -136,18 +136,25 @@ class PriorAuthorityDraftIntegrationTest {
     assertThat(body.getSavedAt()).isNotNull();
 
     projectionAwaiter.awaitPriorAuthority(priorAuthorityId);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.prior_authority_current_state WHERE prior_authority_id = ?",
-                Integer.class,
-                priorAuthorityId))
-        .isEqualTo(1);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT office_code FROM axon.prior_authority_current_state WHERE prior_authority_id = ?",
-                String.class,
-                priorAuthorityId))
-        .isEqualTo("1A001B");
+    await()
+        .atMost(Duration.ofSeconds(15))
+        .untilAsserted(
+            () -> {
+              assertThat(
+                      jdbcTemplate.queryForObject(
+                          "SELECT COUNT(*) FROM data_access_read_model.prior_authority"
+                              + " WHERE prior_authority_id = ?",
+                          Integer.class,
+                          priorAuthorityId))
+                  .isEqualTo(1);
+              assertThat(
+                      jdbcTemplate.queryForObject(
+                          "SELECT office_code FROM data_access_read_model.prior_authority"
+                              + " WHERE prior_authority_id = ?",
+                          String.class,
+                          priorAuthorityId))
+                  .isEqualTo("1A001B");
+            });
 
     ResponseEntity<String> draftResponse =
         restTemplate.exchange(
@@ -618,7 +625,7 @@ class PriorAuthorityDraftIntegrationTest {
             () -> {
               assertThat(
                       jdbcTemplate.queryForObject(
-                          "SELECT status FROM axon.prior_authority_current_state"
+                          "SELECT status FROM data_access_read_model.prior_authority"
                               + " WHERE prior_authority_id = ?",
                           String.class,
                           priorAuthorityId))
@@ -1415,12 +1422,17 @@ class PriorAuthorityDraftIntegrationTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     assertThat(getPriorAuthority(priorAuthorityId).getStatus())
         .isEqualTo(PriorAuthorityResponse.StatusEnum.DRAFT);
-    assertThat(
-            jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM axon.prior_authority_current_state WHERE prior_authority_id = ?",
-                Integer.class,
-                priorAuthorityId))
-        .isEqualTo(1);
+    await()
+        .atMost(Duration.ofSeconds(15))
+        .untilAsserted(
+            () ->
+                assertThat(
+                        jdbcTemplate.queryForObject(
+                            "SELECT COUNT(*) FROM data_access_read_model.prior_authority"
+                                + " WHERE prior_authority_id = ?",
+                            Integer.class,
+                            priorAuthorityId))
+                    .isEqualTo(1));
     assertThat(
             jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM axon.prior_authority_data WHERE prior_authority_id = ?",

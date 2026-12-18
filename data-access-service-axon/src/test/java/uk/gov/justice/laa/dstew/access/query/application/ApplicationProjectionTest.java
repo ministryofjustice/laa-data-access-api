@@ -46,8 +46,8 @@ import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
-import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityReadRepository;
 import uk.gov.justice.laa.dstew.access.query.readmodel.ApplicationListReadQuery;
+import uk.gov.justice.laa.dstew.access.query.readmodel.PriorAuthorityReadQuery;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 
 @ExtendWith(MockitoExtension.class)
@@ -57,7 +57,7 @@ class ApplicationProjectionTest {
   @Mock private LinkedApplicationGroupReadRepository groupReadRepository;
   @Mock private ApplicationDataStore applicationDataStore;
   @Mock private ApplicationListIndexReadRepository listIndexRepository;
-  @Mock private PriorAuthorityReadRepository priorAuthorityReadRepository;
+  @Mock private PriorAuthorityReadQuery priorAuthorityReadQuery;
   @Mock private ApplicationListReadQuery listReadQuery;
   private ApplicationProjection projection;
 
@@ -72,7 +72,7 @@ class ApplicationProjectionTest {
                 applicationReadRepository,
                 groupReadRepository,
                 listIndexRepository,
-                priorAuthorityReadRepository),
+                priorAuthorityReadQuery),
             listReadQuery);
   }
 
