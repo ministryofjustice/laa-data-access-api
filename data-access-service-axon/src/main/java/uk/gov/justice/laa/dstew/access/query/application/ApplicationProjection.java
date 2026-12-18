@@ -26,6 +26,7 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.DecisionValue;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentDeletedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentTypeUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
@@ -56,9 +57,9 @@ import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationLi
  *
  * <p>Reads event content. It stores the potential duplicates from {@link ApplicationCreatedEvent};
  * the document type, size, content type, source service and file suffix of each document from
- * {@link ApplicationDocumentUploadedEvent}. It records removal from draft evidence without storing
- * original filenames. Resetting and replaying the projection after erasure rebuilds erased values
- * as absent.
+ * {@link ApplicationDocumentUploadedEvent}, later draft document type corrections, and removal
+ * from draft evidence without storing original filenames. Resetting and replaying the projection
+ * after erasure rebuilds erased values as absent.
  */
 @Component
 @SequencingPolicy
@@ -388,11 +389,38 @@ public class ApplicationProjection {
                         ? document.withDeleted(true)
                         : document)
             .toList());
-    if (application.getModifiedAt() == null
-        || event.occurredAt().isAfter(application.getModifiedAt())) {
-      application.setModifiedAt(event.occurredAt());
-    }
+    advanceDocumentModifiedAt(application, event.occurredAt());
     applicationReadRepository.save(application);
+  }
+
+  /** Updates only the affected document's classification and the last-modified time. */
+  @EventHandler
+  public void on(ApplicationDraftDocumentTypeUpdatedEvent event) {
+    ApplicationReadModel application =
+        applicationReadRepository
+            .findById(event.applicationId())
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "Application not found for document type update: "
+                            + event.applicationId()));
+    application.setUploadedDocuments(
+        application.getUploadedDocuments().stream()
+            .map(
+                document ->
+                    document.documentId().equals(event.documentId()) && !document.deleted()
+                        ? document.withDocumentType(event.documentType())
+                        : document)
+            .toList());
+    advanceDocumentModifiedAt(application, event.occurredAt());
+    applicationReadRepository.save(application);
+  }
+
+  private static void advanceDocumentModifiedAt(
+      ApplicationReadModel application, Instant occurredAt) {
+    if (application.getModifiedAt() == null || occurredAt.isAfter(application.getModifiedAt())) {
+      application.setModifiedAt(occurredAt);
+    }
   }
 
   /** Creates the current-state row when an application draft is started. */

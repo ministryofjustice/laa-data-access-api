@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.axonframework.common.configuration.ConfigurationEnhancer;
 import org.axonframework.common.configuration.AxonConfiguration;
+import java.util.function.Supplier;
 import org.axonframework.messaging.commandhandling.annotation.Command;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
@@ -84,6 +85,7 @@ import uk.gov.justice.laa.dstew.access.command.application.draft.FindDraftDocume
 import uk.gov.justice.laa.dstew.access.command.application.handler.DeleteApplicationDraftDocumentV1CommandHandler;
 import uk.gov.justice.laa.dstew.access.command.application.handler.SubmitApplicationDraftV1CommandHandler;
 import uk.gov.justice.laa.dstew.access.command.application.handler.UpdateApplicationDraftCommandHandler;
+import uk.gov.justice.laa.dstew.access.command.application.handler.UpdateApplicationDraftDocumentTypeV1CommandHandler;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
@@ -140,6 +142,7 @@ class ApplicationDraftV1IntegrationTest {
   @MockitoSpyBean private SubmitApplicationDraftV1CommandHandler submitHandler;
   @MockitoSpyBean private DeleteApplicationDraftDocumentV1CommandHandler deleteHandler;
   @MockitoSpyBean private ErrorReporter errorReporter;
+  @MockitoSpyBean private UpdateApplicationDraftDocumentTypeV1CommandHandler documentTypeHandler;
 
   @Command
   record HistoricalDraftCommand(UUID id, String owner, String replacementOwner) {}
@@ -1831,6 +1834,364 @@ class ApplicationDraftV1IntegrationTest {
     verifyNoInteractions(sdsService);
   }
 
+  @Test
+  void correctingDocumentTypeIsImmediatelyVisibleWithoutChangingTheFileOrDraftVersion() {
+    String owner = TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN;
+    var created = create(Map.of(), owner);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    String documentId = uploadDraftEvidence(id);
+    clearInvocations(sdsService);
+
+    var changed = patchDocumentType(id, documentId, Map.of("documentType", "COURT_ORDER"), owner);
+
+    assertThat(changed.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(objectMapper.readTree(changed.getBody()))
+        .isEqualTo(
+            objectMapper.valueToTree(
+                Map.of("documentId", documentId, "documentType", "COURT_ORDER")));
+    verifyNoInteractions(sdsService);
+    var download = downloadDraftEvidence(id, documentId, owner);
+    assertThat(download.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(download.getHeaders().getFirst("X-Document-Type")).isEqualTo("COURT_ORDER");
+    assertThat(download.getHeaders().getContentDisposition().getFilename())
+        .isEqualTo("evidence.PDF");
+    assertThat(download.getBody())
+        .containsExactly("%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8));
+    assertThat(
+            objectMapper
+                .readTree(get(created.getHeaders().getLocation(), owner).getBody())
+                .path("version")
+                .asLong())
+        .isZero();
+
+    Map<String, Object> typeEvent =
+        jdbcTemplate.queryForMap(
+            "SELECT e.event_identifier, convert_from(e.payload, 'UTF8') AS payload,"
+                + " c.content::text AS content FROM axon.domain_event_entry e"
+                + " JOIN axon.event_content c ON c.event_id = e.event_identifier"
+                + " WHERE e.aggregate_identifier = ?"
+                + " AND e.payload_type = 'access.ApplicationDraftDocumentTypeUpdated'",
+            id);
+    assertThat(typeEvent.get("payload").toString())
+        .contains(documentId)
+        .doesNotContain("documentType", "COURT_ORDER", "filename", "evidence.PDF");
+    assertThat(objectMapper.readTree(typeEvent.get("content").toString()))
+        .isEqualTo(objectMapper.valueToTree(Map.of("documentType", "COURT_ORDER")));
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () ->
+                assertThat(
+                        jdbcTemplate.queryForObject(
+                            "SELECT uploaded_documents::text FROM axon.application_current_state"
+                                + " WHERE application_id = ?",
+                            String.class,
+                            UUID.fromString(id)))
+                    .contains("COURT_ORDER", documentId)
+                    .doesNotContain("filename", "evidence.PDF"));
+
+    int eventsBeforeRetry = eventCount(id);
+    String modifiedAt = projectedModifiedAt(id);
+    clearInvocations(sdsService);
+    var unchanged = patchDocumentType(id, documentId, Map.of("documentType", "COURT_ORDER"), owner);
+    assertThat(unchanged.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(unchanged.getBody()).isEqualTo(changed.getBody());
+    assertThat(eventCount(id)).isEqualTo(eventsBeforeRetry);
+    assertThat(projectedModifiedAt(id)).isEqualTo(modifiedAt);
+    verifyNoInteractions(sdsService);
+
+    eventContentStore.erase(List.of(typeEvent.get("event_identifier").toString()));
+    var erased = downloadDraftEvidence(id, documentId, owner);
+    assertThat(erased.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(erased.getHeaders().getFirst("X-Document-Type")).isNull();
+  }
+
+  @Test
+  void correctingDocumentTypeRequiresEndpointAccessOwningOfficeAndValidInput() {
+    String owner = TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN;
+    String id =
+        objectMapper.readTree(create(Map.of(), owner).getBody()).path("applicationId").asText();
+    String documentId = uploadDraftEvidence(id);
+    var request = Map.<String, Object>of("documentType", "COURT_ORDER");
+    int eventsBefore = eventCount(id);
+    clearInvocations(sdsService);
+
+    assertThat(patchDocumentType(id, documentId, request, null).getStatusCode())
+        .isEqualTo(HttpStatus.UNAUTHORIZED);
+    for (String token :
+        List.of(
+            TestJwtDecoderConfig.OFFICE_A_BLANK_NAME_BEARER_TOKEN,
+            TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN,
+            TestJwtDecoderConfig.OFFICE_A_USER_BEARER_TOKEN,
+            TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN,
+            TestJwtDecoderConfig.OFFICE_C_BOTH_SCOPES_BEARER_TOKEN,
+            TestJwtDecoderConfig.NO_ACCOUNTS_BEARER_TOKEN,
+            TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN)) {
+      assertThat(patchDocumentType(id, documentId, request, token).getStatusCode())
+          .as("PATCH with %s", token)
+          .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+    assertThat(patchDocumentType(id, documentId, Map.of(), owner).getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(
+            patchDocumentType(id, documentId, Map.of("documentType", "PDF"), owner).getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(eventCount(id)).isEqualTo(eventsBefore);
+    assertThat(
+            patchDocumentType(
+                    id,
+                    documentId,
+                    request,
+                    TestJwtDecoderConfig.OFFICE_A_PADDED_ACCOUNT_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(
+            patchDocumentType(
+                    id,
+                    documentId,
+                    request,
+                    TestJwtDecoderConfig.OFFICE_A_PROVIDER_WITHOUT_ROLE_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    assertThat(
+            patchDocumentType(
+                    id,
+                    documentId,
+                    Map.of("documentType", "MEANS_REPORT"),
+                    TestJwtDecoderConfig.BOTH_SCOPES_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    verifyNoInteractions(sdsService);
+  }
+
+  @Test
+  void correctingDocumentTypeRequiresMembershipOfAnExistingOpenV1Draft() {
+    String owner = TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN;
+    String id =
+        objectMapper.readTree(create(Map.of(), owner).getBody()).path("applicationId").asText();
+    String otherDraft =
+        objectMapper.readTree(create(Map.of(), owner).getBody()).path("applicationId").asText();
+    String documentId = uploadDraftEvidence(id);
+    UUID legacy = UUID.randomUUID();
+    commandGateway.sendAndWait(new HistoricalDraftCommand(legacy, "1A001B", null));
+    String legacyDocument = uploadDraftEvidence(legacy.toString());
+    var request = Map.<String, Object>of("documentType", "COURT_ORDER");
+    clearInvocations(sdsService);
+
+    assertThat(
+            patchDocumentType(UUID.randomUUID().toString(), documentId, request, owner)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(patchDocumentType(otherDraft, documentId, request, owner).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(patchDocumentType(legacy.toString(), legacyDocument, request, owner).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    String genesisEventId =
+        jdbcTemplate.queryForObject(
+            "SELECT event_identifier FROM axon.domain_event_entry"
+                + " WHERE aggregate_identifier = ? AND payload_type = 'access.ApplicationDraftCreated'",
+            String.class,
+            id);
+    eventContentStore.erase(List.of(genesisEventId));
+    assertThat(
+            patchDocumentType(id, documentId, request, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(patchDocumentType(id, documentId, request, owner).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    verifyNoInteractions(sdsService);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void submissionAndDocumentTypeChangeRespectStreamCommitOrder(boolean typeChangeCommitsFirst)
+      throws Exception {
+    String owner = TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN;
+    String id =
+        objectMapper.readTree(create(Map.of(), owner).getBody()).path("applicationId").asText();
+    String documentId = uploadDraftEvidence(id);
+    assertThat(
+            update(
+                    id,
+                    Map.of(
+                        "version",
+                        0,
+                        "laaReference",
+                        "LAA-123",
+                        "applicationContent",
+                        validApplicationContent(UUID.randomUUID(), UUID.randomUUID())),
+                    owner)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    clearInvocations(sdsService);
+    var request = Map.<String, Object>of("documentType", "COURT_ORDER");
+    var loaded = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    if (typeChangeCommitsFirst) {
+      doAnswer(holdFirstAttempt(loaded, release))
+          .when(submitHandler)
+          .handle(any(), any(), any(), any(), any(), any(), any());
+      assertThat(
+              awaitOverlappingWrite(
+                      () -> submit(id, 1, owner),
+                      () ->
+                          assertThat(
+                                  patchDocumentType(id, documentId, request, owner).getStatusCode())
+                              .isEqualTo(HttpStatus.OK),
+                      loaded,
+                      release)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.OK);
+    } else {
+      doAnswer(holdFirstAttempt(loaded, release))
+          .when(documentTypeHandler)
+          .handle(any(), any(), any(), any());
+      assertThat(
+              awaitOverlappingWrite(
+                      () -> patchDocumentType(id, documentId, request, owner),
+                      () ->
+                          assertThat(submit(id, 1, owner).getStatusCode()).isEqualTo(HttpStatus.OK),
+                      loaded,
+                      release)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.CONFLICT);
+    }
+    String missingDocument = UUID.randomUUID().toString();
+    assertThat(
+            patchDocumentType(
+                    id, missingDocument, request, TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    var rejected = patchDocumentType(id, missingDocument, request, owner);
+    assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(objectMapper.readTree(rejected.getBody()).path("detail").asText())
+        .contains(id, "has already been submitted");
+    verifyNoInteractions(sdsService);
+    assertThat(
+            downloadDraftEvidence(id, documentId, owner).getHeaders().getFirst("X-Document-Type"))
+        .isEqualTo(typeChangeCommitsFirst ? "COURT_ORDER" : "GATEWAY_EVIDENCE");
+  }
+
+  @Test
+  void theLaterOfTwoCompetingDocumentTypeChangesWinsWithoutAdvancingTheDraftVersion()
+      throws Exception {
+    String owner = TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN;
+    var created = create(Map.of(), owner);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    String documentId = uploadDraftEvidence(id);
+    var loaded = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    doAnswer(holdFirstAttempt(loaded, release))
+        .when(documentTypeHandler)
+        .handle(any(), any(), any(), any());
+
+    var later =
+        awaitOverlappingWrite(
+            () -> patchDocumentType(id, documentId, Map.of("documentType", "MEANS_REPORT"), owner),
+            () ->
+                assertThat(
+                        patchDocumentType(
+                                id, documentId, Map.of("documentType", "COURT_ORDER"), owner)
+                            .getStatusCode())
+                    .isEqualTo(HttpStatus.OK),
+            loaded,
+            release);
+
+    assertThat(later.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(objectMapper.readTree(later.getBody()).path("documentType").asText())
+        .isEqualTo("MEANS_REPORT");
+    assertThat(
+            jdbcTemplate.queryForList(
+                "SELECT c.content ->> 'documentType' FROM axon.domain_event_entry e"
+                    + " JOIN axon.event_content c ON c.event_id = e.event_identifier"
+                    + " WHERE e.aggregate_identifier = ?"
+                    + " AND e.payload_type = 'access.ApplicationDraftDocumentTypeUpdated'"
+                    + " ORDER BY e.sequence_number",
+                String.class,
+                id))
+        .containsExactly("COURT_ORDER", "MEANS_REPORT");
+    assertThat(
+            downloadDraftEvidence(id, documentId, owner).getHeaders().getFirst("X-Document-Type"))
+        .isEqualTo("MEANS_REPORT");
+    assertThat(
+            objectMapper
+                .readTree(get(created.getHeaders().getLocation(), owner).getBody())
+                .path("version")
+                .asLong())
+        .isZero();
+  }
+
+  private static Answer<Object> holdFirstAttempt(CountDownLatch loaded, CountDownLatch release) {
+    var attempts = new AtomicInteger();
+    return invocation -> {
+      if (attempts.incrementAndGet() == 1) {
+        loaded.countDown();
+        assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
+      }
+      return invocation.callRealMethod();
+    };
+  }
+
+  private ResponseEntity<String> awaitOverlappingWrite(
+      Supplier<ResponseEntity<String>> delayed,
+      Runnable firstToCommit,
+      CountDownLatch loaded,
+      CountDownLatch release)
+      throws Exception {
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var inFlight = CompletableFuture.supplyAsync(delayed, executor);
+      assertThat(loaded.await(10, TimeUnit.SECONDS)).isTrue();
+      firstToCommit.run();
+      release.countDown();
+      return inFlight.get(30, TimeUnit.SECONDS);
+    } finally {
+      release.countDown();
+      executor.shutdownNow();
+      assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+    }
+  }
+
+  private String projectedModifiedAt(String id) {
+    return jdbcTemplate.queryForObject(
+        "SELECT modified_at::text FROM axon.application_current_state WHERE application_id = ?",
+        String.class,
+        UUID.fromString(id));
+  }
+
+  private String uploadDraftEvidence(String id) {
+    String owner = TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN;
+    byte[] content = "%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8);
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "checksum"));
+    var upload =
+        uploadEvidence(
+            "http://localhost:" + port + "/api/v0/applications/" + id + "/documents", owner);
+    assertThat(upload.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    String documentId = objectMapper.readTree(upload.getBody()).path("documentId").asText();
+    when(sdsService.getEvidenceFile(
+            UUID.fromString(id), UUID.fromString(documentId), documentId + ".PDF"))
+        .thenReturn(new ByteArrayResource(content));
+    return documentId;
+  }
+
+  private ResponseEntity<byte[]> downloadDraftEvidence(String id, String documentId, String token) {
+    return restTemplate.exchange(
+        "http://localhost:" + port + "/api/v0/applications/" + id + "/documents/" + documentId,
+        HttpMethod.GET,
+        new HttpEntity<>(headers(token)),
+        byte[].class);
+  }
+
+  private ResponseEntity<String> patchDocumentType(
+      String id, String documentId, Map<String, Object> body, String token) {
+    return restTemplate.exchange(
+        "http://localhost:" + port + "/api/v1/applications/" + id + "/documents/" + documentId,
+        HttpMethod.PATCH,
+        new HttpEntity<>(body, headers(token)),
+        String.class);
+  }
+
   private ResponseEntity<String> uploadEvidence(String documentsUrl, String token) {
     byte[] content = "%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8);
     MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
@@ -1925,7 +2286,7 @@ class ApplicationDraftV1IntegrationTest {
             TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN,
             TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN,
             TestJwtDecoderConfig.OTHER_SERVICE_BEARER_TOKEN,
-            TestJwtDecoderConfig.NAMELESS_OFFICE_A_BEARER_TOKEN,
+            TestJwtDecoderConfig.OFFICE_A_BLANK_NAME_BEARER_TOKEN,
             TestJwtDecoderConfig.NO_ACCOUNTS_BEARER_TOKEN,
             TestJwtDecoderConfig.OFFICE_A_USER_BEARER_TOKEN,
             TestJwtDecoderConfig.OFFICE_C_BOTH_SCOPES_BEARER_TOKEN)) {

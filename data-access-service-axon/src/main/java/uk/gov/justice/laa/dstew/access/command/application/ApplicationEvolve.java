@@ -259,8 +259,22 @@ public final class ApplicationEvolve {
                 ? document.withDeleted(true)
                 : document);
     state.draftDocumentFilenames.remove(event.documentId());
-    if (state.modifiedAt == null || event.occurredAt().isAfter(state.modifiedAt)) {
-      state.modifiedAt = event.occurredAt();
+    advanceDocumentModifiedAt(state, event.occurredAt());
+  }
+
+  /** Applies a document classification change without advancing the Application version. */
+  public static void apply(ApplicationState state, ApplicationDraftDocumentTypeUpdatedEvent event) {
+    state.uploadedDocuments.replaceAll(
+        document ->
+            document.documentId().equals(event.documentId()) && !document.deleted()
+                ? document.withDocumentType(event.documentType())
+                : document);
+    advanceDocumentModifiedAt(state, event.occurredAt());
+  }
+
+  private static void advanceDocumentModifiedAt(ApplicationState state, Instant occurredAt) {
+    if (state.modifiedAt == null || occurredAt.isAfter(state.modifiedAt)) {
+      state.modifiedAt = occurredAt;
     }
   }
 

@@ -532,6 +532,26 @@ components:
               description: Last-read application version; required to update the draft.
         - $ref: "#/components/schemas/SaveApplicationDraftV1Request"
 
+    UpdateApplicationDraftDocumentTypeV1Request:
+      type: object
+      required:
+        - documentType
+      properties:
+        documentType:
+          $ref: "../open-api-common/components.yml#/components/schemas/DocumentType"
+
+    UpdateApplicationDraftDocumentTypeV1Response:
+      type: object
+      required:
+        - documentId
+        - documentType
+      properties:
+        documentId:
+          type: string
+          format: uuid
+        documentType:
+          $ref: "../open-api-common/components.yml#/components/schemas/DocumentType"
+
     SubmitApplicationDraftV1Request:
       type: object
       properties:

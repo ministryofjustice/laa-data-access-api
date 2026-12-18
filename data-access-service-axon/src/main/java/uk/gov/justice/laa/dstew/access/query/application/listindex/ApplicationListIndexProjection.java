@@ -14,6 +14,7 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.DecisionValue;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentDeletedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentTypeUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
@@ -283,11 +284,26 @@ public class ApplicationListIndexProjection {
   /** Updates application list ordering after an upload without loading filenames. */
   @EventHandler
   public void on(ApplicationDocumentUploadedEvent event, EventMessage message) {
+    updateDocumentModifiedAt(event.applicationId(), event.uploadedAt(), message, false);
+  }
+
+  /** Updates application list ordering after a document type change. */
+  @EventHandler
+  public void on(ApplicationDraftDocumentTypeUpdatedEvent event, EventMessage message) {
+    updateDocumentModifiedAt(event.applicationId(), event.occurredAt(), message, true);
+  }
+
+  private void updateDocumentModifiedAt(
+      UUID applicationId, Instant occurredAt, EventMessage message, boolean preserveLatest) {
     listIndexRepository
-        .findById(event.applicationId())
+        .findById(applicationId)
         .ifPresent(
             row -> {
-              row.setModifiedAt(event.uploadedAt());
+              if (!preserveLatest
+                  || row.getModifiedAt() == null
+                  || occurredAt.isAfter(row.getModifiedAt())) {
+                row.setModifiedAt(occurredAt);
+              }
               row.setProjectionPosition(message.identifier().hashCode());
               listIndexRepository.save(row);
             });

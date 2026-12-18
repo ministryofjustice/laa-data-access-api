@@ -689,6 +689,51 @@ paths:
         '409': { description: Missing or stale application version }
         '500': { description: Internal server error }
 
+  /api/v1/applications/{applicationId}/documents/{documentId}:
+    patch:
+      tags:
+        - application-draft-document-type-v1
+      summary: Change the type of an attached document on an open v1 Application draft
+      description: |
+        Changes the classification without replacing the file or changing the Application
+        version. Setting the current type has no effect. The v1 draft-save caseworker role
+        and authenticated-name checks apply. The caller also needs provider scope and
+        entitlement to the Application's recorded owning office.
+      operationId: updateApplicationDraftDocumentTypeV1
+      parameters:
+        - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
+        - name: applicationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "./components.yml#/components/schemas/UpdateApplicationDraftDocumentTypeV1Request"
+      responses:
+        '200':
+          description: The attached document's current classification
+          content:
+            application/json:
+              schema:
+                $ref: "./components.yml#/components/schemas/UpdateApplicationDraftDocumentTypeV1Response"
+        '400': { description: Missing or invalid input }
+        '401': { description: Unauthorized }
+        '403': { description: Forbidden }
+        '404': { description: Application draft or attached document not found }
+        '409': { description: Application already submitted or concurrent write conflict }
+        '500': { description: Internal server error }
+
   /api/v0/applications/{id}/certificate:
     put:
       tags:

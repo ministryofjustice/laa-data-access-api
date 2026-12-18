@@ -233,6 +233,60 @@ class CreateApplicationIntegrationTest {
   }
 
   @Test
+  void openApiPublishesDraftDocumentTypeChangeWithoutChangingExistingDocumentRoutes()
+      throws Exception {
+    var response = restTemplate.getForEntity("/v3/api-docs", String.class);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    JsonNode openApi = new ObjectMapper().readTree(response.getBody());
+    JsonNode paths = openApi.path("paths");
+    JsonNode operation =
+        paths.path("/api/v1/applications/{applicationId}/documents/{documentId}").path("patch");
+    assertThat(operation.path("operationId").asText())
+        .isEqualTo("updateApplicationDraftDocumentTypeV1");
+    assertThat(operation.at("/security/0/BearerAuth").isArray()).isTrue();
+    assertThat(operation.path("parameters").valueStream())
+        .anySatisfy(
+            parameter -> {
+              assertThat(parameter.path("name").asText()).isEqualTo("X-Service-Name");
+              assertThat(parameter.path("in").asText()).isEqualTo("header");
+              assertThat(parameter.path("required").asBoolean()).isTrue();
+            });
+    assertThat(operation.at("/requestBody/required").asBoolean()).isTrue();
+    assertThat(operation.at("/requestBody/content/application~1json/schema/$ref").asText())
+        .isEqualTo("#/components/schemas/UpdateApplicationDraftDocumentTypeV1Request");
+    assertThat(operation.at("/responses/200/content/application~1json/schema/$ref").asText())
+        .isEqualTo("#/components/schemas/UpdateApplicationDraftDocumentTypeV1Response");
+    assertThat(operation.path("responses").properties().stream().map(Map.Entry::getKey))
+        .contains("200", "400", "401", "403", "404", "409", "500");
+
+    JsonNode schemas = openApi.at("/components/schemas");
+    JsonNode request = schemas.path("UpdateApplicationDraftDocumentTypeV1Request");
+    JsonNode result = schemas.path("UpdateApplicationDraftDocumentTypeV1Response");
+    assertThat(request.path("required").valueStream().map(JsonNode::asText))
+        .containsExactly("documentType");
+    assertThat(result.path("required").valueStream().map(JsonNode::asText))
+        .containsExactlyInAnyOrder("documentId", "documentType");
+    assertThat(result.at("/properties/documentId/format").asText()).isEqualTo("uuid");
+    JsonNode documentTypes = request.at("/properties/documentType/enum");
+    assertThat(documentTypes.valueStream().map(JsonNode::asText))
+        .contains("GATEWAY_EVIDENCE", "COURT_ORDER");
+    assertThat(result.at("/properties/documentType/enum")).isEqualTo(documentTypes);
+
+    assertThat(paths.path("/api/v0/applications/{id}/documents").has("post")).isTrue();
+    assertThat(paths.path("/api/v0/applications/{applicationId}/documents/{documentId}").has("get"))
+        .isTrue();
+    assertThat(paths.path("/api/v0/prior-authorities/{priorAuthorityId}/documents").has("post"))
+        .isTrue();
+    assertThat(
+            paths
+                .path("/api/v0/prior-authorities/{priorAuthorityId}/documents/{documentId}")
+                .properties()
+                .stream()
+                .map(Map.Entry::getKey))
+        .contains("get", "patch", "delete");
+  }
+
+  @Test
   void givenAxonControllers_whenOpenApiRequested_thenDocumentsBearerSecuredEndpoints()
       throws Exception {
     ResponseEntity<String> response = restTemplate.getForEntity("/v3/api-docs", String.class);

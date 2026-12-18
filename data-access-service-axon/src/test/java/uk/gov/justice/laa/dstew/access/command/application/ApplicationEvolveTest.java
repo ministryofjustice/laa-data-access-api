@@ -267,6 +267,35 @@ class ApplicationEvolveTest {
   }
 
   @Test
+  void replayingAnOlderTimestampedTypeChangeKeepsTheLatestModificationTime() {
+    UUID applicationId = UUID.randomUUID();
+    UUID documentId = UUID.randomUUID();
+    Instant uploadedAt = Instant.parse("2026-09-28T10:01:00Z");
+    ApplicationState state = new ApplicationState();
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDocumentUploadedEvent(
+            applicationId,
+            documentId,
+            "GATEWAY_EVIDENCE",
+            uploadedAt,
+            12L,
+            "application/pdf",
+            "checksum",
+            "CIVIL_APPLY"));
+
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDraftDocumentTypeUpdatedEvent(
+            applicationId, documentId, "COURT_ORDER", uploadedAt.minusSeconds(1)));
+
+    assertThat(state.getUploadedDocuments())
+        .extracting(DocumentMetadata::documentType)
+        .containsExactly("COURT_ORDER");
+    assertThat(state.getModifiedAt()).isEqualTo(uploadedAt);
+  }
+
+  @Test
   void givenSubmittedHistory_whenFolded_thenContentMatchesStoredApplicationData() {
     UUID applicationId = UUID.randomUUID();
     Instant at = Instant.parse("2026-11-02T10:00:00Z");
