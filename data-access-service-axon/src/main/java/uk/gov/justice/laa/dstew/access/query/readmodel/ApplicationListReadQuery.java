@@ -23,8 +23,8 @@ import uk.gov.justice.laa.dstew.access.query.utils.security.OfficeCodeReadAccess
 /**
  * Answers the application list from the per-aggregate read tables.
  *
- * <p>Every filter and the office scope are on {@code data_access_read_model.application}. The group
- * link, the lead and the latest group change come from joins to the group tables for the page.
+ * <p>Every filter, sort, and office scope is on {@code data_access_read_model.application}. The
+ * group link and lead come from joins to the group tables for the page.
  */
 @Component
 public class ApplicationListReadQuery {
@@ -63,12 +63,11 @@ public class ApplicationListReadQuery {
             """
             SELECT a.application_id, a.status, a.office_code, a.caseworker_id,
                    a.assignment_version, a.application_version, a.application_data_version,
-                   a.schema_version, a.created_at, a.submitted_at,
-                   GREATEST(a.modified_at, g.modified_at) AS last_updated,
+                   a.schema_version, a.created_at, a.submitted_at, a.modified_at,
                    g.group_id, g.lead_application_id
             FROM data_access_read_model.application a
             LEFT JOIN LATERAL (
-                SELECT lg.group_id, lg.lead_application_id, lg.modified_at
+                SELECT lg.group_id, lg.lead_application_id
                 FROM data_access_read_model.linked_group_member m
                 JOIN data_access_read_model.linked_group lg ON lg.group_id = m.group_id
                 WHERE m.application_id = a.application_id
@@ -139,7 +138,7 @@ public class ApplicationListReadQuery {
 
   private static String order(FindAllApplicationsQuery query) {
     String column =
-        "LAST_UPDATED_DATE".equalsIgnoreCase(query.sortBy()) ? "last_updated" : "a.submitted_at";
+        "LAST_UPDATED_DATE".equalsIgnoreCase(query.sortBy()) ? "a.modified_at" : "a.submitted_at";
     return column + ("DESC".equalsIgnoreCase(query.orderBy()) ? " DESC" : " ASC");
   }
 
@@ -158,7 +157,7 @@ public class ApplicationListReadQuery {
         .schemaVersion(rs.getInt("schema_version"))
         .createdAt(instant(rs, "created_at"))
         .submittedAt(instant(rs, "submitted_at"))
-        .modifiedAt(instant(rs, "last_updated"))
+        .modifiedAt(instant(rs, "modified_at"))
         .linkedGroupId(groupId)
         .leadApplicationId(leadId == null || leadId.equals(applicationId) ? null : leadId)
         .uploadedDocuments(List.of())

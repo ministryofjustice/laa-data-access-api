@@ -53,22 +53,22 @@ class ApplicationListReadQueryIntegrationTest extends BaseIntegrationTest {
   }
 
   @Test
-  void givenGroupChangedAfterApplication_whenSortedByLastUpdated_thenLaterOfTheTwoIsUsed() {
+  void givenGroupChangedAfterApplication_whenSortedByLastUpdated_thenApplicationModifiedAtIsUsed() {
     String name = uniqueName();
     UUID oldest = seed(app(name).modifiedAt(T0.plus(1, ChronoUnit.HOURS)));
-    UUID middle = seed(app(name).modifiedAt(T0.plus(3, ChronoUnit.HOURS)));
-    UUID bumpedByGroup = seed(app(name).modifiedAt(T0.plus(2, ChronoUnit.HOURS)));
+    UUID linkedEarlier = seed(app(name).modifiedAt(T0.plus(2, ChronoUnit.HOURS)));
+    UUID newest = seed(app(name).modifiedAt(T0.plus(3, ChronoUnit.HOURS)));
     UUID otherMember = seed(app(uniqueName()).modifiedAt(T0));
     seedGroup(
-        UUID.randomUUID(), otherMember, T0.plus(4, ChronoUnit.HOURS), otherMember, bumpedByGroup);
+        UUID.randomUUID(), otherMember, T0.plus(4, ChronoUnit.HOURS), otherMember, linkedEarlier);
 
     var ascending = listQuery.find(byLastName(name, "last_updated_date", "ASC"));
     var descending = listQuery.find(byLastName(name, "LAST_UPDATED_DATE", "DESC"));
 
-    assertThat(ids(ascending)).containsExactly(oldest, middle, bumpedByGroup);
-    assertThat(ids(descending)).containsExactly(bumpedByGroup, middle, oldest);
+    assertThat(ids(ascending)).containsExactly(oldest, linkedEarlier, newest);
+    assertThat(ids(descending)).containsExactly(newest, linkedEarlier, oldest);
     assertThat(descending.applications().getFirst().getModifiedAt())
-        .isEqualTo(T0.plus(4, ChronoUnit.HOURS));
+        .isEqualTo(T0.plus(3, ChronoUnit.HOURS));
   }
 
   @Test
