@@ -1,5 +1,5 @@
 lockfile_version: '1'
-apm_version: 0.33.0
+apm_version: 0.34.0
 dependencies:
 - repo_url: ministryofjustice/ai-toolkit
   name: legal-aid-agency-software-development-data-stewardship
@@ -20,27 +20,29 @@ dependencies:
 - repo_url: ministryofjustice/ai-toolkit
   name: legal-aid-agency-software-development-java
   host: github.com
-  resolved_commit: 37d8df7a8776cc44947ca8e1f4eb62d98dccaab5
-  resolved_ref: feat/laa-software-development-java
+  resolved_commit: 2b68169712b5694ab083e8d81f387af8fa1da8f6
+  resolved_ref: main
   version: 1.0.0
   virtual_path: toolkits/legal-aid-agency/software-development/java
   is_virtual: true
   package_type: apm_package
   deployed_files:
   - .github/instructions/api.instructions.md
+  - .github/instructions/containers.instructions.md
   - .github/instructions/copilot-working.instructions.md
   - .github/instructions/java.instructions.md
   - .github/instructions/persistence.instructions.md
   - .github/instructions/spring-boot.instructions.md
   - .github/instructions/testing.instructions.md
   deployed_file_hashes:
-    .github/instructions/api.instructions.md: sha256:df8d6bcb9b20aaaee530c330f3d176fec3a02ea29ef9a917a4d1ee4d16be8aa0
-    .github/instructions/copilot-working.instructions.md: sha256:4870e457293aa692e298b218a514bf7f974b72dca5ef62d93317393253375a79
-    .github/instructions/java.instructions.md: sha256:037ff47ade5e9ab10c3c130bcdbb414b83b14bc4e1be02e2697c9f05597fa410
-    .github/instructions/persistence.instructions.md: sha256:82fbeec2dda5d748fa64a388abf382bf76cb644e810fd5c67e425ab6133b8b1a
-    .github/instructions/spring-boot.instructions.md: sha256:c3517d7b00e490ace6a847efc62410b6844d757ec8bf9b00f4dc511430945e9e
+    .github/instructions/api.instructions.md: sha256:f7dd6f843538a4772e76050e8c396c7db7f30dc507373030bff7cbdd5333ead2
+    .github/instructions/containers.instructions.md: sha256:cb7c1a1d14dd030a5ca096812b212b31b31ba413bf23e1ff635028d965b452d9
+    .github/instructions/copilot-working.instructions.md: sha256:79d763b3ebcb8f974164024dae5eb5e6fafe84f8cac5fa661c38562f88d23e5e
+    .github/instructions/java.instructions.md: sha256:62890fea897ca58723a39552886eb4c168afeba5e80aa0312a018cae09320533
+    .github/instructions/persistence.instructions.md: sha256:d07fd4d517d85c01ee1ab38eeb6b8aa7f2599c8f349332a0b320256dcdc6e2c6
+    .github/instructions/spring-boot.instructions.md: sha256:5bcbde90f7f457a9fbd23f4203b872c2ebd293e7db2b9f14f80be81a781d2ef0
     .github/instructions/testing.instructions.md: sha256:51887ce5af0d1dcbdf21e966af1a9e114664946644fe8ca87a407e119e233256
-  content_hash: sha256:d6f09a9b19cc0cb509569fce7cfdf14f1ec10f343d774c3959db1940b3066171
+  content_hash: sha256:4f6d620e7792ba7e55c6d4292ddc3956eff3d61e9bbde8061a94190cc7fa22c8
 deployments:
 - kind: project-relative
   target: copilot
@@ -50,7 +52,16 @@ deployments:
   owners:
   - ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java
   active_owner: ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java
-  content_hash: sha256:df8d6bcb9b20aaaee530c330f3d176fec3a02ea29ef9a917a4d1ee4d16be8aa0
+  content_hash: sha256:f7dd6f843538a4772e76050e8c396c7db7f30dc507373030bff7cbdd5333ead2
+- kind: project-relative
+  target: copilot
+  value: .github/instructions/containers.instructions.md
+  runtime: null
+  scope: project
+  owners:
+  - ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java
+  active_owner: ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java
+  content_hash: sha256:cb7c1a1d14dd030a5ca096812b212b31b31ba413bf23e1ff635028d965b452d9
 - kind: project-relative
   target: copilot
   value: .github/instructions/copilot-working.instructions.md
@@ -59,7 +70,7 @@ deployments:
   owners:
   - ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java
   active_owner: ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java
-  content_hash: sha256:4870e457293aa692e298b218a514bf7f974b72dca5ef62d93317393253375a79
+  content_hash: sha256:79d763b3ebcb8f974164024dae5eb5e6fafe84f8cac5fa661c38562f88d23e5e
 - kind: project-relative
   target: copilot
   value: .github/instructions/data-stewardship.instructions.md
@@ -86,7 +97,7 @@ deployments:
   owners:
   - ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java
   active_owner: ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java
-  content_hash: sha256:037ff47ade5e9ab10c3c130bcdbb414b83b14bc4e1be02e2697c9f05597fa410
+  content_hash: sha256:62890fea897ca58723a39552886eb4c168afeba5e80aa0312a018cae09320533
 - kind: project-relative
   target: copilot
   value: .github/instructions/persistence.instructions.md
@@ -95,7 +106,7 @@ deployments:
   owners:
   - ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java
   active_owner: ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java
-  content_hash: sha256:82fbeec2dda5d748fa64a388abf382bf76cb644e810fd5c67e425ab6133b8b1a
+  content_hash: sha256:d07fd4d517d85c01ee1ab38eeb6b8aa7f2599c8f349332a0b320256dcdc6e2c6
 - kind: project-relative
   target: copilot
   value: .github/instructions/spring-boot.instructions.md
@@ -104,7 +115,7 @@ deployments:
   owners:
   - ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java
   active_owner: ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java
-  content_hash: sha256:c3517d7b00e490ace6a847efc62410b6844d757ec8bf9b00f4dc511430945e9e
+  content_hash: sha256:5bcbde90f7f457a9fbd23f4203b872c2ebd293e7db2b9f14f80be81a781d2ef0
 - kind: project-relative
   target: copilot
   value: .github/instructions/testing.instructions.md

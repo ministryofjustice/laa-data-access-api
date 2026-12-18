@@ -11,7 +11,7 @@ targets:
 dependencies:
   apm:
     - ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/data-stewardship#feat/data-stewardship-toolkit
-    - ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java#feat/laa-software-development-java
+    - ministryofjustice/ai-toolkit/toolkits/legal-aid-agency/software-development/java#main
   mcp: []
 includes: auto
 scripts: {}
