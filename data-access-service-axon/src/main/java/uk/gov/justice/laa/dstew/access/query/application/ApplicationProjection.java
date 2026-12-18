@@ -57,8 +57,6 @@ public class ApplicationProjection {
 
   private final ApplicationReadRepository applicationReadRepository;
   private final ApplicationDataStore applicationDataStore;
-  private final ApplicationReadQueryGateway applicationReadQueryGateway;
-  private final ApplicationCurrentStateAccessPolicy currentStateAccessPolicy;
   private final ApplicationReadModelAssembler assembler;
   private final ApplicationListReadQuery applicationListReadQuery;
 
