@@ -41,7 +41,7 @@ CREATE INDEX idx_rm_application_client_first_name
     ON read_model.application (lower(client_first_name) text_pattern_ops);
 CREATE INDEX idx_rm_application_client_dob ON read_model.application (client_date_of_birth);
 
--- Patched from LinkedApplicationGroupAggregate events.
+-- Remapped from LinkedApplicationGroupAggregate. A dissolved group keeps its row with no members.
 CREATE TABLE read_model.linked_group (
     group_id            UUID        NOT NULL PRIMARY KEY,
     lead_application_id UUID,
@@ -52,20 +52,16 @@ CREATE TABLE read_model.linked_group (
     version             BIGINT      NOT NULL
 );
 
--- Written only by group events, under the group row's version guard. Rows are kept after a
--- member leaves (left_at set) so the list can still report the member's last group change.
+-- The group's current members, replaced from the aggregate under the group row's version guard.
+-- `position` is the member's place in the aggregate's member list.
 CREATE TABLE read_model.linked_group_member (
-    group_id       UUID        NOT NULL REFERENCES read_model.linked_group (group_id),
-    application_id UUID        NOT NULL,
-    joined_at      TIMESTAMPTZ NOT NULL,
-    left_at        TIMESTAMPTZ,
-    modified_at    TIMESTAMPTZ NOT NULL,
+    group_id       UUID NOT NULL REFERENCES read_model.linked_group (group_id),
+    application_id UUID NOT NULL,
+    position       INT  NOT NULL,
     PRIMARY KEY (group_id, application_id)
 );
 
 -- Not unique: two group streams are processed independently, so for a moment an application can
--- appear current in its old and new group. The list query takes the latest join.
-CREATE INDEX idx_rm_linked_group_member_current
-    ON read_model.linked_group_member (application_id, joined_at) WHERE left_at IS NULL;
+-- appear in its old and new group. The list query takes the most recently modified group.
 CREATE INDEX idx_rm_linked_group_member_application
-    ON read_model.linked_group_member (application_id, modified_at);
+    ON read_model.linked_group_member (application_id);

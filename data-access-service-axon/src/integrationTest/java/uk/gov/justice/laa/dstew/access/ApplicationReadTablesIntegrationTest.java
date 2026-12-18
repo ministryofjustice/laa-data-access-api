@@ -16,6 +16,9 @@ import org.axonframework.common.configuration.AxonConfiguration;
 import org.axonframework.messaging.eventhandling.processing.streaming.StreamingEventProcessor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.MemberAddedToGroupEvent;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.route.ApplicationGroupRouteKind;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssigned;
 import uk.gov.justice.laa.dstew.access.query.readmodel.ApplicationReadTable;
 import uk.gov.justice.laa.dstew.access.query.readmodel.LinkedGroupReadTable;
@@ -68,11 +71,34 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
   void givenTablesReset_whenReplayed_thenRowsAreRebuiltIdentically() throws Exception {
     UUID lead = createApplication("Replay");
     UUID member = createApplication("Replay");
-    link(member, lead, null);
+    UUID leaver = createApplication("Replay");
+    UUID dissolvedLead = createApplication("Replay");
+    UUID dissolvedMember = createApplication("Replay");
+    assertThat(link(member, lead, null).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    UUID group = awaitRoute(lead, ApplicationGroupRouteKind.LINKED_GROUP);
+    assertThat(link(leaver, lead, groupToken(group, 0)).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(unlink(leaver, groupToken(group, 1)).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(link(dissolvedMember, dissolvedLead, null).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    UUID dissolved = awaitRoute(dissolvedLead, ApplicationGroupRouteKind.LINKED_GROUP);
+    assertThat(unlink(dissolvedMember, groupToken(dissolved, 0)).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
     assign(lead, UUID.randomUUID(), 0);
-    List<UUID> ids = List.of(lead, member);
-    await().atMost(15, TimeUnit.SECONDS).untilAsserted(() -> assertTablesMatchStreams(ids));
-    var before = snapshot(ids);
+    List<UUID> ids = List.of(lead, member, leaver, dissolvedLead, dissolvedMember);
+    List<UUID> groups = List.of(group, dissolved);
+    await()
+        .atMost(15, TimeUnit.SECONDS)
+        .untilAsserted(
+            () -> {
+              assertTablesMatchStreams(ids);
+              assertGroupsMatchStreams(groups);
+            });
+    assertThat(groupRow(dissolved)).containsEntry("dissolved", true);
+    assertThat(members(dissolved)).isEmpty();
+    assertThat(members(group)).containsExactly(lead, member);
+    var before = snapshot(ids, groups);
 
     resetTokens(ApplicationReadTable.PROCESSING_GROUP);
     resetTokens(LinkedGroupReadTable.PROCESSING_GROUP);
@@ -87,7 +113,7 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
 
     await()
         .atMost(30, TimeUnit.SECONDS)
-        .untilAsserted(() -> assertThat(snapshot(ids)).isEqualTo(before));
+        .untilAsserted(() -> assertThat(snapshot(ids, groups)).isEqualTo(before));
   }
 
   @Test
@@ -114,6 +140,52 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
         .isEqualTo("GUARD");
   }
 
+  @Test
+  void givenGroupRowAheadOfEvent_whenOlderGroupEventHandled_thenRowsAreNotOverwritten() {
+    UUID lead = createApplication("GroupGuard");
+    UUID member = createApplication("GroupGuard");
+    UUID joiner = createApplication("GroupGuard");
+    assertThat(link(member, lead, null).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    UUID group = awaitRoute(lead, ApplicationGroupRouteKind.LINKED_GROUP);
+    await()
+        .atMost(15, TimeUnit.SECONDS)
+        .untilAsserted(() -> assertGroupsMatchStreams(List.of(group)));
+    // Pretend the group row has already seen a much later event.
+    jdbcTemplate.update(
+        "UPDATE read_model.linked_group SET group_version = 999, version = version + 1000"
+            + " WHERE group_id = ?",
+        group);
+
+    assertThat(link(joiner, lead, groupToken(group, 0)).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(countDomainEvents(group, MemberAddedToGroupEvent.class)).isEqualTo(1);
+    awaitProcessedTo(LinkedGroupReadTable.PROCESSING_GROUP, lastGlobalIndex(group));
+
+    assertThat(groupRow(group)).containsEntry("group_version", 999L);
+    assertThat(members(group)).containsExactly(lead, member);
+  }
+
+  private void assertGroupsMatchStreams(List<UUID> groupIds) {
+    for (UUID groupId : groupIds) {
+      assertThat(groupRow(groupId).get("version"))
+          .as("version of group %s", groupId)
+          .isEqualTo(lastSequence(groupId));
+    }
+  }
+
+  private Map<String, Object> groupRow(UUID groupId) {
+    return jdbcTemplate.queryForMap(
+        "SELECT * FROM read_model.linked_group WHERE group_id = ?", groupId);
+  }
+
+  private List<UUID> members(UUID groupId) {
+    return jdbcTemplate.queryForList(
+        "SELECT application_id FROM read_model.linked_group_member WHERE group_id = ?"
+            + " ORDER BY position",
+        UUID.class,
+        groupId);
+  }
+
   private void assertTablesMatchStreams(List<UUID> applicationIds) {
     for (UUID applicationId : applicationIds) {
       Long rowVersion =
@@ -128,8 +200,7 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
       UUID routedGroup = routeRepository.findById(applicationId).orElseThrow().getGroupId();
       List<UUID> currentGroups =
           jdbcTemplate.queryForList(
-              "SELECT group_id FROM read_model.linked_group_member"
-                  + " WHERE application_id = ? AND left_at IS NULL",
+              "SELECT group_id FROM read_model.linked_group_member WHERE application_id = ?",
               UUID.class,
               applicationId);
       assertThat(currentGroups)
@@ -148,22 +219,22 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
     }
   }
 
-  private List<Map<String, Object>> snapshot(List<UUID> applicationIds) {
-    var rows =
-        new ArrayList<>(
-            jdbcTemplate.queryForList(
-                "SELECT * FROM read_model.application WHERE application_id IN (?, ?)"
-                    + " ORDER BY application_id",
-                applicationIds.get(0),
-                applicationIds.get(1)));
-    rows.addAll(
-        jdbcTemplate.queryForList(
-            "SELECT g.*, m.application_id, m.joined_at, m.left_at, m.modified_at AS member_modified"
-                + " FROM read_model.linked_group g"
-                + " JOIN read_model.linked_group_member m ON m.group_id = g.group_id"
-                + " WHERE m.application_id IN (?, ?) ORDER BY m.application_id",
-            applicationIds.get(0),
-            applicationIds.get(1)));
+  private List<Map<String, Object>> snapshot(List<UUID> applicationIds, List<UUID> groupIds) {
+    var rows = new ArrayList<Map<String, Object>>();
+    for (UUID applicationId : applicationIds) {
+      rows.addAll(
+          jdbcTemplate.queryForList(
+              "SELECT * FROM read_model.application WHERE application_id = ?", applicationId));
+    }
+    for (UUID groupId : groupIds) {
+      rows.addAll(
+          jdbcTemplate.queryForList(
+              "SELECT * FROM read_model.linked_group WHERE group_id = ?", groupId));
+      rows.addAll(
+          jdbcTemplate.queryForList(
+              "SELECT * FROM read_model.linked_group_member WHERE group_id = ? ORDER BY position",
+              groupId));
+    }
     return rows;
   }
 

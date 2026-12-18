@@ -62,18 +62,15 @@ public class ApplicationListReadQuery {
             SELECT a.application_id, a.status, a.office_code, a.caseworker_id,
                    a.assignment_version, a.application_version, a.application_data_version,
                    a.schema_version, a.created_at, a.submitted_at,
-                   GREATEST(a.modified_at, h.group_modified_at) AS last_updated,
-                   m.group_id, g.lead_application_id
+                   GREATEST(a.modified_at, g.modified_at) AS last_updated,
+                   g.group_id, g.lead_application_id
             FROM read_model.application a
             LEFT JOIN LATERAL (
-                SELECT max(modified_at) AS group_modified_at
-                FROM read_model.linked_group_member
-                WHERE application_id = a.application_id) h ON TRUE
-            LEFT JOIN LATERAL (
-                SELECT group_id FROM read_model.linked_group_member
-                WHERE application_id = a.application_id AND left_at IS NULL
-                ORDER BY joined_at DESC LIMIT 1) m ON TRUE
-            LEFT JOIN read_model.linked_group g ON g.group_id = m.group_id
+                SELECT lg.group_id, lg.lead_application_id, lg.modified_at
+                FROM read_model.linked_group_member m
+                JOIN read_model.linked_group lg ON lg.group_id = m.group_id
+                WHERE m.application_id = a.application_id
+                ORDER BY lg.modified_at DESC LIMIT 1) g ON TRUE
             WHERE\s"""
                 + where
                 + " ORDER BY "
@@ -182,9 +179,9 @@ public class ApplicationListReadQuery {
         SELECT g.group_id, g.lead_application_id, g.group_version, g.created_at, g.modified_at,
                m.application_id
         FROM read_model.linked_group g
-        JOIN read_model.linked_group_member m ON m.group_id = g.group_id AND m.left_at IS NULL
+        JOIN read_model.linked_group_member m ON m.group_id = g.group_id
         WHERE g.group_id IN (:groupIds)
-        ORDER BY g.group_id, m.joined_at, m.application_id
+        ORDER BY g.group_id, m.position
         """,
         new MapSqlParameterSource("groupIds", groupIds),
         rs -> {

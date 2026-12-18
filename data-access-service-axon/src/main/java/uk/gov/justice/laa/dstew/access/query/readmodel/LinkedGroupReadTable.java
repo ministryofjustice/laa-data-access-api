@@ -2,34 +2,66 @@ package uk.gov.justice.laa.dstew.access.query.readmodel;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.axonframework.messaging.core.annotation.Namespace;
+import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.axonframework.messaging.eventhandling.annotation.SequenceNumber;
 import org.axonframework.messaging.eventhandling.replay.annotation.ResetHandler;
+import org.axonframework.modelling.StateManager;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupAggregate;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupDissolvedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupLeadChangedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupState;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.MemberAddedToGroupEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.MemberRemovedFromGroupEvent;
 
 /**
  * Keeps {@code read_model.linked_group} and {@code read_model.linked_group_member} in step with
- * each linked group's stream, patching rows from the events.
+ * each linked group's stream.
  *
- * <p>Each handler first moves the group row's {@code version} to the event's stream sequence
- * number, only if it is greater. If that guard rejects the event, nothing else is written, so the
- * member rows are covered by the same guard. {@code group_version} follows {@code
- * LinkedApplicationGroupEvolve}: incremented on member added, otherwise taken from the event.
+ * <p>Every handled event remaps the group from the loaded aggregate, as {@link
+ * ApplicationReadTable} does for applications. The group row is upserted and stamped with the
+ * triggering event's stream sequence number, only if that is greater than the row's {@code
+ * version}. If the guard rejects the event, the member rows are left alone too; otherwise they are
+ * replaced with the aggregate's current members. A dissolved group keeps its row, marked {@code
+ * dissolved}, with no member rows. Only this stream's events write these tables.
+ *
+ * <p>{@code modified_at} is the triggering event's time, so the row ends on the time of the
+ * stream's last event, however it is processed. {@code created_at} is set by the first write.
  */
 @Component
 @Namespace(LinkedGroupReadTable.PROCESSING_GROUP)
 public class LinkedGroupReadTable {
 
   public static final String PROCESSING_GROUP = "read-model-linked-group";
+
+  private static final String UPSERT_GROUP =
+      """
+      INSERT INTO read_model.linked_group (
+          group_id, lead_application_id, group_version, dissolved, created_at, modified_at, version)
+      VALUES (:groupId, :leadId, :groupVersion, :dissolved, :at, :at, :version)
+      ON CONFLICT (group_id) DO UPDATE SET
+          lead_application_id = excluded.lead_application_id,
+          group_version = excluded.group_version,
+          dissolved = excluded.dissolved,
+          modified_at = excluded.modified_at,
+          version = excluded.version
+      WHERE read_model.linked_group.version < excluded.version
+      """;
+
+  private static final String INSERT_MEMBER =
+      """
+      INSERT INTO read_model.linked_group_member (group_id, application_id, position)
+      VALUES (:groupId, :applicationId, :position)
+      ON CONFLICT (group_id, application_id) DO NOTHING
+      """;
 
   private final NamedParameterJdbcTemplate jdbc;
 
@@ -38,99 +70,48 @@ public class LinkedGroupReadTable {
   }
 
   @EventHandler
-  void on(LinkedApplicationGroupCreatedEvent event, @SequenceNumber long sequence) {
-    int applied =
-        jdbc.update(
-            """
-            INSERT INTO read_model.linked_group (
-                group_id, lead_application_id, group_version, dissolved,
-                created_at, modified_at, version)
-            VALUES (:groupId, :leadId, 0, FALSE, :at, :at, :version)
-            ON CONFLICT (group_id) DO UPDATE SET
-                lead_application_id = excluded.lead_application_id,
-                group_version = 0,
-                dissolved = FALSE,
-                created_at = excluded.created_at,
-                modified_at = excluded.modified_at,
-                version = excluded.version
-            WHERE read_model.linked_group.version < excluded.version
-            """,
-            params(event.groupId(), event.occurredAt(), sequence)
-                .addValue("leadId", event.leadApplicationId()));
-    if (applied == 0) {
-      return;
-    }
-    event.memberApplicationIds().forEach(id -> join(event.groupId(), id, event.occurredAt()));
+  void on(
+      LinkedApplicationGroupCreatedEvent event,
+      @SequenceNumber long sequence,
+      StateManager states,
+      ProcessingContext context) {
+    remap(event.groupId(), event.occurredAt(), sequence, states, context);
   }
 
   @EventHandler
-  void on(MemberAddedToGroupEvent event, @SequenceNumber long sequence) {
-    if (advance(event.groupId(), "group_version = group_version + 1", event.occurredAt(), sequence)
-        == 0) {
-      return;
-    }
-    join(event.groupId(), event.memberId(), event.occurredAt());
+  void on(
+      MemberAddedToGroupEvent event,
+      @SequenceNumber long sequence,
+      StateManager states,
+      ProcessingContext context) {
+    remap(event.groupId(), event.occurredAt(), sequence, states, context);
   }
 
   @EventHandler
-  void on(LinkedApplicationGroupLeadChangedEvent event, @SequenceNumber long sequence) {
-    int applied =
-        jdbc.update(
-            """
-            UPDATE read_model.linked_group
-            SET lead_application_id = :leadId, group_version = :groupVersion,
-                modified_at = :at, version = :version
-            WHERE group_id = :groupId AND version < :version
-            """,
-            params(event.groupId(), event.occurredAt(), sequence)
-                .addValue("leadId", event.newLeadApplicationId())
-                .addValue("groupVersion", event.groupVersion()));
-    if (applied == 0) {
-      return;
-    }
-    jdbc.update(
-        """
-        UPDATE read_model.linked_group_member SET modified_at = :at
-        WHERE group_id = :groupId AND left_at IS NULL
-        """,
-        params(event.groupId(), event.occurredAt(), sequence));
+  void on(
+      LinkedApplicationGroupLeadChangedEvent event,
+      @SequenceNumber long sequence,
+      StateManager states,
+      ProcessingContext context) {
+    remap(event.groupId(), event.occurredAt(), sequence, states, context);
   }
 
   @EventHandler
-  void on(MemberRemovedFromGroupEvent event, @SequenceNumber long sequence) {
-    if (advance(
-            event.groupId(),
-            "group_version = " + event.groupVersion(),
-            event.occurredAt(),
-            sequence)
-        == 0) {
-      return;
-    }
-    jdbc.update(
-        """
-        UPDATE read_model.linked_group_member SET left_at = :at, modified_at = :at
-        WHERE group_id = :groupId AND application_id = :applicationId
-        """,
-        params(event.groupId(), event.occurredAt(), sequence)
-            .addValue("applicationId", event.memberId()));
+  void on(
+      MemberRemovedFromGroupEvent event,
+      @SequenceNumber long sequence,
+      StateManager states,
+      ProcessingContext context) {
+    remap(event.groupId(), event.occurredAt(), sequence, states, context);
   }
 
   @EventHandler
-  void on(LinkedApplicationGroupDissolvedEvent event, @SequenceNumber long sequence) {
-    if (advance(
-            event.groupId(),
-            "dissolved = TRUE, group_version = " + event.groupVersion(),
-            event.occurredAt(),
-            sequence)
-        == 0) {
-      return;
-    }
-    jdbc.update(
-        """
-        UPDATE read_model.linked_group_member SET left_at = :at, modified_at = :at
-        WHERE group_id = :groupId AND left_at IS NULL
-        """,
-        params(event.groupId(), event.occurredAt(), sequence));
+  void on(
+      LinkedApplicationGroupDissolvedEvent event,
+      @SequenceNumber long sequence,
+      StateManager states,
+      ProcessingContext context) {
+    remap(event.groupId(), event.occurredAt(), sequence, states, context);
   }
 
   @ResetHandler
@@ -139,32 +120,40 @@ public class LinkedGroupReadTable {
     jdbc.getJdbcOperations().update("DELETE FROM read_model.linked_group");
   }
 
-  /** Moves the group row to {@code sequence} if newer; returns 0 if the guard rejected it. */
-  private int advance(UUID groupId, String assignments, Instant at, long sequence) {
-    return jdbc.update(
-        "UPDATE read_model.linked_group SET "
-            + assignments
-            + ", modified_at = :at, version = :version"
-            + " WHERE group_id = :groupId AND version < :version",
-        params(groupId, at, sequence));
-  }
-
-  private void join(UUID groupId, UUID applicationId, Instant at) {
+  private void remap(
+      UUID groupId, Instant at, long sequence, StateManager states, ProcessingContext context) {
+    LinkedApplicationGroupAggregate aggregate =
+        states.loadEntity(LinkedApplicationGroupAggregate.class, groupId, context).join();
+    if (aggregate == null || aggregate.getState().getGroupId() == null) {
+      return;
+    }
+    LinkedApplicationGroupState state = aggregate.getState();
+    int applied =
+        jdbc.update(
+            UPSERT_GROUP,
+            new MapSqlParameterSource()
+                .addValue("groupId", groupId)
+                .addValue("leadId", state.getLeadApplicationId())
+                .addValue("groupVersion", state.getGroupVersion())
+                .addValue("dissolved", state.isDissolved())
+                .addValue("at", Timestamp.from(at))
+                .addValue("version", sequence));
+    if (applied == 0) {
+      return;
+    }
     jdbc.update(
-        """
-        INSERT INTO read_model.linked_group_member (
-            group_id, application_id, joined_at, left_at, modified_at)
-        VALUES (:groupId, :applicationId, :at, NULL, :at)
-        ON CONFLICT (group_id, application_id) DO UPDATE SET
-            joined_at = excluded.joined_at, left_at = NULL, modified_at = excluded.modified_at
-        """,
-        params(groupId, at, 0).addValue("applicationId", applicationId));
-  }
-
-  private static MapSqlParameterSource params(UUID groupId, Instant at, long sequence) {
-    return new MapSqlParameterSource()
-        .addValue("groupId", groupId)
-        .addValue("at", Timestamp.from(at))
-        .addValue("version", sequence);
+        "DELETE FROM read_model.linked_group_member WHERE group_id = :groupId",
+        new MapSqlParameterSource("groupId", groupId));
+    List<UUID> members = state.memberIdsOrEmpty();
+    jdbc.batchUpdate(
+        INSERT_MEMBER,
+        IntStream.range(0, members.size())
+            .mapToObj(
+                i ->
+                    new MapSqlParameterSource()
+                        .addValue("groupId", groupId)
+                        .addValue("applicationId", members.get(i))
+                        .addValue("position", i))
+            .toArray(MapSqlParameterSource[]::new));
   }
 }
