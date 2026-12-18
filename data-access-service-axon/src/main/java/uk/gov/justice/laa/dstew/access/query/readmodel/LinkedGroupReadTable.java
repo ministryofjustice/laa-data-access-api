@@ -1,7 +1,6 @@
 package uk.gov.justice.laa.dstew.access.query.readmodel;
 
 import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -33,8 +32,8 @@ import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.MemberRem
  * replaced with the aggregate's current members. A dissolved group keeps its row, marked {@code
  * dissolved}, with no member rows. Only this stream's events write these tables.
  *
- * <p>{@code modified_at} is the triggering event's time, so the row ends on the time of the
- * stream's last event, however it is processed. {@code created_at} is set by the first write.
+ * <p>{@code created_at} and {@code modified_at} come from the aggregate state itself, so every
+ * field on the row reflects the same state regardless of which event triggered the remap.
  */
 @Component
 @Namespace(LinkedGroupReadTable.PROCESSING_GROUP)
@@ -46,11 +45,12 @@ public class LinkedGroupReadTable {
       """
       INSERT INTO data_access_read_model.linked_group (
           group_id, lead_application_id, group_version, dissolved, created_at, modified_at, version)
-      VALUES (:groupId, :leadId, :groupVersion, :dissolved, :at, :at, :version)
+      VALUES (:groupId, :leadId, :groupVersion, :dissolved, :createdAt, :modifiedAt, :version)
       ON CONFLICT (group_id) DO UPDATE SET
           lead_application_id = excluded.lead_application_id,
           group_version = excluded.group_version,
           dissolved = excluded.dissolved,
+          created_at = excluded.created_at,
           modified_at = excluded.modified_at,
           version = excluded.version
       WHERE data_access_read_model.linked_group.version < excluded.version
@@ -75,7 +75,7 @@ public class LinkedGroupReadTable {
       @SequenceNumber long sequence,
       StateManager states,
       ProcessingContext context) {
-    remap(event.groupId(), event.occurredAt(), sequence, states, context);
+    remap(event.groupId(), sequence, states, context);
   }
 
   @EventHandler
@@ -84,7 +84,7 @@ public class LinkedGroupReadTable {
       @SequenceNumber long sequence,
       StateManager states,
       ProcessingContext context) {
-    remap(event.groupId(), event.occurredAt(), sequence, states, context);
+    remap(event.groupId(), sequence, states, context);
   }
 
   @EventHandler
@@ -93,7 +93,7 @@ public class LinkedGroupReadTable {
       @SequenceNumber long sequence,
       StateManager states,
       ProcessingContext context) {
-    remap(event.groupId(), event.occurredAt(), sequence, states, context);
+    remap(event.groupId(), sequence, states, context);
   }
 
   @EventHandler
@@ -102,7 +102,7 @@ public class LinkedGroupReadTable {
       @SequenceNumber long sequence,
       StateManager states,
       ProcessingContext context) {
-    remap(event.groupId(), event.occurredAt(), sequence, states, context);
+    remap(event.groupId(), sequence, states, context);
   }
 
   @EventHandler
@@ -111,7 +111,7 @@ public class LinkedGroupReadTable {
       @SequenceNumber long sequence,
       StateManager states,
       ProcessingContext context) {
-    remap(event.groupId(), event.occurredAt(), sequence, states, context);
+    remap(event.groupId(), sequence, states, context);
   }
 
   @ResetHandler
@@ -121,7 +121,7 @@ public class LinkedGroupReadTable {
   }
 
   private void remap(
-      UUID groupId, Instant at, long sequence, StateManager states, ProcessingContext context) {
+      UUID groupId, long sequence, StateManager states, ProcessingContext context) {
     LinkedApplicationGroupAggregate aggregate =
         states.loadEntity(LinkedApplicationGroupAggregate.class, groupId, context).join();
     if (aggregate == null || aggregate.getState().getGroupId() == null) {
@@ -136,7 +136,8 @@ public class LinkedGroupReadTable {
                 .addValue("leadId", state.getLeadApplicationId())
                 .addValue("groupVersion", state.getGroupVersion())
                 .addValue("dissolved", state.isDissolved())
-                .addValue("at", Timestamp.from(at))
+                .addValue("createdAt", Timestamp.from(state.getCreatedAt()))
+                .addValue("modifiedAt", Timestamp.from(state.getModifiedAt()))
                 .addValue("version", sequence));
     if (applied == 0) {
       return;

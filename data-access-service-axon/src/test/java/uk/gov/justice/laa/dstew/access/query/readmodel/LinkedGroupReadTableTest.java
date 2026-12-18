@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -76,9 +77,10 @@ class LinkedGroupReadTableTest {
   @Test
   void givenDissolvedGroup_whenEventHandled_thenRowIsMarkedAndMembersAreCleared() {
     var state = createdState();
+    Instant dissolvedAt = AT.plusSeconds(60);
     var dissolved =
         new LinkedApplicationGroupDissolvedEvent(
-            groupId, lead, member, List.of(lead, member), 1, AT);
+            groupId, lead, member, List.of(lead, member), 1, dissolvedAt);
     LinkedApplicationGroupEvolve.apply(state, dissolved);
     givenAggregate(state);
     var groupParams = ArgumentCaptor.forClass(MapSqlParameterSource.class);
@@ -88,6 +90,8 @@ class LinkedGroupReadTableTest {
     table.on(dissolved, 3, states, context);
 
     assertThat(groupParams.getValue().getValue("dissolved")).isEqualTo(true);
+    assertThat(groupParams.getValue().getValue("createdAt")).isEqualTo(Timestamp.from(AT));
+    assertThat(groupParams.getValue().getValue("modifiedAt")).isEqualTo(Timestamp.from(dissolvedAt));
     assertThat(groupParams.getValue().getValue("version")).isEqualTo(3L);
     verify(jdbc)
         .update(
