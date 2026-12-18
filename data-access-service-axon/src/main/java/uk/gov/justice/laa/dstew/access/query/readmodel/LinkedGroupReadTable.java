@@ -23,7 +23,7 @@ import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.MemberAdd
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.MemberRemovedFromGroupEvent;
 
 /**
- * Keeps {@code read_model.linked_group} and {@code read_model.linked_group_member} in step with
+ * Keeps {@code data_access_read_model.linked_group} and {@code data_access_read_model.linked_group_member} in step with
  * each linked group's stream.
  *
  * <p>Every handled event remaps the group from the loaded aggregate, as {@link
@@ -44,7 +44,7 @@ public class LinkedGroupReadTable {
 
   private static final String UPSERT_GROUP =
       """
-      INSERT INTO read_model.linked_group (
+      INSERT INTO data_access_read_model.linked_group (
           group_id, lead_application_id, group_version, dissolved, created_at, modified_at, version)
       VALUES (:groupId, :leadId, :groupVersion, :dissolved, :at, :at, :version)
       ON CONFLICT (group_id) DO UPDATE SET
@@ -53,12 +53,12 @@ public class LinkedGroupReadTable {
           dissolved = excluded.dissolved,
           modified_at = excluded.modified_at,
           version = excluded.version
-      WHERE read_model.linked_group.version < excluded.version
+      WHERE data_access_read_model.linked_group.version < excluded.version
       """;
 
   private static final String INSERT_MEMBER =
       """
-      INSERT INTO read_model.linked_group_member (group_id, application_id, position)
+      INSERT INTO data_access_read_model.linked_group_member (group_id, application_id, position)
       VALUES (:groupId, :applicationId, :position)
       ON CONFLICT (group_id, application_id) DO NOTHING
       """;
@@ -116,8 +116,8 @@ public class LinkedGroupReadTable {
 
   @ResetHandler
   void reset() {
-    jdbc.getJdbcOperations().update("DELETE FROM read_model.linked_group_member");
-    jdbc.getJdbcOperations().update("DELETE FROM read_model.linked_group");
+    jdbc.getJdbcOperations().update("DELETE FROM data_access_read_model.linked_group_member");
+    jdbc.getJdbcOperations().update("DELETE FROM data_access_read_model.linked_group");
   }
 
   private void remap(
@@ -142,7 +142,7 @@ public class LinkedGroupReadTable {
       return;
     }
     jdbc.update(
-        "DELETE FROM read_model.linked_group_member WHERE group_id = :groupId",
+        "DELETE FROM data_access_read_model.linked_group_member WHERE group_id = :groupId",
         new MapSqlParameterSource("groupId", groupId));
     List<UUID> members = state.memberIdsOrEmpty();
     jdbc.batchUpdate(

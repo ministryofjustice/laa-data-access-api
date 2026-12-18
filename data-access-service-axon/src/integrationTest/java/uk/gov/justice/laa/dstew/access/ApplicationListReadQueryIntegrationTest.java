@@ -26,7 +26,7 @@ import uk.gov.justice.laa.dstew.access.query.utils.security.ReadAccessScope;
 import uk.gov.justice.laa.dstew.access.query.utils.security.UnrestrictedReadAccessScope;
 
 /**
- * Runs {@link ApplicationListReadQuery} against rows seeded straight into the {@code read_model}
+ * Runs {@link ApplicationListReadQuery} against rows seeded straight into the {@code data_access_read_model}
  * tables, so each case controls exactly the timestamps, groups and fields it needs.
  */
 class ApplicationListReadQueryIntegrationTest extends BaseIntegrationTest {
@@ -274,7 +274,7 @@ class ApplicationListReadQueryIntegrationTest extends BaseIntegrationTest {
   private UUID seed(Row row) {
     jdbc.update(
         """
-        INSERT INTO read_model.application (
+        INSERT INTO data_access_read_model.application (
             application_id, stage, status, office_code, laa_reference,
             client_first_name, client_last_name, client_date_of_birth, matter_type_code,
             auto_granted, assignment_version, application_version, application_data_version,
@@ -291,7 +291,7 @@ class ApplicationListReadQueryIntegrationTest extends BaseIntegrationTest {
   private void seedGroup(UUID groupId, UUID lead, Instant modifiedAt, UUID... members) {
     jdbc.update(
         """
-        INSERT INTO read_model.linked_group (
+        INSERT INTO data_access_read_model.linked_group (
             group_id, lead_application_id, group_version, created_at, modified_at, version)
         VALUES (:groupId, :lead, 0, :createdAt, :modifiedAt, 0)
         """,
@@ -307,14 +307,14 @@ class ApplicationListReadQueryIntegrationTest extends BaseIntegrationTest {
     for (int position = 0; position < members.length; position++) {
       jdbc.update(
           """
-          INSERT INTO read_model.linked_group_member (group_id, application_id, position)
+          INSERT INTO data_access_read_model.linked_group_member (group_id, application_id, position)
           VALUES (:groupId, :applicationId, :position)
           """,
           Map.of("groupId", groupId, "applicationId", members[position], "position", position));
     }
   }
 
-  /** A {@code read_model.application} row with sensible defaults for a submitted application. */
+  /** A {@code data_access_read_model.application} row with sensible defaults for a submitted application. */
   private static final class Row {
     private final Map<String, @Nullable Object> values = new HashMap<>();
 

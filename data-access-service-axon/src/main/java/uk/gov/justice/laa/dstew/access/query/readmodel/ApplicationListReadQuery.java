@@ -23,7 +23,7 @@ import uk.gov.justice.laa.dstew.access.query.utils.security.OfficeCodeReadAccess
 /**
  * Answers the application list from the per-aggregate read tables.
  *
- * <p>Every filter and the office scope are on {@code read_model.application}. The group link, the
+ * <p>Every filter and the office scope are on {@code data_access_read_model.application}. The group link, the
  * lead and the latest group change come from joins to the group tables for the page.
  */
 @Component
@@ -51,7 +51,7 @@ public class ApplicationListReadQuery {
     }
     Long total =
         jdbc.queryForObject(
-            "SELECT count(*) FROM read_model.application a WHERE " + where, params, Long.class);
+            "SELECT count(*) FROM data_access_read_model.application a WHERE " + where, params, Long.class);
 
     params
         .addValue("limit", query.pageSize())
@@ -64,11 +64,11 @@ public class ApplicationListReadQuery {
                    a.schema_version, a.created_at, a.submitted_at,
                    GREATEST(a.modified_at, g.modified_at) AS last_updated,
                    g.group_id, g.lead_application_id
-            FROM read_model.application a
+            FROM data_access_read_model.application a
             LEFT JOIN LATERAL (
                 SELECT lg.group_id, lg.lead_application_id, lg.modified_at
-                FROM read_model.linked_group_member m
-                JOIN read_model.linked_group lg ON lg.group_id = m.group_id
+                FROM data_access_read_model.linked_group_member m
+                JOIN data_access_read_model.linked_group lg ON lg.group_id = m.group_id
                 WHERE m.application_id = a.application_id
                 ORDER BY lg.modified_at DESC LIMIT 1) g ON TRUE
             WHERE\s"""
@@ -178,8 +178,8 @@ public class ApplicationListReadQuery {
         """
         SELECT g.group_id, g.lead_application_id, g.group_version, g.created_at, g.modified_at,
                m.application_id
-        FROM read_model.linked_group g
-        JOIN read_model.linked_group_member m ON m.group_id = g.group_id
+        FROM data_access_read_model.linked_group g
+        JOIN data_access_read_model.linked_group_member m ON m.group_id = g.group_id
         WHERE g.group_id IN (:groupIds)
         ORDER BY g.group_id, m.position
         """,
@@ -215,7 +215,7 @@ public class ApplicationListReadQuery {
     jdbc.query(
         """
         SELECT application_id, laa_reference, status, client_first_name, client_last_name
-        FROM read_model.application WHERE application_id IN (:ids)
+        FROM data_access_read_model.application WHERE application_id IN (:ids)
         """,
         new MapSqlParameterSource("ids", memberIds),
         rs -> {

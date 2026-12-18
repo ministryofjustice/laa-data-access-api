@@ -31,7 +31,7 @@ import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemType;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
 
 /**
- * Keeps {@code read_model.application} in step with each Application's stream.
+ * Keeps {@code data_access_read_model.application} in step with each Application's stream.
  *
  * <p>Every handled event remaps the whole row from the loaded aggregate and stamps it with the
  * triggering event's stream sequence number. A write only applies if that number is greater than
@@ -49,7 +49,7 @@ public class ApplicationReadTable {
 
   private static final String UPSERT =
       """
-      INSERT INTO read_model.application (
+      INSERT INTO data_access_read_model.application (
           application_id, stage, status, office_code, laa_reference,
           client_first_name, client_last_name, client_date_of_birth, matter_type_code,
           auto_granted, caseworker_id, assignment_version, application_version,
@@ -78,7 +78,7 @@ public class ApplicationReadTable {
           submitted_at = excluded.submitted_at,
           modified_at = excluded.modified_at,
           version = excluded.version
-      WHERE read_model.application.version < excluded.version
+      WHERE data_access_read_model.application.version < excluded.version
       """;
 
   private final NamedParameterJdbcTemplate jdbc;
@@ -201,7 +201,7 @@ public class ApplicationReadTable {
 
   @ResetHandler
   void reset() {
-    jdbc.getJdbcOperations().update("DELETE FROM read_model.application");
+    jdbc.getJdbcOperations().update("DELETE FROM data_access_read_model.application");
   }
 
   private void remap(

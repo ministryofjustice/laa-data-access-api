@@ -23,7 +23,7 @@ import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssigned;
 import uk.gov.justice.laa.dstew.access.query.readmodel.ApplicationReadTable;
 import uk.gov.justice.laa.dstew.access.query.readmodel.LinkedGroupReadTable;
 
-/** Spike acceptance tests for the per-aggregate read tables in {@code read_model}. */
+/** Spike acceptance tests for the per-aggregate read tables in {@code data_access_read_model}. */
 class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegrationTest {
 
   @Autowired private AxonConfiguration axonConfiguration;
@@ -103,10 +103,10 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
     resetTokens(ApplicationReadTable.PROCESSING_GROUP);
     resetTokens(LinkedGroupReadTable.PROCESSING_GROUP);
     assertThat(
-            jdbcTemplate.queryForObject("SELECT count(*) FROM read_model.application", Long.class))
+            jdbcTemplate.queryForObject("SELECT count(*) FROM data_access_read_model.application", Long.class))
         .isZero();
     assertThat(
-            jdbcTemplate.queryForObject("SELECT count(*) FROM read_model.linked_group", Long.class))
+            jdbcTemplate.queryForObject("SELECT count(*) FROM data_access_read_model.linked_group", Long.class))
         .isZero();
     start(ApplicationReadTable.PROCESSING_GROUP);
     start(LinkedGroupReadTable.PROCESSING_GROUP);
@@ -124,7 +124,7 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
         .untilAsserted(() -> assertTablesMatchStreams(List.of(applicationId)));
     // Pretend the row has already seen a much later event.
     jdbcTemplate.update(
-        "UPDATE read_model.application SET status = 'GUARD', version = version + 1000"
+        "UPDATE data_access_read_model.application SET status = 'GUARD', version = version + 1000"
             + " WHERE application_id = ?",
         applicationId);
 
@@ -134,7 +134,7 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
 
     assertThat(
             jdbcTemplate.queryForObject(
-                "SELECT status FROM read_model.application WHERE application_id = ?",
+                "SELECT status FROM data_access_read_model.application WHERE application_id = ?",
                 String.class,
                 applicationId))
         .isEqualTo("GUARD");
@@ -152,7 +152,7 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
         .untilAsserted(() -> assertGroupsMatchStreams(List.of(group)));
     // Pretend the group row has already seen a much later event.
     jdbcTemplate.update(
-        "UPDATE read_model.linked_group SET group_version = 999, version = version + 1000"
+        "UPDATE data_access_read_model.linked_group SET group_version = 999, version = version + 1000"
             + " WHERE group_id = ?",
         group);
 
@@ -175,12 +175,12 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
 
   private Map<String, Object> groupRow(UUID groupId) {
     return jdbcTemplate.queryForMap(
-        "SELECT * FROM read_model.linked_group WHERE group_id = ?", groupId);
+        "SELECT * FROM data_access_read_model.linked_group WHERE group_id = ?", groupId);
   }
 
   private List<UUID> members(UUID groupId) {
     return jdbcTemplate.queryForList(
-        "SELECT application_id FROM read_model.linked_group_member WHERE group_id = ?"
+        "SELECT application_id FROM data_access_read_model.linked_group_member WHERE group_id = ?"
             + " ORDER BY position",
         UUID.class,
         groupId);
@@ -190,7 +190,7 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
     for (UUID applicationId : applicationIds) {
       Long rowVersion =
           jdbcTemplate.queryForObject(
-              "SELECT version FROM read_model.application WHERE application_id = ?",
+              "SELECT version FROM data_access_read_model.application WHERE application_id = ?",
               Long.class,
               applicationId);
       assertThat(rowVersion)
@@ -200,7 +200,7 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
       UUID routedGroup = routeRepository.findById(applicationId).orElseThrow().getGroupId();
       List<UUID> currentGroups =
           jdbcTemplate.queryForList(
-              "SELECT group_id FROM read_model.linked_group_member WHERE application_id = ?",
+              "SELECT group_id FROM data_access_read_model.linked_group_member WHERE application_id = ?",
               UUID.class,
               applicationId);
       assertThat(currentGroups)
@@ -209,7 +209,7 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
       if (routedGroup != null) {
         Long groupVersion =
             jdbcTemplate.queryForObject(
-                "SELECT version FROM read_model.linked_group WHERE group_id = ?",
+                "SELECT version FROM data_access_read_model.linked_group WHERE group_id = ?",
                 Long.class,
                 routedGroup);
         assertThat(groupVersion)
@@ -224,15 +224,15 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
     for (UUID applicationId : applicationIds) {
       rows.addAll(
           jdbcTemplate.queryForList(
-              "SELECT * FROM read_model.application WHERE application_id = ?", applicationId));
+              "SELECT * FROM data_access_read_model.application WHERE application_id = ?", applicationId));
     }
     for (UUID groupId : groupIds) {
       rows.addAll(
           jdbcTemplate.queryForList(
-              "SELECT * FROM read_model.linked_group WHERE group_id = ?", groupId));
+              "SELECT * FROM data_access_read_model.linked_group WHERE group_id = ?", groupId));
       rows.addAll(
           jdbcTemplate.queryForList(
-              "SELECT * FROM read_model.linked_group_member WHERE group_id = ? ORDER BY position",
+              "SELECT * FROM data_access_read_model.linked_group_member WHERE group_id = ? ORDER BY position",
               groupId));
     }
     return rows;

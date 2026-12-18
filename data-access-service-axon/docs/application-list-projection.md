@@ -1,7 +1,7 @@
 # Application List Projection with Query-Time Rehydration
 
 > **Superseded for the list endpoint.** `GET /applications` now filters, counts, sorts and pages
-> on the per-aggregate read tables in the `read_model` schema, through `ApplicationListReadQuery`.
+> on the per-aggregate read tables in the `data_access_read_model` schema, through `ApplicationListReadQuery`.
 > `ApplicationListIndexSpecification` and the list-index path of the `FindAllApplicationsQuery`
 > handler have been removed. `ApplicationListIndexProjection` still maintains
 > `application_list_index`, because application detail reads linked members' summary details from

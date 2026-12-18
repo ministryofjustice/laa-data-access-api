@@ -64,7 +64,7 @@ class LinkedGroupReadTableTest {
   void givenRowAheadOfEvent_whenEventHandled_thenMembersAreNotReplaced() {
     givenAggregate(createdState());
     when(jdbc.update(
-            contains("INSERT INTO read_model.linked_group "), any(MapSqlParameterSource.class)))
+            contains("INSERT INTO data_access_read_model.linked_group "), any(MapSqlParameterSource.class)))
         .thenReturn(0);
 
     table.on(created, 0, states, context);
@@ -82,7 +82,7 @@ class LinkedGroupReadTableTest {
     LinkedApplicationGroupEvolve.apply(state, dissolved);
     givenAggregate(state);
     var groupParams = ArgumentCaptor.forClass(MapSqlParameterSource.class);
-    when(jdbc.update(contains("INSERT INTO read_model.linked_group "), groupParams.capture()))
+    when(jdbc.update(contains("INSERT INTO data_access_read_model.linked_group "), groupParams.capture()))
         .thenReturn(1);
 
     table.on(dissolved, 3, states, context);
@@ -91,7 +91,7 @@ class LinkedGroupReadTableTest {
     assertThat(groupParams.getValue().getValue("version")).isEqualTo(3L);
     verify(jdbc)
         .update(
-            contains("DELETE FROM read_model.linked_group_member"),
+            contains("DELETE FROM data_access_read_model.linked_group_member"),
             any(MapSqlParameterSource.class));
     verify(jdbc).batchUpdate(anyString(), eq(new MapSqlParameterSource[0]));
   }

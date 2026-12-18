@@ -320,7 +320,7 @@ Any request-facing endpoint that requires an Application access policy must use 
 
 1. Resolve `ApplicationReadAccessPolicyProvider` in that use case while the authenticated request is active.
 2. Carry the resulting immutable `ReadAccessScope` in the Axon query message; do not read `SecurityContextHolder` in the query handler.
-3. In the query, apply the scope as a predicate in the same SQL that filters, counts, sorts and pages. `ApplicationListReadQuery` turns an `OfficeCodeReadAccessScope` into `office_code IN (...)` on `read_model.application`, and returns no rows when there are no permitted office codes.
+3. In the query, apply the scope as a predicate in the same SQL that filters, counts, sorts and pages. `ApplicationListReadQuery` turns an `OfficeCodeReadAccessScope` into `office_code IN (...)` on `data_access_read_model.application`, and returns no rows when there are no permitted office codes.
 
 Projection `@EventHandler` methods and read tables must not resolve an access scope or apply access filtering, so replay and recovery can process every Application.
 

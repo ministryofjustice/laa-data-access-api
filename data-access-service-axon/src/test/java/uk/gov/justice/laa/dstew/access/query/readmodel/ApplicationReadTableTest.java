@@ -105,7 +105,7 @@ class ApplicationReadTableTest {
 
     table.reset();
 
-    verify(operations).update("DELETE FROM read_model.application");
+    verify(operations).update("DELETE FROM data_access_read_model.application");
   }
 
   private NoteCreatedEvent noteCreated() {
