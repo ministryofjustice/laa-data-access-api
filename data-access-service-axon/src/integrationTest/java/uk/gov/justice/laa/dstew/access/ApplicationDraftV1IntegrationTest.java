@@ -2525,6 +2525,79 @@ class ApplicationDraftV1IntegrationTest {
     verifyNoMoreInteractions(sdsService);
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void documentTypeChangeAndDeletionRespectStreamCommitOrder(boolean deleteFirst) throws Exception {
+    var created = create(Map.of(), DRAFT_DELETE_OWNER);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    UUID applicationId = UUID.fromString(id);
+    UUID documentId = uploadEvidenceForDeletion(id);
+    String key = documentId + ".PdF";
+    when(sdsService.deleteDraftEvidenceFile(applicationId, key))
+        .thenReturn(new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion(key, 204))));
+    clearInvocations(sdsService);
+
+    var loaded = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    Supplier<ResponseEntity<String>> patch =
+        () ->
+            patchDocumentType(
+                id,
+                documentId.toString(),
+                Map.of("documentType", "COURT_ORDER"),
+                DRAFT_DELETE_OWNER);
+    Supplier<ResponseEntity<String>> delete =
+        () -> deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER);
+    if (deleteFirst) {
+      doAnswer(holdFirstAttempt(loaded, release))
+          .when(documentTypeHandler)
+          .handle(any(), any(), any(), any());
+    } else {
+      doAnswer(holdFirstAttempt(loaded, release))
+          .when(deleteHandler)
+          .handle(any(), any(), any(), any());
+    }
+
+    var firstToCommit = deleteFirst ? delete : patch;
+    var delayed = deleteFirst ? patch : delete;
+    var second =
+        awaitOverlappingWrite(
+            delayed,
+            () ->
+                assertThat(firstToCommit.get().getStatusCode())
+                    .isEqualTo(deleteFirst ? HttpStatus.NO_CONTENT : HttpStatus.OK),
+            loaded,
+            release);
+    assertThat(second.getStatusCode())
+        .isEqualTo(deleteFirst ? HttpStatus.NOT_FOUND : HttpStatus.NO_CONTENT);
+
+    assertThat(patch.get().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(downloadEvidenceForDeletion(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(delete.get().getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    verify(sdsService).deleteDraftEvidenceFile(applicationId, key);
+    verifyNoMoreInteractions(sdsService);
+    assertThat(
+            objectMapper
+                .readTree(get(created.getHeaders().getLocation(), DRAFT_DELETE_OWNER).getBody())
+                .path("version")
+                .asLong())
+        .isZero();
+    assertThat(
+            jdbcTemplate.queryForList(
+                "SELECT payload_type FROM axon.domain_event_entry WHERE aggregate_identifier = ?"
+                    + " AND payload_type IN ('access.ApplicationDraftDocumentTypeUpdated',"
+                    + " 'access.ApplicationDraftDocumentDeleted') ORDER BY sequence_number",
+                String.class,
+                id))
+        .containsExactlyElementsOf(
+            deleteFirst
+                ? List.of("access.ApplicationDraftDocumentDeleted")
+                : List.of(
+                    "access.ApplicationDraftDocumentTypeUpdated",
+                    "access.ApplicationDraftDocumentDeleted"));
+  }
+
   @Test
   void rolledBackDraftEvidenceDeletionDoesNotStartCleanup() {
     var created = create(Map.of(), DRAFT_DELETE_OWNER);
