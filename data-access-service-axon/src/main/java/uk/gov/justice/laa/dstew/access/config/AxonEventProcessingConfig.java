@@ -14,10 +14,10 @@ import uk.gov.justice.laa.dstew.access.eventcontent.ReadsEventContent;
 import uk.gov.justice.laa.dstew.access.eventcontent.axon.ContentReadingEventSource;
 import uk.gov.justice.laa.dstew.access.observability.ReportingErrorHandler;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationProjection;
-import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityProjection;
 import uk.gov.justice.laa.dstew.access.query.lifecycle.LifecycleStreamProjection;
 import uk.gov.justice.laa.dstew.access.query.readmodel.ApplicationReadTable;
 import uk.gov.justice.laa.dstew.access.query.readmodel.LinkedGroupReadTable;
+import uk.gov.justice.laa.dstew.access.query.readmodel.PriorAuthorityReadTable;
 
 /** Defines isolated processors for projections and synchronous command-side route updates. */
 @Configuration
@@ -59,14 +59,6 @@ public class AxonEventProcessingConfig {
     return pooledStreamingProcessor("linked-group-work-item-lifecycle");
   }
 
-  @Bean
-  EventProcessorDefinition priorAuthorityProjectionProcessor(
-      ObjectProvider<EventContentSeparator> separator,
-      ObjectProvider<EventContentStore> store,
-      ObjectProvider<EventConverter> converter) {
-    return projectionProcessor(PriorAuthorityProjection.class, separator, store, converter);
-  }
-
   /** Keeps the disposable work-list projection replayable and isolated from command routing. */
   @Bean
   EventProcessorDefinition workListProjectionProcessor() {
@@ -83,6 +75,12 @@ public class AxonEventProcessingConfig {
   @Bean
   EventProcessorDefinition linkedGroupReadTableProcessor() {
     return pooledStreamingProcessor(LinkedGroupReadTable.PROCESSING_GROUP);
+  }
+
+  /** Projects prior-authority aggregate state into the per-aggregate read table. */
+  @Bean
+  EventProcessorDefinition priorAuthorityReadTableProcessor() {
+    return pooledStreamingProcessor(PriorAuthorityReadTable.PROCESSING_GROUP);
   }
 
   /** Keeps write-side application-group routes synchronous with group membership events. */

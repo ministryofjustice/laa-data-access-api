@@ -37,7 +37,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import uk.gov.justice.laa.dstew.access.command.application.update.UpdateApplicationCommand;
-import uk.gov.justice.laa.dstew.access.content.priorauthority.PriorAuthorityResult;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
 import uk.gov.justice.laa.dstew.access.model.ApplicationLinkRequest;
 import uk.gov.justice.laa.dstew.access.model.ApplicationLinkType;
@@ -55,7 +54,6 @@ import uk.gov.justice.laa.dstew.access.model.PriorAuthorityType;
 import uk.gov.justice.laa.dstew.access.model.SavePriorAuthorityDraftResponse;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationByIdQuery;
-import uk.gov.justice.laa.dstew.access.query.application.priorauthority.FindPriorAuthorityByPriorAuthorityIdQuery;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
@@ -545,7 +543,8 @@ class GetApplicationsIntegrationTest {
 
     Instant originalCreatedAt =
         jdbcTemplate.queryForObject(
-            "SELECT created_at FROM axon.prior_authority_current_state WHERE prior_authority_id = ?",
+            "SELECT created_at FROM data_access_read_model.prior_authority"
+                + " WHERE prior_authority_id = ?",
             Instant.class,
             submittedId);
 
@@ -777,34 +776,34 @@ class GetApplicationsIntegrationTest {
     return draftResponse.getBody().getPriorAuthorityId();
   }
 
-  private PriorAuthorityResult awaitPriorAuthorityProjection(UUID priorAuthorityId) {
-    return await()
-        .alias("prior authority projection to be populated for " + priorAuthorityId)
+  private void awaitPriorAuthorityProjection(UUID priorAuthorityId) {
+    await()
+        .alias("prior authority read table to be populated for " + priorAuthorityId)
         .atMost(15, TimeUnit.SECONDS)
         .pollInterval(100, TimeUnit.MILLISECONDS)
         .until(
             () ->
-                queryGateway
-                    .query(
-                        new FindPriorAuthorityByPriorAuthorityIdQuery(priorAuthorityId),
-                        PriorAuthorityResult.class)
-                    .join(),
-            java.util.Objects::nonNull);
+                jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM data_access_read_model.prior_authority"
+                        + " WHERE prior_authority_id = ?",
+                    Integer.class,
+                    priorAuthorityId),
+            count -> count != null && count == 1);
   }
 
-  private PriorAuthorityResult awaitPriorAuthoritySubmitted(UUID priorAuthorityId) {
-    return await()
-        .alias("prior authority projection to reach SUBMITTED for " + priorAuthorityId)
+  private void awaitPriorAuthoritySubmitted(UUID priorAuthorityId) {
+    await()
+        .alias("prior authority read table to reach SUBMITTED for " + priorAuthorityId)
         .atMost(15, TimeUnit.SECONDS)
         .pollInterval(100, TimeUnit.MILLISECONDS)
         .until(
             () ->
-                queryGateway
-                    .query(
-                        new FindPriorAuthorityByPriorAuthorityIdQuery(priorAuthorityId),
-                        PriorAuthorityResult.class)
-                    .join(),
-            result -> result != null && "SUBMITTED".equals(result.status()));
+                jdbcTemplate.queryForList(
+                    "SELECT status FROM data_access_read_model.prior_authority"
+                        + " WHERE prior_authority_id = ?",
+                    String.class,
+                    priorAuthorityId),
+            statuses -> statuses.size() == 1 && "SUBMITTED".equals(statuses.getFirst()));
   }
 
   private ApplicationSummary findApplication(

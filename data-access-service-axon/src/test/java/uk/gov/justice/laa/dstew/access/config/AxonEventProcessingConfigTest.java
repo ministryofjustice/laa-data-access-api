@@ -46,12 +46,11 @@ class AxonEventProcessingConfigTest {
   }
 
   @Test
-  void priorAuthorityProjectionProcessorBeanUsesPooledStreamingWithCorrectNamespace() {
-    EventProcessorDefinition definition =
-        config.priorAuthorityProjectionProcessor(null, null, null);
+  void priorAuthorityReadTableProcessorBeanUsesPooledStreamingWithCorrectNamespace() {
+    EventProcessorDefinition definition = config.priorAuthorityReadTableProcessor();
 
     assertThat(definition).isNotNull();
-    assertThat(definition.name()).isEqualTo("prior-authority-projection");
+    assertThat(definition.name()).isEqualTo("read-model-prior-authority");
     assertThat(definition.mode()).isEqualTo(EventProcessorSettings.ProcessorMode.POOLED);
   }
 
