@@ -5,7 +5,7 @@ Feature: Versioned Application draft
   So that I can save progress without overwriting a newer version
 
   Scenario: Create an incomplete draft, update it, and submit it
-    Given I am logged in as "smoke-test"
+    Given I am logged in as "smoke-provider-1"
     When I create an incomplete V1 application draft
     Then the open draft is readable at version 0
     When I save complete content to the draft

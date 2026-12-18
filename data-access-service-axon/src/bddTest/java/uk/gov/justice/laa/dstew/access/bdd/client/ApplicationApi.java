@@ -53,6 +53,10 @@ public final class ApplicationApi {
     return apiClient.get("/api/v0/applications/" + applicationId);
   }
 
+  public ApiResponse getV1(UUID applicationId) {
+    return apiClient.get("/api/v1/applications/" + applicationId);
+  }
+
   public ApiResponse awaitSubmitted(UUID applicationId) {
     return polling.awaitGet(
         "/api/v0/applications/" + applicationId,

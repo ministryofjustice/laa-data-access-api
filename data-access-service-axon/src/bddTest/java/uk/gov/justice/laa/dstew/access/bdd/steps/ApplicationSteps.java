@@ -62,7 +62,7 @@ public final class ApplicationSteps {
             Map.of(
                 "officeCode", configuration.providerOfficeCode(),
                 "stash", Map.of("formState", "incomplete")));
-    assertStatus(context, "I create an incomplete V1 application draft", response, 201, 202);
+    assertStatus(context, "I create an incomplete V1 application draft", response, 201);
     String applicationId = response.body().path("applicationId").asText(null);
     assertNotNull(applicationId, "The create response must contain the generated application ID");
     context.applicationId(UUID.fromString(applicationId));
@@ -73,17 +73,17 @@ public final class ApplicationSteps {
   /** Reads the open draft and checks its content, stash, identifier and version. */
   @Then("the open draft is readable at version {int}")
   public void openDraftIsReadableAtVersion(int expectedVersion) {
-    ApiResponse response = applications.get(context.applicationId());
+    ApiResponse response = applications.getV1(context.applicationId());
     assertStatus(context, "the open draft is readable", response, 200);
     assertEquals(
         context.applicationId().toString(), response.body().path("applicationId").asText());
+    assertTrue(response.body().path("version").isIntegralNumber());
     assertEquals(expectedVersion, response.body().path("version").asInt());
+    assertEquals("DRAFT", response.body().path("lifecycle").asText());
     assertTrue(response.body().path("applicationContent").isObject());
     assertTrue(response.body().path("stash").isObject());
     if (expectedVersion == 0) {
-      assertEquals(
-          "Ada",
-          response.body().path("applicationContent").path("client").path("firstName").asText());
+      assertTrue(response.body().path("applicationContent").isEmpty());
       assertEquals("incomplete", response.body().path("stash").path("formState").asText());
     } else {
       assertEquals(
@@ -123,8 +123,10 @@ public final class ApplicationSteps {
   /** Confirms the submitted Application response does not contain draft stash. */
   @Then("draft stash is absent from the submitted application")
   public void draftStashIsAbsentFromSubmittedApplication() {
-    assertNotNull(context.lastResponse(), "The submitted Application response must be available");
-    assertFalse(context.lastResponse().body().has("stash"));
+    ApiResponse response = applications.getV1(context.applicationId());
+    assertStatus(context, "draft stash is absent from the submitted application", response, 200);
+    assertEquals("SUBMITTED", response.body().path("lifecycle").asText());
+    assertFalse(response.body().has("stash"));
   }
 
   @When("I upload a document to the application")
