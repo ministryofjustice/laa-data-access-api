@@ -113,7 +113,6 @@ jobs:
           ./gradlew :data-access-service-axon:bddTest \
             -Dcucumber.filter.tags='@smoke' \
             -Dreport.customfields.environment=uat \
-            --rerun-tasks \
             --console=plain
 
       - name: Collect diagnostics

@@ -81,7 +81,11 @@ The [Smoke tests](../.github/workflows/smoke-tests.yml) workflow is reusable onl
 The candidate image is published first. The smoke job tests that exact
 `published_image_version` tag, and the UAT, feature, staging and production deploy jobs
 deploy the same tag only after the smoke job succeeds. A smoke failure therefore stops
-the deployment chain. The Compose stack is no longer used in CI.
+the deployment chain. On PRs, the ephemeral preview (`deploy-ephemeral`, Helm release
+`pr-<number>`) does not wait for the smoke job, which uses its own `smoke-<run>` release.
+The two run concurrently, so the preview may already be running an image whose smoke
+tests later fail; that failure still fails the workflow run. The Compose stack is no
+longer used in CI.
 
 Both callers explicitly pass only `KUBE_CERT`, `KUBE_TOKEN`, `KUBE_CLUSTER`,
 `KUBE_NAMESPACE` and `ECR_ROLE_TO_ASSUME`, declared by the reusable workflow.
