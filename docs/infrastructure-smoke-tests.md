@@ -161,7 +161,8 @@ The smoke job runs under the `uat` environment, so its protection rules apply. I
 `smoke-test-reports` artifact. The Serenity report (open `index.html`) is uploaded
 separately as the `serenity-report` artifact. Its environment tag defaults to `local`
 (`serenity.properties`) and the workflow sets it to `uat` with
-`-Dreport.customfields.environment=uat`.
+`-Dreport.customfields.environment=uat`. The workflow runs the `@smoke` scenarios four at a
+time with `-Dbdd.parallelism=4`; `bddTest` runs scenarios sequentially by default.
 
 The image tag is passed from `ecr-publish-service-image` (`published_image_version`).
 The workflow does not resolve a registry digest, so the tag is the immutable identity for

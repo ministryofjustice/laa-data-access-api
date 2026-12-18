@@ -54,6 +54,7 @@ sourceSets {
 
 // Cucumber's parallel executor needs the JUnit Platform version that Cucumber is built against,
 // which is newer than the Spring Boot managed version. Scoped to bddTest only.
+// Remove once the Spring Boot/LAA-managed JUnit version is >= the version required by the Cucumber version above.
 dependencyManagement {
     configurations(project.configurations.bddTestCompileClasspath, project.configurations.bddTestRuntimeClasspath) {
         imports {
@@ -61,6 +62,10 @@ dependencyManagement {
         }
     }
 }
+
+def availableProcessors = Runtime.runtime.availableProcessors()
+def defaultMaxUnitTestForks = 4
+def defaultMaxIntegrationTestForks = 2
 
 configurations {
     testUtilitiesImplementation.extendsFrom testImplementation
@@ -159,7 +164,7 @@ dependencies {
 test {
     useJUnitPlatform()
     // Capped at 4 to match the 4-vCPU CI runner; JaCoCo appends every fork to test.exec.
-    maxParallelForks = Math.min(4, Runtime.runtime.availableProcessors())
+    maxParallelForks = Math.min(defaultMaxUnitTestForks, availableProcessors)
     finalizedBy jacocoTestReport
 }
 
@@ -170,7 +175,7 @@ tasks.named('integrationTest') {
     // Each class owns its PostgreSQL container, Spring context and random ports, so classes can run in
     // separate JVMs. Default to 2 forks, bounded by half the available CPUs; override with -PintegrationTestForks=N.
     maxParallelForks = project.findProperty('integrationTestForks')?.toString()?.toInteger()
-            ?: Math.max(1, Math.min(2, Runtime.runtime.availableProcessors().intdiv(2)))
+            ?: Math.max(1, Math.min(defaultMaxIntegrationTestForks, availableProcessors.intdiv(2)))
     jacoco {
         destinationFile = layout.buildDirectory.file("jacoco/integrationTest.exec").get().asFile
     }
@@ -183,9 +188,9 @@ tasks.register('bddTest', Test) {
     testClassesDirs = sourceSets.bddTest.output.classesDirs
     classpath = sourceSets.bddTest.runtimeClasspath
     useJUnitPlatform()
-    // Scenarios are independent (per-scenario PicoContainer state and API data), so they run
-    // in parallel. Use -Dbdd.parallelism=1 to run sequentially.
-    def bddParallelism = Integer.parseInt(System.getProperty('bdd.parallelism', '4'))
+    // Sequential by default. Only the @smoke scenarios have been audited for independence, so the
+    // smoke workflow opts in with -Dbdd.parallelism=4.
+    def bddParallelism = Integer.parseInt(System.getProperty('bdd.parallelism', '1'))
     def runInParallel = bddParallelism > 1
     systemProperty 'cucumber.glue', 'uk.gov.justice.laa.dstew.access.bdd'
     systemProperty 'cucumber.plugin', System.getProperty(
