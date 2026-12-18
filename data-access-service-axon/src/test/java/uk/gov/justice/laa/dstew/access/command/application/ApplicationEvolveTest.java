@@ -16,6 +16,9 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMeritsDecision;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ready.ApplicationReadyForManualAssessmentEvent;
 import uk.gov.justice.laa.dstew.access.command.application.update.ApplicationUpdatedEvent;
@@ -23,6 +26,60 @@ import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 
 /** Unit tests for {@link ApplicationEvolve} decision-fold behaviour. */
 class ApplicationEvolveTest {
+
+  @Test
+  void replacingDraftUpdatesModificationTimeAndPreservesCreationTime() {
+    UUID id = UUID.randomUUID();
+    Instant createdAt = Instant.parse("2026-01-01T10:00:00Z");
+    Instant modifiedAt = createdAt.plusSeconds(60);
+    ApplicationState state = new ApplicationState();
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDraftCreatedEvent(
+            id, 1, null, createdAt, "1A001B", null, Map.of(), null, Map.of()));
+
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDraftReplacedEvent(
+            id, modifiedAt, 1L, "1A001B", "LAA-1", Map.of(), null, null));
+
+    assertThat(state.getCreatedAt()).isEqualTo(createdAt);
+    assertThat(state.getModifiedAt()).isEqualTo(modifiedAt);
+    assertThat(state.getApplicationVersion()).isEqualTo(1L);
+  }
+
+  @Test
+  void submittedVersionedDraftRetainsItsOriginalOwnerOnReplay() {
+    UUID id = UUID.randomUUID();
+    ApplicationState state = new ApplicationState();
+    Map<String, Object> stash = Map.of("errors", "required");
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDraftCreatedEvent(
+            id, 1, null, Instant.EPOCH, "1A001B", null, Map.of(), null, stash));
+    assertThat(state.versionedDraft).isTrue();
+    assertThat(state.draftStash).isEqualTo(stash);
+
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationCreatedEvent(
+            id, 0, null, "APPLICATION_SUBMITTED", 1, Instant.EPOCH, null, "3C003D", "LAA-1"));
+
+    assertThat(state.getOfficeCode()).isEqualTo("1A001B");
+  }
+
+  @Test
+  void legacyDraftStartedEventDoesNotSetVersionedDraftState() {
+    ApplicationState state = new ApplicationState();
+
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDraftStartedEvent(
+            UUID.randomUUID(), 1, null, Instant.EPOCH, "1A001B", null, null, Map.of(), null));
+
+    assertThat(state.versionedDraft).isFalse();
+    assertThat(state.draftStash).isNull();
+  }
 
   @ParameterizedTest
   @NullSource

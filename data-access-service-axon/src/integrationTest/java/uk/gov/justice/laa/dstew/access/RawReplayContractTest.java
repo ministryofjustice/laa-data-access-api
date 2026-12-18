@@ -32,12 +32,14 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUp
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationEvolve;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 
 /**
@@ -92,7 +94,8 @@ class RawReplayContractTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "client-report.pdf"));
+            "client-report.pdf",
+            AuthenticatedCallerFixture.providerForOffice("1A001B")));
     commandGateway.sendAndWait(new SubmitApplicationDraftCommand(applicationId, Instant.now()));
     List<Map<String, Object>> rows =
         jdbcTemplate.queryForList(
@@ -163,6 +166,9 @@ class RawReplayContractTest {
       case "access.ApplicationDraftStarted" ->
           ApplicationEvolve.apply(
               state, objectMapper.readValue(payload, ApplicationDraftStartedEvent.class));
+      case "access.ApplicationDraftCreated" ->
+          ApplicationEvolve.apply(
+              state, objectMapper.readValue(payload, ApplicationDraftCreatedEvent.class));
       case "access.ApplicationCreated" ->
           ApplicationEvolve.apply(
               state, objectMapper.readValue(payload, ApplicationCreatedEvent.class));

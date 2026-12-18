@@ -280,6 +280,185 @@ class CreateApplicationInMemoryTest {
     }
   }
 
+  @Test
+  void legacyApplicationSwaggerMatchesPublishedBaseline() throws Exception {
+    ObjectMapper mapper = new ObjectMapper();
+    JsonNode openApi =
+        mapper.readTree(restTemplate.getForEntity("/v3/api-docs", String.class).getBody());
+    // Captured from the published document at the integration-branch base.
+    try (var baseline =
+        getClass().getResourceAsStream("/openapi/legacy-application-swagger.json")) {
+      assertThat(baseline).isNotNull();
+      assertThat(legacySwagger(openApi)).isEqualTo(mapper.readTree(baseline));
+    }
+  }
+
+  private JsonNode legacySwagger(JsonNode openApi) {
+    ObjectMapper mapper = new ObjectMapper();
+    var snapshot = mapper.createObjectNode();
+    var operations = snapshot.putObject("operations");
+    operations.set("createApplication", openApi.at("/paths/~1api~1v0~1applications/post"));
+    operations.set("createDraft", openApi.at("/paths/~1api~1v0~1application-drafts/post"));
+    operations.set(
+        "submitDraft",
+        openApi.at("/paths/~1api~1v0~1application-drafts~1{applicationId}~1submit/post"));
+    var schemas = snapshot.putObject("schemas");
+    var refs = new java.util.ArrayDeque<String>();
+    operations.findValues("$ref").forEach(ref -> refs.add(ref.asText()));
+    while (!refs.isEmpty()) {
+      String ref = refs.removeFirst();
+      String prefix = "#/components/schemas/";
+      if (!ref.startsWith(prefix)) {
+        continue;
+      }
+      String name = ref.substring(prefix.length());
+      if (schemas.has(name)) {
+        continue;
+      }
+      JsonNode schema = openApi.at("/components/schemas/" + name);
+      assertThat(schema.isMissingNode()).as("schema %s", name).isFalse();
+      schemas.set(name, schema);
+      schema.findValues("$ref").forEach(nested -> refs.add(nested.asText()));
+    }
+    return snapshot;
+  }
+
+  @Test
+  void draftPutDocumentsSubmissionShapeWithoutRequiringItOnSave() throws Exception {
+    ResponseEntity<String> response = restTemplate.getForEntity("/v3/api-docs", String.class);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    JsonNode openApi = new ObjectMapper().readTree(response.getBody());
+    JsonNode operation = openApi.at("/paths/~1api~1v1~1applications~1{applicationId}/put");
+    assertThat(operation.path("description").asText()).contains("incomplete", "submission");
+    assertThat(operation.at("/requestBody/content/application~1json/schema/$ref").asText())
+        .isEqualTo("#/components/schemas/UpdateApplicationDraftV1Request");
+    JsonNode schemas = openApi.at("/components/schemas");
+    JsonNode update = schemas.path("UpdateApplicationDraftV1Request");
+    JsonNode content = update.at("/properties/applicationContent");
+    assertThat(content.path("description").asText()).contains("submission", "incomplete");
+    assertThat(content.at("/anyOf/0/$ref").asText())
+        .isEqualTo("#/components/schemas/ApplyApplicationContentV1");
+    assertThat(content.at("/anyOf/1/type").asText()).isEqualTo("object");
+    assertThat(content.at("/anyOf/1/required").isMissingNode()).isTrue();
+    assertThat(update.at("/properties/stash").isMissingNode()).isFalse();
+    JsonNode submission = schemas.path("ApplyApplicationContentV1");
+    assertThat(submission.path("required").toString())
+        .contains("submittedAt", "provider", "client", "proceedings");
+    assertThat(submission.at("/properties/provider/$ref").asText())
+        .isEqualTo("#/components/schemas/Provider");
+    assertThat(submission.at("/properties/proceedings/items/$ref").asText())
+        .isEqualTo("#/components/schemas/Proceeding");
+    assertThat(schemas.at("/Client/properties/addresses/items/$ref").asText())
+        .isEqualTo("#/components/schemas/Address");
+    assertThat(schemas.at("/ApplicationCreateRequest/properties/applicationContent/$ref").asText())
+        .isEqualTo("#/components/schemas/ApplyApplicationContentV1");
+  }
+
+  @Test
+  void givenDraftApi_whenOpenApiRequested_thenPublishesV1AndV0DraftRoutesAndDeprecatesLegacyWrites()
+      throws Exception {
+    ResponseEntity<String> response = restTemplate.getForEntity("/v3/api-docs", String.class);
+    JsonNode openApi = new ObjectMapper().readTree(response.getBody());
+
+    assertThat(openApi.at("/paths/~1api~1v1~1applications/post").isMissingNode()).isFalse();
+    assertThat(openApi.at("/paths/~1api~1v1~1applications~1{applicationId}/put").isMissingNode())
+        .isFalse();
+    assertThat(
+            openApi
+                .at("/paths/~1api~1v1~1applications~1{applicationId}~1submit/post")
+                .isMissingNode())
+        .isFalse();
+    assertThat(openApi.at("/paths/~1api~1v2~1applications").isMissingNode()).isTrue();
+    assertThat(
+            openApi
+                .at(
+                    "/paths/~1api~1v1~1applications/post/requestBody/content/"
+                        + "application~1json/schema/$ref")
+                .asText())
+        .endsWith("/CreateApplicationDraftV1Request");
+    assertThat(
+            openApi
+                .at(
+                    "/paths/~1api~1v1~1applications~1{applicationId}/put/requestBody/content/"
+                        + "application~1json/schema/$ref")
+                .asText())
+        .endsWith("/UpdateApplicationDraftV1Request");
+    assertThat(
+            openApi
+                .at(
+                    "/paths/~1api~1v1~1applications~1{applicationId}~1submit/post/requestBody/"
+                        + "content/application~1json/schema/$ref")
+                .asText())
+        .endsWith("/SubmitApplicationDraftV1Request");
+    JsonNode createSchema = openApi.at("/components/schemas/CreateApplicationDraftV1Request");
+    assertThat(createSchema.at("/required/0").asText()).isEqualTo("officeCode");
+    assertThat(createSchema.at("/required").size()).isEqualTo(1);
+    JsonNode createProperties = createSchema.path("properties");
+    assertThat(createProperties.has("officeCode")).isTrue();
+    assertThat(createProperties.has("stash")).isTrue();
+    assertThat(createProperties.has("id")).isFalse();
+    assertThat(createProperties.has("applicationContent")).isFalse();
+    assertThat(createProperties.has("laaReference")).isFalse();
+    assertThat(createProperties.has("potentialDuplicates")).isFalse();
+
+    assertThat(openApi.at("/paths/~1api~1v0~1application-drafts/post").isMissingNode()).isFalse();
+    assertThat(openApi.at("/paths/~1api~1v0~1application-drafts/post/deprecated").isMissingNode())
+        .isTrue();
+    assertThat(openApi.at("/paths/~1api~1v0~1applications/post/deprecated").asBoolean()).isTrue();
+    assertThat(openApi.at("/paths/~1api~1v0~1applications~1{id}/patch/deprecated").asBoolean())
+        .isTrue();
+
+    try (var bundledSpec =
+        getClass().getClassLoader().getResourceAsStream("openapi/openapi.yaml")) {
+      assertThat(bundledSpec).isNotNull();
+      JsonNode bundled = Yaml31.mapper().readTree(bundledSpec);
+      JsonNode legacyCreate = openApi.at("/paths/~1api~1v0~1application-drafts/post");
+      assertThat(legacyCreate.path("operationId").asText()).isEqualTo("saveApplicationDraft");
+      assertThat(legacyCreate.path("summary").asText())
+          .isEqualTo("Start or save an Application draft");
+      assertThat(legacyCreate.path("parameters").size()).isEqualTo(2);
+      assertThat(legacyCreate.at("/requestBody/content/application~1json/schema/$ref").asText())
+          .endsWith("/CreateApplicationDraftRequest");
+      assertThat(legacyCreate.at("/responses/201/description").asText())
+          .isEqualTo("Application draft created");
+
+      JsonNode legacySubmit =
+          openApi.at("/paths/~1api~1v0~1application-drafts~1{applicationId}~1submit/post");
+      assertThat(legacySubmit.path("operationId").asText()).isEqualTo("submitApplicationDraft");
+      assertThat(legacySubmit.path("summary").asText())
+          .isEqualTo("Submit an in-progress Application draft, sealing its content");
+      assertThat(legacySubmit.path("requestBody").isMissingNode()).isTrue();
+      assertThat(legacySubmit.path("parameters").size()).isEqualTo(2);
+      assertThat(legacySubmit.at("/responses/200/content/application~1json/schema/$ref").asText())
+          .endsWith("/SubmitApplicationDraftResponse");
+      assertThat(legacySubmit.at("/responses/202/content/application~1json/schema/$ref").asText())
+          .endsWith("/SubmitApplicationDraftResponse");
+
+      JsonNode bundledLegacyCreate = bundled.at("/paths/~1api~1v0~1application-drafts/post");
+      assertThat(bundledLegacyCreate.path("operationId").asText())
+          .isEqualTo("saveApplicationDraft");
+      assertThat(
+              bundledLegacyCreate.at("/requestBody/content/application~1json/schema/$ref").asText())
+          .endsWith("/CreateApplicationDraftRequest");
+      JsonNode legacyCreateSchema = bundled.at("/components/schemas/CreateApplicationDraftRequest");
+      assertThat(legacyCreateSchema.at("/allOf/0/required/0").asText()).isEqualTo("id");
+      assertThat(legacyCreateSchema.at("/allOf/0/properties/id/description").asText())
+          .isEqualTo("The unique reference used to identify the application.");
+      assertThat(legacyCreateSchema.at("/allOf/1/$ref").asText())
+          .endsWith("/SaveApplicationDraftRequest");
+      JsonNode legacySubmitSchema =
+          bundled.at("/paths/~1api~1v0~1application-drafts~1{applicationId}~1submit/post");
+      assertThat(legacySubmitSchema.path("operationId").asText())
+          .isEqualTo("submitApplicationDraft");
+      assertThat(legacySubmitSchema.path("requestBody").isMissingNode()).isTrue();
+      assertThat(
+              legacySubmitSchema
+                  .at("/responses/200/content/application~1json/schema/$ref")
+                  .asText())
+          .endsWith("/SubmitApplicationDraftResponse");
+    }
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {

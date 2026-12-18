@@ -42,6 +42,8 @@ import uk.gov.justice.laa.dstew.access.command.application.handler.SubmitApplica
 import uk.gov.justice.laa.dstew.access.exception.ApplicationCreationConflictException;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 import uk.gov.justice.laa.dstew.access.validation.JsonSchemaValidator;
 
@@ -56,6 +58,7 @@ class ApplicationAggregateDraftTest {
   @Mock private ApplicationDataStore applicationDataStore;
   @Mock private ApplicationCreationDetailsFactory creationDetailsFactory;
   @Mock private JsonSchemaValidator jsonSchemaValidator;
+  @Mock private OfficeCodeWriteAccessPolicy accessPolicy;
 
   @BeforeEach
   void setUp() {
@@ -75,7 +78,8 @@ class ApplicationAggregateDraftTest {
                                         configuration -> new SubmitApplicationDraftCommandHandler())
                                     .autodetectedCommandHandlingComponent(
                                         configuration ->
-                                            new ApplicationDocumentUploadCommandHandler())))
+                                            new ApplicationDocumentUploadCommandHandler(
+                                                accessPolicy))))
                 .componentRegistry(
                     registry ->
                         registry
@@ -503,6 +507,7 @@ class ApplicationAggregateDraftTest {
         "application/pdf",
         "checksum",
         "CIVIL_APPLY",
-        "client-report.pdf");
+        "client-report.pdf",
+        AuthenticatedCallerFixture.providerForOffice("1A001B"));
   }
 }

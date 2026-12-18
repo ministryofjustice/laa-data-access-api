@@ -57,9 +57,7 @@ nullable values exposed as `Optional`. Submission reads the draft and its filena
 aggregate, and copies them into version 0 of immutable `application_data` before emitting
 `ApplicationCreatedEvent`. A draft whose content has been erased counts as absent. Subsequent
 immutable content updates preserve the filename map. Projected `DocumentMetadata` does not contain
-the filename; until submission, the Application projection keeps draft filenames in
-`application_current_state.draft_document_filenames` so document downloads still read from the
-projection. Submission clears that column.
+the filename; open-draft document reads load the filename from the aggregate event content.
 
 Submitted Application content is also carried in events, as a delta: each event holds only the
 content it introduces. `ApplicationCreatedEvent` and `ApplicationUpdatedEvent` carry the parsed

@@ -10,6 +10,8 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEve
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupDissolvedEvent;
@@ -71,6 +73,16 @@ public class LifecycleStreamProjection {
 
   @EventHandler
   void on(ApplicationDraftStartedEvent event, EventMessage message) {
+    record(event, message);
+  }
+
+  @EventHandler
+  void on(ApplicationDraftCreatedEvent event, EventMessage message) {
+    record(event, message);
+  }
+
+  @EventHandler
+  void on(ApplicationDraftReplacedEvent event, EventMessage message) {
     record(event, message);
   }
 

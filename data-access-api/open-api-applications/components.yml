@@ -163,6 +163,68 @@ components:
           nullable: true
           description: Opponent organisation name
 
+    ApplicationDraftResponse:
+      type: object
+      required:
+        - applicationId
+        - applicationContent
+        - version
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+        applicationContent:
+          type: object
+          additionalProperties: true
+        stash:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: >-
+            Opaque data stored by the calling service while drafting, for its own use.
+            Not validated, interpreted or exposed to other consumers. Deleted on submit.
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Current application version, used to protect changes before and after submission
+
+    ApplicationDraftV1Response:
+      allOf:
+        - $ref: "#/components/schemas/ApplicationDraftResponse"
+        - type: object
+          required:
+            - lifecycle
+          properties:
+            lifecycle:
+              type: string
+              enum:
+                - DRAFT
+              description: The Application lifecycle
+
+    ApplicationSubmittedV1Response:
+      allOf:
+        - $ref: "#/components/schemas/ApplicationResponse"
+        - type: object
+          required:
+            - lifecycle
+          properties:
+            lifecycle:
+              type: string
+              enum:
+                - SUBMITTED
+              description: The Application lifecycle
+
+    ApplicationV1Response:
+      oneOf:
+        - $ref: "#/components/schemas/ApplicationDraftV1Response"
+        - $ref: "#/components/schemas/ApplicationSubmittedV1Response"
+      discriminator:
+        propertyName: lifecycle
+        mapping:
+          DRAFT: "#/components/schemas/ApplicationDraftV1Response"
+          SUBMITTED: "#/components/schemas/ApplicationSubmittedV1Response"
+
     ApplicationResponse:
       type: object
       required:
@@ -410,6 +472,87 @@ components:
         submittedAt:
           type: string
           format: date-time
+
+    SaveApplicationDraftV1Request:
+      type: object
+      properties:
+        applicationContent:
+          type: object
+          description: Application data accumulated so far on the draft, not contract-validated
+          additionalProperties: true
+        laaReference:
+          type: string
+          minLength: 1
+        potentialDuplicates:
+          type: array
+          description: List of potential duplicate applications
+          items:
+            $ref: "#/components/schemas/PotentialDuplicate"
+        stash:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: >-
+            Opaque data stored by the calling service while drafting, for its own use.
+            Not validated, interpreted or exposed to other consumers. Deleted on submit.
+
+    CreateApplicationDraftV1Request:
+      type: object
+      required:
+        - officeCode
+      properties:
+        officeCode:
+          type: string
+          pattern: '.*\S.*'
+          description: Immutable owning provider office code.
+        stash:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: >-
+            Opaque data stored by the calling service while drafting, for its own use.
+            Not validated, interpreted or exposed to other consumers. Deleted on submit.
+
+    UpdateApplicationDraftV1Request:
+      allOf:
+        - type: object
+          required:
+            - applicationContent
+          properties:
+            version:
+              type: integer
+              format: int64
+              minimum: 0
+              description: Last-read application version; required to update the draft.
+        - $ref: "#/components/schemas/SaveApplicationDraftV1Request"
+
+    SubmitApplicationDraftV1Request:
+      type: object
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Last-read application version.
+
+    SaveApplicationDraftV1Response:
+      type: object
+      required:
+        - applicationId
+        - savedAt
+        - version
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+        savedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Current application version after this write.
 
     ApplicationLinkType:
       type: string

@@ -22,6 +22,7 @@ import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
 public record ApplicationCreatedEvent(
     @RetainedField @EventTag(key = "ApplicationAggregate") UUID applicationId,
     @RetainedField long applicationDataVersion,
+    @RetainedField long applicationVersion,
     @RetainedField(nullable = true) String requestFingerprint,
     @RetainedField(nullable = true) String status,
     @RetainedField int schemaVersion,
@@ -38,6 +39,34 @@ public record ApplicationCreatedEvent(
     proceedingIds = List.copyOf(Objects.requireNonNullElse(proceedingIds, List.of()));
   }
 
+  /** Preserves the constructor used by existing event producers. */
+  public ApplicationCreatedEvent(
+      UUID applicationId,
+      long applicationDataVersion,
+      String requestFingerprint,
+      String status,
+      int schemaVersion,
+      Instant occurredAt,
+      @Nullable List<PotentialDuplicate> potentialDuplicates,
+      String officeCode,
+      String laaReference,
+      List<UUID> proceedingIds,
+      @Nullable ParsedAppContentDetails content) {
+    this(
+        applicationId,
+        applicationDataVersion,
+        0L,
+        requestFingerprint,
+        status,
+        schemaVersion,
+        occurredAt,
+        potentialDuplicates,
+        officeCode,
+        laaReference,
+        proceedingIds,
+        content);
+  }
+
   /** Creates the event without submitted content or proceedings. */
   public ApplicationCreatedEvent(
       UUID applicationId,
@@ -52,6 +81,7 @@ public record ApplicationCreatedEvent(
     this(
         applicationId,
         applicationDataVersion,
+        0L,
         requestFingerprint,
         status,
         schemaVersion,

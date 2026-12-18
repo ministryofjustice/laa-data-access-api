@@ -3,6 +3,7 @@ package uk.gov.justice.laa.dstew.access.controller.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -17,6 +18,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.ResponseEntity;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftResult;
+import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
+import uk.gov.justice.laa.dstew.access.model.ApplicationDraftV1Response;
 import uk.gov.justice.laa.dstew.access.model.ApplicationHistoryResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationOrderBy;
 import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
@@ -51,6 +55,34 @@ class ApplicationQueryControllerTest {
   @InjectMocks private ApplicationQueryController controller;
 
   @Test
+  void givenVersionedDraft_whenGetApplicationByIdV1_thenMapperBuildsDraftRepresentation() {
+    UUID applicationId = UUID.randomUUID();
+    var draft = new ApplicationDraftResult(applicationId, Map.of("private", true), null, 2);
+    var expected = new ApplicationDraftV1Response();
+    when(applicationQueryUseCase.getVersionedDraft(applicationId)).thenReturn(draft);
+    when(responseMapper.toDraftV1Response(draft)).thenReturn(expected);
+
+    var response = controller.getApplicationByIdV1(ServiceName.CIVIL_APPLY, applicationId);
+
+    assertThat(response.getBody()).isSameAs(expected);
+    verify(responseMapper).toDraftV1Response(draft);
+  }
+
+  @Test
+  void givenNoSubmittedDetail_whenGetApplicationById_thenDoesNotReadDraft() {
+    UUID applicationId = UUID.randomUUID();
+    when(applicationQueryUseCase.getApplicationDetail(applicationId))
+        .thenThrow(new ResourceNotFoundException("No submitted application"));
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> controller.getApplicationById(ServiceName.CIVIL_APPLY, applicationId))
+        .isInstanceOf(ResourceNotFoundException.class);
+
+    verify(applicationQueryUseCase).getApplicationDetail(applicationId);
+    verify(applicationQueryUseCase, never()).getDraft(applicationId);
+  }
+
+  @Test
   void givenApplicationDetail_whenGetApplicationById_thenMapsCombinedResult() {
     UUID applicationId = UUID.randomUUID();
     ApplicationReadModel application = new ApplicationReadModel();
@@ -73,6 +105,7 @@ class ApplicationQueryControllerTest {
 
     assertThat(response.getBody()).isSameAs(expectedResponse);
     verify(applicationQueryUseCase).getApplicationDetail(applicationId);
+    verify(applicationQueryUseCase, never()).getDraft(applicationId);
     verify(responseMapper)
         .toResponse(application, linkedGroup, priorAuthorities, linkedMemberDetails);
   }

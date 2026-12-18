@@ -11,11 +11,17 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUp
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
 import uk.gov.justice.laa.dstew.access.document.DocumentFileSuffix;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
 
 /** Handles application draft document uploads. */
 @Component
 public class ApplicationDocumentUploadCommandHandler {
+  private final OfficeCodeWriteAccessPolicy accessPolicy;
+
+  public ApplicationDocumentUploadCommandHandler(OfficeCodeWriteAccessPolicy accessPolicy) {
+    this.accessPolicy = accessPolicy;
+  }
 
   /** Records metadata for a document already accepted by SDS. */
   @CommandHandler
@@ -23,6 +29,8 @@ public class ApplicationDocumentUploadCommandHandler {
       ApplicationDocumentUploadCommand command,
       @InjectEntity(idProperty = "applicationId") ApplicationAggregate application,
       EventAppender eventAppender) {
+    accessPolicy.requireProviderOfficeCodeWriteAccess(
+        application.getOfficeCode(), command.caller());
     ApplicationCommandHandlerSupport.requireApplicationDraft(application);
     if (command.originalFilename() == null || command.originalFilename().isBlank()) {
       throw new ValidationException(List.of("Original filename is required"));
