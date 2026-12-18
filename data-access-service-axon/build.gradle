@@ -187,9 +187,9 @@ tasks.register('bddTest', Test) {
     testClassesDirs = sourceSets.bddTest.output.classesDirs
     classpath = sourceSets.bddTest.runtimeClasspath
     useJUnitPlatform()
-    // Sequential by default. Only the @smoke scenarios have been audited for independence, so the
-    // smoke workflow opts in with -Dbdd.parallelism=4.
-    def bddParallelism = Integer.parseInt(System.getProperty('bdd.parallelism', '1'))
+    // Scenarios are independent (per-scenario PicoContainer state and API data), so they run
+    // in parallel. Use -Dbdd.parallelism=1 to run sequentially.
+    def bddParallelism = Integer.parseInt(System.getProperty('bdd.parallelism', '4'))
     def runInParallel = bddParallelism > 1
     systemProperty 'cucumber.glue', 'uk.gov.justice.laa.dstew.access.bdd'
     systemProperty 'cucumber.plugin', System.getProperty(
