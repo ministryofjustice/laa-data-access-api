@@ -154,6 +154,10 @@ tasks.named('integrationTest') {
     dependsOn tasks.named('testUtilitiesClasses')
     useJUnitPlatform()
     exclude 'uk/gov/justice/laa/dstew/access/GenerateAxonMassDataDumpTest.class'
+    // Each class owns its PostgreSQL container, Spring context and random ports, so classes can run in
+    // separate JVMs. Default to 2 forks, bounded by half the available CPUs; override with -PintegrationTestForks=N.
+    maxParallelForks = project.findProperty('integrationTestForks')?.toString()?.toInteger()
+            ?: Math.max(1, Math.min(2, Runtime.runtime.availableProcessors().intdiv(2)))
     jacoco {
         destinationFile = layout.buildDirectory.file("jacoco/integrationTest.exec").get().asFile
     }
