@@ -9,12 +9,12 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import org.axonframework.extension.spring.config.EventProcessorDefinition;
 import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
 import org.axonframework.messaging.core.LegacyResources;
 import org.axonframework.messaging.core.annotation.Namespace;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
-import org.axonframework.extension.spring.config.EventProcessorDefinition;
 import org.axonframework.messaging.eventhandling.conversion.EventConverter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -36,8 +36,8 @@ import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.Establish
 import uk.gov.justice.laa.dstew.access.command.application.linkedgroup.LinkedApplicationGroupCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.CreateNoteCommand;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
-import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssigned;
 import uk.gov.justice.laa.dstew.access.command.application.ready.MarkApplicationReadyCommand;
+import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssigned;
 import uk.gov.justice.laa.dstew.access.command.worklist.assign.DirectWorkItemAssignmentCommand;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentSeparator;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
@@ -90,7 +90,9 @@ class StreamSequenceProbeIntegrationTest {
           .untilAsserted(
               () -> {
                 List<Seen> forMember =
-                    probe.seen.stream().filter(s -> member.toString().equals(s.streamId())).toList();
+                    probe.seen.stream()
+                        .filter(s -> member.toString().equals(s.streamId()))
+                        .toList();
                 List<Seen> forGroup =
                     probe.seen.stream().filter(s -> group.toString().equals(s.streamId())).toList();
                 System.out.println(probe.getClass().getSimpleName() + " member: " + forMember);
@@ -100,7 +102,9 @@ class StreamSequenceProbeIntegrationTest {
                     .contains("ApplicationCreatedEvent", "NoteCreatedEvent", "WorkItemAssigned");
                 assertThat(forMember).allSatisfy(s -> assertThat(s.sequence()).isNotNull());
                 assertThat(forMember).extracting(Seen::sequence).doesNotHaveDuplicates();
-                assertThat(forGroup).extracting(Seen::event).contains("LinkedApplicationGroupCreatedEvent");
+                assertThat(forGroup)
+                    .extracting(Seen::event)
+                    .contains("LinkedApplicationGroupCreatedEvent");
                 assertThat(forGroup).allSatisfy(s -> assertThat(s.sequence()).isNotNull());
               });
     }

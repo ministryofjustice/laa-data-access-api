@@ -20,6 +20,8 @@ import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUp
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationState;
 import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ready.ApplicationReadyForManualAssessmentEvent;
@@ -33,8 +35,8 @@ import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
  *
  * <p>Every handled event remaps the whole row from the loaded aggregate and stamps it with the
  * triggering event's stream sequence number. A write only applies if that number is greater than
- * the row's {@code version}, so redelivered and replayed events are no-ops and the row converges
- * on the aggregate whatever order handlers run in. Only this stream's events write the row.
+ * the row's {@code version}, so redelivered and replayed events are no-ops and the row converges on
+ * the aggregate whatever order handlers run in. Only this stream's events write the row.
  *
  * <p>No {@code @SequencingPolicy}: Axon's default orders events per stream, so different
  * Applications are processed in parallel across segments.
@@ -88,6 +90,24 @@ public class ApplicationReadTable {
   @EventHandler
   void on(
       ApplicationDraftStartedEvent event,
+      @SequenceNumber long sequence,
+      StateManager states,
+      ProcessingContext context) {
+    remap(event.applicationId(), sequence, states, context);
+  }
+
+  @EventHandler
+  void on(
+      ApplicationDraftCreatedEvent event,
+      @SequenceNumber long sequence,
+      StateManager states,
+      ProcessingContext context) {
+    remap(event.applicationId(), sequence, states, context);
+  }
+
+  @EventHandler
+  void on(
+      ApplicationDraftReplacedEvent event,
       @SequenceNumber long sequence,
       StateManager states,
       ProcessingContext context) {
@@ -200,7 +220,7 @@ public class ApplicationReadTable {
     Map<String, @Nullable Object> row = new HashMap<>();
     row.put("applicationId", state.getApplicationId());
     row.put("stage", state.isSubmissionRecorded() ? "SUBMITTED" : "DRAFT");
-    row.put("status", state.getStatus() != null ? state.getStatus() : state.getDraftStatus());
+    row.put("status", state.getStatus());
     row.put("officeCode", state.getOfficeCode());
     row.put("laaReference", state.getLaaReference());
     row.put("clientFirstName", client == null ? null : client.getFirstName());

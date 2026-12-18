@@ -76,14 +76,18 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
 
     resetTokens(ApplicationReadTable.PROCESSING_GROUP);
     resetTokens(LinkedGroupReadTable.PROCESSING_GROUP);
-    assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM read_model.application", Long.class))
+    assertThat(
+            jdbcTemplate.queryForObject("SELECT count(*) FROM read_model.application", Long.class))
         .isZero();
-    assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM read_model.linked_group", Long.class))
+    assertThat(
+            jdbcTemplate.queryForObject("SELECT count(*) FROM read_model.linked_group", Long.class))
         .isZero();
     start(ApplicationReadTable.PROCESSING_GROUP);
     start(LinkedGroupReadTable.PROCESSING_GROUP);
 
-    await().atMost(30, TimeUnit.SECONDS).untilAsserted(() -> assertThat(snapshot(ids)).isEqualTo(before));
+    await()
+        .atMost(30, TimeUnit.SECONDS)
+        .untilAsserted(() -> assertThat(snapshot(ids)).isEqualTo(before));
   }
 
   @Test
@@ -117,7 +121,9 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
               "SELECT version FROM read_model.application WHERE application_id = ?",
               Long.class,
               applicationId);
-      assertThat(rowVersion).as("version of %s", applicationId).isEqualTo(lastSequence(applicationId));
+      assertThat(rowVersion)
+          .as("version of %s", applicationId)
+          .isEqualTo(lastSequence(applicationId));
 
       UUID routedGroup = routeRepository.findById(applicationId).orElseThrow().getGroupId();
       List<UUID> currentGroups =
@@ -135,7 +141,9 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
                 "SELECT version FROM read_model.linked_group WHERE group_id = ?",
                 Long.class,
                 routedGroup);
-        assertThat(groupVersion).as("version of group %s", routedGroup).isEqualTo(lastSequence(routedGroup));
+        assertThat(groupVersion)
+            .as("version of group %s", routedGroup)
+            .isEqualTo(lastSequence(routedGroup));
       }
     }
   }
@@ -183,8 +191,7 @@ class ApplicationReadTablesIntegrationTest extends AbstractLinkedGroupIntegratio
         .until(
             () ->
                 processor(processingGroup).processingStatus().values().stream()
-                    .allMatch(
-                        status -> status.getCurrentPosition().orElse(-1) >= globalIndex));
+                    .allMatch(status -> status.getCurrentPosition().orElse(-1) >= globalIndex));
   }
 
   private void resetTokens(String processingGroup) throws Exception {

@@ -5,7 +5,6 @@ import static uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStat
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.axonframework.messaging.core.annotation.Namespace;
@@ -13,7 +12,6 @@ import org.axonframework.messaging.core.annotation.SequencingPolicy;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.axonframework.messaging.eventhandling.replay.annotation.ResetHandler;
 import org.axonframework.messaging.queryhandling.annotation.QueryHandler;
-import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Component;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.applicationcontent.DecisionValue;
@@ -82,8 +80,8 @@ public class ApplicationProjection {
    * Returns a paginated, filtered list of Applications.
    *
    * <p>Spike: filtering, sorting, counting and paging run on the per-aggregate read tables in
-   * {@code read_model}. Content is then bulk-loaded for the page only; prior authorities still
-   * come from their projection.
+   * {@code read_model}. Content is then bulk-loaded for the page only; prior authorities still come
+   * from their projection.
    */
   @QueryHandler
   public FindAllApplicationsResult handle(FindAllApplicationsQuery query) {

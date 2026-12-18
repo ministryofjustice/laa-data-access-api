@@ -23,8 +23,8 @@ import uk.gov.justice.laa.dstew.access.query.utils.security.OfficeCodeReadAccess
 /**
  * Answers the application list from the per-aggregate read tables.
  *
- * <p>Every filter and the office scope are on {@code read_model.application}. The group link,
- * the lead and the latest group change come from joins to the group tables for the page.
+ * <p>Every filter and the office scope are on {@code read_model.application}. The group link, the
+ * lead and the latest group change come from joins to the group tables for the page.
  */
 @Component
 public class ApplicationListReadQuery {

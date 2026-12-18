@@ -16,7 +16,6 @@ import java.util.concurrent.TimeUnit;
 import org.axonframework.common.configuration.AxonConfiguration;
 import org.axonframework.messaging.eventhandling.processing.streaming.StreamingEventProcessor;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -643,7 +642,6 @@ class CreateApplicationIntegrationTest {
     assertThat(processors.get("lifecycle-stream")).isNotNull();
   }
 
-  @Disabled("Spike: the list reads read_model tables, which H2 tests do not create")
   @Test
   void givenSubmittedApplication_whenMarkedReady_thenOnlyFalseOutcomeEntersManualList() {
     UUID applicationId = UUID.randomUUID();
@@ -928,7 +926,6 @@ class CreateApplicationIntegrationTest {
         .satisfies(history -> assertThat(history.eventType()).isEqualTo("APPLICATION_CREATED"));
   }
 
-  @Disabled("Spike: the list reads read_model tables, which H2 tests do not create")
   @Test
   void givenNoMatchingApplications_whenGetApplicationsFilteredByLaaReference_thenReturnsEmpty() {
     ResponseEntity<ApplicationSummaryResponse> response =
@@ -944,7 +941,6 @@ class CreateApplicationIntegrationTest {
     assertThat(response.getBody().getPaging().getTotalRecords()).isZero();
   }
 
-  @Disabled("Spike: the list reads read_model tables, which H2 tests do not create")
   @Test
   void givenCreatedApplication_whenGetApplications_thenReturnsSummary() {
     UUID applicationId = UUID.randomUUID();
