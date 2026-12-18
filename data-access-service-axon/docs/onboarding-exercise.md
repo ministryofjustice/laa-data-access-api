@@ -117,8 +117,8 @@ without linking and why missing routes reject the explicit link request.
 Run the recovery tests:
 
 ```bash
-./gradlew :data-access-service-axon:test \
-  --tests uk.gov.justice.laa.dstew.access.EventProcessorRecoveryInMemoryTest
+./gradlew :data-access-service-axon:integrationTest \
+  --tests uk.gov.justice.laa.dstew.access.EventProcessorRecoveryIntegrationTest
 ```
 
 Read the reset/replay test while it runs. Identify:

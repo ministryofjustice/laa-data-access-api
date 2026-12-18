@@ -11,7 +11,7 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
-import org.springframework.context.annotation.Import;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -19,6 +19,9 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import uk.gov.justice.laa.dstew.access.DataAccessServiceAxonApplication;
 import uk.gov.justice.laa.dstew.access.command.application.decision.MakeApplicationDecisionUseCase;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftUseCase;
@@ -41,20 +44,19 @@ import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsDownloadResult;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsUploadResult;
-import uk.gov.justice.laa.dstew.access.testsupport.InMemoryEventContentStoreConfig;
 
 /**
  * Shared scaffolding for Pact provider verification.
  *
- * <p>Boots the real Axon application on a random port against in-memory H2 (see {@code
+ * <p>Boots the real Axon application on a random port against a PostgreSQL Testcontainer, with the
+ * schema created by the Flyway migrations as in production (see {@code
  * src/pactTest/resources/application-pact.yml}). Nothing below the controllers is mocked. Provider
  * states create data by dispatching real commands through the use cases, then wait until the
  * relevant projection can serve it, so the replayed request reads from a real read model.
  *
  * <p>Only systems outside the service are faked. Secure Document Storage is replaced by a Mockito
  * bean, the same way the module's integration tests do it, until a consumer contract with the SDS
- * team exists. Login uses the dev token and SNS publication is switched off. Event content is kept
- * in memory, because H2 has no {@code axon} schema.
+ * team exists. Login uses the dev token and SNS publication is switched off.
  *
  * <p>Pact replays each interaction in isolation and calls the state handler first. The wait inside
  * the handler is what absorbs the projection lag of the event-sourced write path.
@@ -63,8 +65,11 @@ import uk.gov.justice.laa.dstew.access.testsupport.InMemoryEventContentStoreConf
     classes = DataAccessServiceAxonApplication.class,
     webEnvironment = WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("pact")
-@Import(InMemoryEventContentStoreConfig.class)
+@Testcontainers
 public abstract class AbstractProviderPactTests {
+
+  @Container @ServiceConnection
+  protected static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
   private static final String STATE_SETUP_PRINCIPAL = "pact-provider-state-setup";
   private static final String ACCESS_AS_USER = "access_as_user";

@@ -89,11 +89,12 @@ that a write conflict on a loaded member rejects the whole append. Its retry cas
 `RetryingCommandDispatcher` retries a rejected append only after the failed attempt's transaction
 has completed. Keep this integration test when changing these handlers or Axon configuration.
 
-## In-memory Spring tests
+## Spring Boot tests
 
-The Spring tests use Axon 5's JPA event and token stores with an in-memory H2 database, retaining
-the production Spring/Axon wiring while keeping the tests local. Use these tests for behaviour that
-a fixture cannot demonstrate:
+Every test that boots the Spring application runs against a PostgreSQL Testcontainer with the
+schema created by the Flyway migrations, as in production. These tests live in the
+`integrationTest` source set (and, for Pact, `pactTest`) and need Docker. Use them for behaviour
+that a fixture cannot demonstrate:
 
 - the complete HTTP command and query flow;
 - reads that come from the aggregate while a projection lags;
@@ -101,8 +102,9 @@ a fixture cannot demonstrate:
 - transient and permanent handler failures;
 - projection reset and replay.
 
-These tests are fast but cannot prove PostgreSQL JSON/`bytea` serialization, Flyway triggers, or
-transaction rollback across JPA repositories.
+The module no longer uses H2. It accepted only part of the PostgreSQL SQL the migrations and read
+models use, so a test could pass on H2 and fail on PostgreSQL, or fail on H2 for code that is
+correct.
 
 ## PostgreSQL integration tests
 

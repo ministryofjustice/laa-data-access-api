@@ -111,7 +111,6 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-restclient'
     testImplementation "org.axonframework:axon-test:$versions.axonFramework"
     testImplementation "com.tngtech.archunit:archunit-junit5:$versions.archunit"
-    testRuntimeOnly 'com.h2database:h2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
@@ -123,8 +122,12 @@ dependencies {
     integrationTestImplementation 'software.amazon.awssdk:sqs'
 
     // Pact provider verification runs in the dedicated `pactTest` source set against the real
-    // application on in-memory H2. Only the broker client and HTTP replay support are extra.
+    // application on a PostgreSQL Testcontainer. Only the broker client, HTTP replay support and
+    // Testcontainers are extra.
     pactTestImplementation 'au.com.dius.pact.provider:spring7:4.7.7'
+    pactTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    pactTestImplementation "org.testcontainers:testcontainers-junit-jupiter:$versions.testcontainers"
+    pactTestImplementation "org.testcontainers:testcontainers-postgresql:$versions.testcontainers"
     pactTestImplementation 'org.springframework.boot:spring-boot-starter-test'
 
     bddTestImplementation 'org.junit.jupiter:junit-jupiter'
@@ -261,10 +264,10 @@ tasks.register('pactTest', Test) {
     }
 }
 
-// Runs on every build without the broker: boots the Pact provider context on in-memory H2 and
-// exercises every provider state handler, so a renamed use case, a broken profile or a seeding
-// helper that no longer matches the domain rules fails the pull request rather than the next
-// consumer-triggered verification.
+// Runs on every build without the broker: boots the Pact provider context on a PostgreSQL
+// Testcontainer (so, like integrationTest, it needs Docker) and exercises every provider state
+// handler, so a renamed use case, a broken profile or a seeding helper that no longer matches the
+// domain rules fails the pull request rather than the next consumer-triggered verification.
 tasks.register('pactBootCheck', Test) {
     description = 'Boots the Pact provider test context and runs every provider state, without the broker.'
     group = 'verification'

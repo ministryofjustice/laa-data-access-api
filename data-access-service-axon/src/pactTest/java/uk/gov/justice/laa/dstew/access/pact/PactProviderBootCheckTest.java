@@ -29,9 +29,10 @@ import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
 
 /**
  * Runs on every build without the broker (Gradle task {@code pactBootCheck}, wired into {@code
- * check}). It boots the Pact provider context on in-memory H2 and exercises every provider state,
- * so a renamed use case, a broken profile, or a seeding helper that no longer satisfies the domain
- * rules fails the pull request rather than the next consumer-triggered verification.
+ * check}). It boots the Pact provider context on a PostgreSQL Testcontainer and exercises every
+ * provider state, so a renamed use case, a broken profile, or a seeding helper that no longer
+ * satisfies the domain rules fails the pull request rather than the next consumer-triggered
+ * verification.
  *
  * <p>It does not replay any consumer contract. That is what {@link DataAccessApiProviderTests}
  * does, with the broker.
