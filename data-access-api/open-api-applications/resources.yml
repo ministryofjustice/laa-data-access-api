@@ -700,6 +700,7 @@ paths:
         and authenticated-name checks apply. The caller also needs provider scope and
         entitlement to the Application's recorded owning office.
       operationId: updateApplicationDraftDocumentTypeV1
+      x-publish-bundled-responses: true
       parameters:
         - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
         - name: applicationId
@@ -727,12 +728,77 @@ paths:
             application/json:
               schema:
                 $ref: "./components.yml#/components/schemas/UpdateApplicationDraftDocumentTypeV1Response"
-        '400': { description: Missing or invalid input }
-        '401': { description: Unauthorized }
-        '403': { description: Forbidden }
-        '404': { description: Application draft or attached document not found }
-        '409': { description: Application already submitted or concurrent write conflict }
-        '500': { description: Internal server error }
+        '400':
+          description: Missing or invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: "../open-api-common/components.yml#/components/schemas/ValidationProblem"
+            application/json:
+              schema:
+                $ref: "../open-api-common/components.yml#/components/schemas/MvcBadRequest"
+        '401':
+          $ref: "../open-api-common/components.yml#/components/responses/UnauthorizedProblem"
+        '403':
+          $ref: "../open-api-common/components.yml#/components/responses/ForbiddenProblem"
+        '404':
+          description: Application draft or attached document not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "../open-api-common/components.yml#/components/schemas/ApiProblem"
+        '409':
+          $ref: "./components.yml#/components/responses/DraftDocumentMutationConflict"
+        '500':
+          $ref: "../open-api-common/components.yml#/components/responses/InternalServerErrorProblem"
+    delete:
+      tags:
+        - application-draft-document-deletion-v1
+      summary: Delete evidence from a v1 Application draft
+      operationId: deleteApplicationDraftDocumentV1
+      x-publish-bundled-responses: true
+      description: >-
+        Removes the document from draft evidence. The v1 draft-save caseworker role and
+        authenticated-name checks apply. The caller also needs provider scope and entitlement to
+        the Application's recorded owning office. Repeating the deletion while the draft is
+        open succeeds without another storage cleanup attempt. Success confirms removal from
+        the draft, not erasure of the stored bytes.
+      parameters:
+        - $ref: "../open-api-common/components.yml#/components/parameters/XServiceName"
+        - name: applicationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204': { description: Document removed from the draft }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "../open-api-common/components.yml#/components/schemas/MvcBadRequest"
+        '401':
+          $ref: "../open-api-common/components.yml#/components/responses/UnauthorizedProblem"
+        '403':
+          $ref: "../open-api-common/components.yml#/components/responses/ForbiddenProblem"
+        '404':
+          description: Application draft or document not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "../open-api-common/components.yml#/components/schemas/ApiProblem"
+        '409':
+          $ref: "./components.yml#/components/responses/DraftDocumentMutationConflict"
+        '500':
+          $ref: "../open-api-common/components.yml#/components/responses/InternalServerErrorProblem"
 
   /api/v0/applications/{id}/certificate:
     put:

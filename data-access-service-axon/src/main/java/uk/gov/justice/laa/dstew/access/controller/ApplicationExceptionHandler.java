@@ -223,6 +223,7 @@ public class ApplicationExceptionHandler {
   @ExceptionHandler(ApplicationDraftSubmittedConflictException.class)
   ResponseEntity<ProblemDetail> handleApplicationDraftSubmittedConflictException(
       ApplicationDraftSubmittedConflictException exception) {
+    log.warn("Application draft submitted conflict: {}", exception.getMessage());
     return ResponseEntity.status(HttpStatus.CONFLICT)
         .body(ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage()));
   }

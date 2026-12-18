@@ -253,11 +253,7 @@ public final class ApplicationEvolve {
 
   /** Removes the filename and marks the metadata deleted without advancing the draft version. */
   public static void apply(ApplicationState state, ApplicationDraftDocumentDeletedEvent event) {
-    state.uploadedDocuments.replaceAll(
-        document ->
-            document.documentId().equals(event.documentId())
-                ? document.withDeleted(true)
-                : document);
+    state.uploadedDocuments.replaceAll(document -> document.deleteIfMatching(event.documentId()));
     state.draftDocumentFilenames.remove(event.documentId());
     advanceDocumentModifiedAt(state, event.occurredAt());
   }
@@ -265,10 +261,7 @@ public final class ApplicationEvolve {
   /** Applies a document classification change without advancing the Application version. */
   public static void apply(ApplicationState state, ApplicationDraftDocumentTypeUpdatedEvent event) {
     state.uploadedDocuments.replaceAll(
-        document ->
-            document.documentId().equals(event.documentId()) && !document.deleted()
-                ? document.withDocumentType(event.documentType())
-                : document);
+        document -> document.updateTypeIfActive(event.documentId(), event.documentType()));
     advanceDocumentModifiedAt(state, event.occurredAt());
   }
 

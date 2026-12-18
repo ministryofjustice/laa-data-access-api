@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.convert.DurationStyle;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.context.annotation.Bean;
@@ -47,11 +48,20 @@ public class SdsRestClientConfig {
   }
 
   @Bean(defaultCandidate = false)
-  HttpComponentsClientHttpRequestFactory draftCleanupRequestFactory(HttpClientSettings settings) {
-    return ClientHttpRequestFactoryBuilder.httpComponents()
-        .withHttpClientCustomizer(
-            builder -> builder.disableAutomaticRetries().disableRedirectHandling())
-        .build(settings);
+  HttpComponentsClientHttpRequestFactory draftCleanupRequestFactory(
+      HttpClientSettings settings,
+      @Value("${app.sds-api.draft-cleanup-timeout:2s}") String configuredTimeout) {
+    var timeout = DurationStyle.detectAndParse(configuredTimeout);
+    if (timeout.toMillis() < 1) {
+      throw new IllegalArgumentException("SDS draft cleanup timeout must be at least 1 ms");
+    }
+    var factory =
+        ClientHttpRequestFactoryBuilder.httpComponents()
+            .withHttpClientCustomizer(
+                builder -> builder.disableAutomaticRetries().disableRedirectHandling())
+            .build(settings.withTimeouts(timeout, timeout));
+    factory.setConnectionRequestTimeout(timeout);
+    return factory;
   }
 
   @Bean(defaultCandidate = false)

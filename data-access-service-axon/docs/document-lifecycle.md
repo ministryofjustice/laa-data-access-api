@@ -35,8 +35,39 @@ upload, update, and delete routes have been removed. Axon Application uploads us
 These key rules support future formats without changing deletion logic. Prior Authority upload
 validation still accepts PDF content only; this change does not broaden the accepted formats.
 
-SDS operations are outside the database transaction; upload orphans remain possible, and deletion
-cleanup is best-effort without automatic retry.
+SDS operations are outside the database transaction. A file can remain in SDS if an upload
+cannot be committed or cleanup fails.
+
+## Application draft type correction and deletion
+
+Both operations use `/api/v1/applications/{applicationId}/documents/{documentId}` and require
+`X-Service-Name`. They use the draft-save access rules: the caller needs the caseworker role,
+a non-blank authenticated name, provider scope, and entitlement to the recorded owning office.
+They do not apply to legacy drafts or submitted Applications.
+
+| Request | Result |
+|---|---|
+| `PATCH` with a `documentType` from the public enum | `200` with `documentId` and `documentType`. The file, filename and storage key are unchanged. Setting the current type writes no event. |
+| `DELETE` | `204` with no body. The document is removed from draft evidence and is not carried into submission. Repeating the request on the open draft succeeds without another event or cleanup attempt. |
+
+An authorised write to a submitted v1 Application returns `409` before checking document
+membership. An unknown, legacy or erased draft or a document outside the draft returns `404`.
+PATCH also returns `404` for a removed document.
+
+The Application stream orders evidence changes with submission. These mutations do not advance
+the public draft version. The existing v0 download reads the aggregate: it returns the corrected
+`X-Document-Type` immediately, or `404` for a removed document without contacting SDS. The detail
+and list projections retain their existing freshness. The corrected type is erasable event content.
+Replaying after erasure does not recover the corrected type or fall back to the old type.
+Replay does not repeat file cleanup.
+
+After DELETE commits, the API attempts to remove the exact SDS object once. It does not follow
+redirects or retry. Confirmed absence counts as success. The
+`app.sds-api.draft-cleanup-timeout` setting defaults to `2s` and applies to this SDS client's
+connection acquisition, connect and response timeouts. It does not change upload, download or
+Prior Authority client settings. Timeouts and unconfirmed results are reported with the
+Application and document IDs, without the storage key. `204` confirms logical removal, not
+physical erasure. A download already in progress can finish.
 
 ## Prior Authority concurrency and retries
 
@@ -177,12 +208,12 @@ flowchart TD
     Exists -->|Yes| Stream[200 streamed resource with metadata headers]
 ```
 
-For Application drafts, the query handler folds the committed event stream, including erasable
-upload content and the owning office. The download use case checks the caller's provider scope and
-office entitlement before requesting the file from SDS. Submitted Application downloads retain the
-existing caseworker authorization and projection.
-Prior Authority drafts use their draft filename map. Submitted owners use the content version
-referenced by the projection. Unknown or deleted documents are rejected before SDS is called.
+Application downloads read the aggregate for both draft and submitted evidence. For open drafts,
+the download use case checks provider scope and entitlement to the recorded owning office before
+requesting the file from SDS. Submitted downloads retain the existing caseworker access rules.
+Prior Authority drafts use their draft filename map. Submitted Prior Authorities use the content
+version referenced by their projection. Unknown or deleted documents are rejected before SDS is
+called.
 
 Both controllers return `Content-Disposition: attachment`, the stored content type (or
 `application/octet-stream` when absent or invalid), size when available, `X-Document-Uploaded-At`,
@@ -264,8 +295,9 @@ Logical deletion, including filename removal and the deletion event, commits bef
 starts. If command validation or persistence fails, SDS deletion is not attempted. If SDS cleanup
 throws an exception, the failure is logged; the committed logical deletion is not reversed and the
 successful response remains `204 No Content`, but the object may remain in SDS. Cleanup has no
-automatic retry, and existing per-file result handling is unchanged. Events retain deleted metadata
-for replay, and read queries exclude it. Application document deletion remains unimplemented.
+background retry, and existing per-file result handling is unchanged. The shared SDS client keeps
+its existing HTTP retry policy. Events retain deleted metadata for replay, and read queries
+exclude it.
 
 DELETE does not wait for the projection before returning `204`; it does not currently return `202`
 for projection lag. An unknown, wrong-owner, or already-deleted document returns `404`, without a

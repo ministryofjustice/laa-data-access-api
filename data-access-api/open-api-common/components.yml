@@ -1,4 +1,24 @@
 components:
+  responses:
+    UnauthorizedProblem:
+      description: Unauthorized
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ApiProblem"
+    ForbiddenProblem:
+      description: Forbidden
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ApiProblem"
+    InternalServerErrorProblem:
+      description: Internal server error
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ApiProblem"
+
   parameters:
     XServiceName:
       in: header
@@ -17,6 +37,52 @@ components:
         minimum: 1
 
   schemas:
+    ApiProblem:
+      type: object
+      description: Problem details returned by the API or its security handlers.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+      additionalProperties: true
+
+    ValidationProblem:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/ApiProblem"
+        - type: object
+          required: [errors]
+          properties:
+            errors:
+              type: array
+              items:
+                type: string
+
+    MvcBadRequest:
+      type: object
+      description: Default JSON error response for a request binding failure, such as a missing header.
+      required: [timestamp, status, error, path]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+        error:
+          type: string
+        path:
+          type: string
+
     DocumentType:
       type: string
       enum:

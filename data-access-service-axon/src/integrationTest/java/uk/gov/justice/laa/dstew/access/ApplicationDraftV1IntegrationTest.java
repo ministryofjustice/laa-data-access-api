@@ -1914,6 +1914,24 @@ class ApplicationDraftV1IntegrationTest {
     var erased = downloadDraftEvidence(id, documentId, owner);
     assertThat(erased.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(erased.getHeaders().getFirst("X-Document-Type")).isNull();
+
+    UUID applicationId = UUID.fromString(id);
+    resetDocumentProjections(applicationId);
+    await()
+        .atMost(Duration.ofSeconds(15))
+        .untilAsserted(
+            () -> {
+              var projected = applicationReadRepository.findById(applicationId);
+              assertThat(projected).isPresent();
+              assertThat(projected.orElseThrow().getUploadedDocuments())
+                  .singleElement()
+                  .satisfies(
+                      document -> {
+                        assertThat(document.documentId().toString()).isEqualTo(documentId);
+                        assertThat(document.deleted()).isFalse();
+                        assertThat(document.documentType()).isNull();
+                      });
+            });
   }
 
   @Test
@@ -1926,8 +1944,7 @@ class ApplicationDraftV1IntegrationTest {
     final int eventsBefore = eventCount(id);
     clearInvocations(sdsService);
 
-    assertThat(patchDocumentType(id, documentId, request, null).getStatusCode())
-        .isEqualTo(HttpStatus.UNAUTHORIZED);
+    assertProblem(patchDocumentType(id, documentId, request, null), HttpStatus.UNAUTHORIZED);
     for (String token :
         List.of(
             TestJwtDecoderConfig.OFFICE_A_BLANK_NAME_BEARER_TOKEN,
@@ -1937,12 +1954,11 @@ class ApplicationDraftV1IntegrationTest {
             TestJwtDecoderConfig.OFFICE_C_BOTH_SCOPES_BEARER_TOKEN,
             TestJwtDecoderConfig.NO_ACCOUNTS_BEARER_TOKEN,
             TestJwtDecoderConfig.UNSCOPED_BEARER_TOKEN)) {
-      assertThat(patchDocumentType(id, documentId, request, token).getStatusCode())
-          .as("PATCH with %s", token)
-          .isEqualTo(HttpStatus.FORBIDDEN);
+      assertProblem(patchDocumentType(id, documentId, request, token), HttpStatus.FORBIDDEN);
     }
-    assertThat(patchDocumentType(id, documentId, Map.of(), owner).getStatusCode())
-        .isEqualTo(HttpStatus.BAD_REQUEST);
+    var invalid = patchDocumentType(id, documentId, Map.of(), owner);
+    assertProblem(invalid, HttpStatus.BAD_REQUEST);
+    assertThat(objectMapper.readTree(invalid.getBody()).path("errors").isArray()).isTrue();
     assertThat(
             patchDocumentType(id, documentId, Map.of("documentType", "PDF"), owner).getStatusCode())
         .isEqualTo(HttpStatus.BAD_REQUEST);
@@ -2073,7 +2089,7 @@ class ApplicationDraftV1IntegrationTest {
                 .getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
     var rejected = patchDocumentType(id, missingDocument, request, owner);
-    assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    assertProblem(rejected, HttpStatus.CONFLICT);
     assertThat(objectMapper.readTree(rejected.getBody()).path("detail").asText())
         .contains(id, "has already been submitted");
     verifyNoInteractions(sdsService);
@@ -2202,6 +2218,16 @@ class ApplicationDraftV1IntegrationTest {
         String.class);
   }
 
+  private void assertProblem(ResponseEntity<String> response, HttpStatus status) {
+    assertThat(response.getStatusCode()).isEqualTo(status);
+    assertThat(response.getHeaders().getContentType())
+        .isNotNull()
+        .satisfies(
+            type -> assertThat(type.isCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)).isTrue());
+    assertThat(objectMapper.readTree(response.getBody()).path("status").asInt())
+        .isEqualTo(status.value());
+  }
+
   private ResponseEntity<String> uploadEvidence(String documentsUrl, String token) {
     byte[] content = "%PDF-1.4\ncontent".getBytes(StandardCharsets.UTF_8);
     MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
@@ -2289,8 +2315,7 @@ class ApplicationDraftV1IntegrationTest {
             .asText();
     clearInvocations(sdsService);
 
-    assertThat(deleteDraftEvidence(id, documentId, null).getStatusCode())
-        .isEqualTo(HttpStatus.UNAUTHORIZED);
+    assertProblem(deleteDraftEvidence(id, documentId, null), HttpStatus.UNAUTHORIZED);
     for (String token :
         List.of(
             TestJwtDecoderConfig.OFFICE_C_BEARER_TOKEN,
@@ -2300,9 +2325,7 @@ class ApplicationDraftV1IntegrationTest {
             TestJwtDecoderConfig.NO_ACCOUNTS_BEARER_TOKEN,
             TestJwtDecoderConfig.OFFICE_A_USER_BEARER_TOKEN,
             TestJwtDecoderConfig.OFFICE_C_BOTH_SCOPES_BEARER_TOKEN)) {
-      assertThat(deleteDraftEvidence(id, documentId, token).getStatusCode())
-          .as(token)
-          .isEqualTo(HttpStatus.FORBIDDEN);
+      assertProblem(deleteDraftEvidence(id, documentId, token), HttpStatus.FORBIDDEN);
     }
 
     assertThat(
@@ -2310,11 +2333,29 @@ class ApplicationDraftV1IntegrationTest {
                 .getStatusCode())
         .isEqualTo(HttpStatus.FORBIDDEN);
     for (String incorrectId : List.of(otherId, UUID.randomUUID().toString())) {
-      assertThat(deleteDraftEvidence(incorrectId, documentId, DRAFT_DELETE_OWNER).getStatusCode())
-          .isEqualTo(HttpStatus.NOT_FOUND);
+      assertProblem(
+          deleteDraftEvidence(incorrectId, documentId, DRAFT_DELETE_OWNER), HttpStatus.NOT_FOUND);
     }
     HttpHeaders missingService = headers(DRAFT_DELETE_OWNER);
     missingService.remove("X-Service-Name");
+    var badRequest =
+        restTemplate.exchange(
+            "http://localhost:" + port + "/api/v1/applications/" + id + "/documents/" + documentId,
+            HttpMethod.DELETE,
+            new HttpEntity<>(missingService),
+            String.class);
+    assertThat(badRequest.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(badRequest.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
+    assertThat(objectMapper.readTree(badRequest.getBody()).path("error").asText())
+        .isEqualTo("Bad Request");
+    assertThat(deletionEvents(id)).isEmpty();
+    verifyNoInteractions(sdsService);
+
+    String key = documentId + ".PdF";
+    when(sdsService.deleteDraftEvidenceFile(UUID.fromString(id), key))
+        .thenReturn(new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion(key, 204))));
+    HttpHeaders textAccept = headers(TestJwtDecoderConfig.BOTH_SCOPES_BEARER_TOKEN);
+    textAccept.setAccept(List.of(MediaType.TEXT_PLAIN));
     assertThat(
             restTemplate
                 .exchange(
@@ -2325,18 +2366,8 @@ class ApplicationDraftV1IntegrationTest {
                         + "/documents/"
                         + documentId,
                     HttpMethod.DELETE,
-                    new HttpEntity<>(missingService),
+                    new HttpEntity<>(textAccept),
                     String.class)
-                .getStatusCode())
-        .isEqualTo(HttpStatus.BAD_REQUEST);
-    assertThat(deletionEvents(id)).isEmpty();
-    verifyNoInteractions(sdsService);
-
-    String key = documentId + ".PdF";
-    when(sdsService.deleteDraftEvidenceFile(UUID.fromString(id), key))
-        .thenReturn(new SdsDeleteResult(List.of(new SdsDeleteResult.DocumentDeletion(key, 204))));
-    assertThat(
-            deleteDraftEvidence(id, documentId, TestJwtDecoderConfig.BOTH_SCOPES_BEARER_TOKEN)
                 .getStatusCode())
         .isEqualTo(HttpStatus.NO_CONTENT);
     verify(sdsService).deleteDraftEvidenceFile(UUID.fromString(id), key);
@@ -2481,7 +2512,7 @@ class ApplicationDraftV1IntegrationTest {
     }
 
     var closedDraft = deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER);
-    assertThat(closedDraft.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    assertProblem(closedDraft, HttpStatus.CONFLICT);
     assertThat(objectMapper.readTree(closedDraft.getBody()).path("detail").asText())
         .contains(id, "has already been submitted");
     assertThat(
@@ -2623,11 +2654,9 @@ class ApplicationDraftV1IntegrationTest {
           CREATE TRIGGER reject_draft_document_delete BEFORE INSERT ON axon.domain_event_entry
           FOR EACH ROW EXECUTE FUNCTION axon.reject_draft_document_delete()
           """);
-      assertThat(
-              deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER)
-                  .getStatusCode()
-                  .is5xxServerError())
-          .isTrue();
+      assertProblem(
+          deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER),
+          HttpStatus.INTERNAL_SERVER_ERROR);
       assertThat(deletionEvents(id)).isEmpty();
       verifyNoInteractions(sdsService);
     } finally {
@@ -2658,6 +2687,17 @@ class ApplicationDraftV1IntegrationTest {
     clearInvocations(sdsService);
 
     awaitProjectedDeletion(applicationId, documentId, uploadedAt);
+    resetDocumentProjections(applicationId);
+    awaitProjectedDeletion(applicationId, documentId, uploadedAt);
+    assertThat(downloadEvidenceForDeletion(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(deletionEvents(id)).hasSize(1);
+    verifyNoInteractions(sdsService);
+  }
+
+  private void resetDocumentProjections(UUID applicationId) {
     var processors = axonConfiguration.getComponents(StreamingEventProcessor.class);
     var projections =
         List.of(
@@ -2671,14 +2711,6 @@ class ApplicationDraftV1IntegrationTest {
     } finally {
       projections.forEach(processor -> processor.start().join());
     }
-
-    awaitProjectedDeletion(applicationId, documentId, uploadedAt);
-    assertThat(downloadEvidenceForDeletion(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
-        .isEqualTo(HttpStatus.NOT_FOUND);
-    assertThat(deleteDraftEvidence(id, documentId, DRAFT_DELETE_OWNER).getStatusCode())
-        .isEqualTo(HttpStatus.NO_CONTENT);
-    assertThat(deletionEvents(id)).hasSize(1);
-    verifyNoInteractions(sdsService);
   }
 
   private void awaitProjectedDeletion(UUID applicationId, UUID documentId, Instant uploadedAt) {
@@ -2776,7 +2808,8 @@ class ApplicationDraftV1IntegrationTest {
   void publishesDraftEvidenceDeletionWithoutChangingExistingDocumentRoutes() {
     var response = restTemplate.getForEntity("/v3/api-docs", String.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    var paths = objectMapper.readTree(response.getBody()).path("paths");
+    var openApi = objectMapper.readTree(response.getBody());
+    var paths = openApi.path("paths");
     var operation =
         paths.path("/api/v1/applications/{applicationId}/documents/{documentId}").path("delete");
     assertThat(operation.path("operationId").asText())
@@ -2786,6 +2819,21 @@ class ApplicationDraftV1IntegrationTest {
       assertThat(responses.has(code)).as("DELETE response %s", code).isTrue();
     }
     assertThat(responses.path("204").has("content")).isFalse();
+    var patch =
+        paths.path("/api/v1/applications/{applicationId}/documents/{documentId}").path("patch");
+    assertThat(patch.at("/responses/200/content").size()).isEqualTo(1);
+    assertResponseSchema(
+        openApi, patch, "200", "application~1json", "UpdateApplicationDraftDocumentTypeV1Response");
+    for (var mutation : List.of(operation, patch)) {
+      for (String code : List.of("401", "403", "404", "409", "500")) {
+        assertResponseSchema(openApi, mutation, code, "application~1problem+json", "ApiProblem");
+        assertThat(mutation.at("/responses/" + code + "/content").size()).isEqualTo(1);
+      }
+      assertResponseSchema(openApi, mutation, "400", "application~1json", "MvcBadRequest");
+    }
+    assertResponseSchema(openApi, patch, "400", "application~1problem+json", "ValidationProblem");
+    assertThat(openApi.at("/components/schemas/ValidationProblem/allOf/0/$ref").asText())
+        .isEqualTo("#/components/schemas/ApiProblem");
     assertThat(operation.path("parameters"))
         .anySatisfy(
             parameter -> {
@@ -2800,6 +2848,16 @@ class ApplicationDraftV1IntegrationTest {
                 .path("/api/v0/prior-authorities/{priorAuthorityId}/documents/{documentId}")
                 .has("delete"))
         .isTrue();
+  }
+
+  private void assertResponseSchema(
+      JsonNode openApi, JsonNode operation, String status, String mediaType, String model) {
+    var reference =
+        operation.at("/responses/" + status + "/content/" + mediaType + "/schema/$ref").asText();
+    assertThat(reference)
+        .as("%s response %s (%s)", operation.path("operationId").asText(), status, mediaType)
+        .isEqualTo("#/components/schemas/" + model);
+    assertThat(openApi.at(reference.substring(1)).isObject()).isTrue();
   }
 
   @Test

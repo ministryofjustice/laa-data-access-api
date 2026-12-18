@@ -107,9 +107,9 @@ root closes and existing dependents do not transfer.
 These are pointers to the same events, not duplicate business commands or duplicate domain
 events. The lifecycle streams do not enforce the link or its retention consequences.
 
-The current `genesisIds()` implementations express this event-specific scope, and
-`LifecycleStreamProjection` records a pointer for each genesis they name. Self-contained means that a stream includes the events
-concerning its genesis, not that it includes every event concerning every linked member.
+The `genesisIds()` implementations express this event-specific scope. For indexed events,
+`LifecycleStreamProjection` records a pointer for each genesis they name. A stream does not
+include every event concerning every linked member.
 
 ### Current implementation
 
@@ -148,14 +148,20 @@ concerning its genesis, not that it includes every event concerning every linked
 - `GenesisScopeArchitectureTest` (ArchUnit) fails the build if an `@Event`, or any `*Event` in a
   `command` package, does not implement `GenesisScoped`; the latter must also be annotated
   `@Event`. It also checks a dissolved group's IDs, a missing-ID failure and the
-  helpers' non-empty contract. It does not test delivery into the planned lifecycle streams.
+  helpers' non-empty contract. It also checks which event types the lifecycle index handles,
+  but does not test pointer delivery.
 
 ### Planned use
 
-- **Delivered:** a lifecycle stream with one pointer row per domain event per genesis, which
+- **Delivered:** a lifecycle stream with one pointer row per indexed domain event per genesis, which
   replaces the history projections. "Application history" is the ADS view built when queried
   from the events that lifecycle stream references, including PA and relationship events; it is
   not a replay of only the Application aggregate.
+- **Draft document mutation exception:** the original index design recorded every domain event.
+  The Application history mapper discards v1 draft document corrections and removals, and
+  nothing else reads their pointers. These events still name their genesis and are stored for
+  aggregate and projection replay. The history index is not a complete source for future
+  retention rules that depend on these mutations.
 - **Later:** genesis-scoped retention and erasure. Lifecycle events supply evidence for
   applying policy as facts and retention triggers become known. Drafts need a rule or review
   arrangement from creation; uncertainty about a final disposal date is not permission for
