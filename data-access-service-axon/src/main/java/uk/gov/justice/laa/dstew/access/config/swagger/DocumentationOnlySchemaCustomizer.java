@@ -147,14 +147,14 @@ public class DocumentationOnlySchemaCustomizer implements OpenApiCustomizer {
   private static Set<String> discriminatedUnionSchemaNames(JsonNode schemas) {
     var names = new HashSet<String>();
     schemas
-        .fields()
-        .forEachRemaining(
-            entry -> {
-              JsonNode schema = entry.getValue();
+        .propertyNames()
+        .forEach(
+            name -> {
+              JsonNode schema = schemas.get(name);
               if (!schema.has("oneOf") || !schema.has("discriminator")) {
                 return;
               }
-              names.add(entry.getKey());
+              names.add(name);
               names.addAll(schemaNames(refsIn(schema.path("oneOf"))));
             });
     return names;
