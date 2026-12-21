@@ -296,6 +296,110 @@ class ApplicationEvolveTest {
   }
 
   @Test
+  void deletingOneDraftDocumentPreservesOtherDocumentsAndSetsInitialModifiedAt() {
+    UUID applicationId = UUID.randomUUID();
+    UUID deletedDocumentId = UUID.randomUUID();
+    UUID keptDocumentId = UUID.randomUUID();
+    Instant uploadedAt = Instant.parse("2026-09-28T10:00:00Z");
+    ApplicationState state = new ApplicationState();
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDocumentUploadedEvent(
+            applicationId,
+            deletedDocumentId,
+            "GATEWAY_EVIDENCE",
+            uploadedAt,
+            12L,
+            "application/pdf",
+            "checksum-1",
+            "CIVIL_APPLY",
+            null,
+            ".pdf",
+            "first.pdf"));
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDocumentUploadedEvent(
+            applicationId,
+            keptDocumentId,
+            "INVOICE",
+            uploadedAt,
+            14L,
+            "application/pdf",
+            "checksum-2",
+            "CIVIL_APPLY",
+            null,
+            ".pdf",
+            "second.pdf"));
+    state.modifiedAt = null;
+    Instant deletedAt = uploadedAt.plusSeconds(30);
+
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDraftDocumentDeletedEvent(applicationId, deletedDocumentId, deletedAt));
+
+    assertThat(state.uploadedDocuments)
+        .extracting(DocumentMetadata::documentId, DocumentMetadata::deleted)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(deletedDocumentId, true),
+            org.assertj.core.groups.Tuple.tuple(keptDocumentId, false));
+    assertThat(state.draftDocumentFilenames)
+        .containsExactlyEntriesOf(Map.of(keptDocumentId, "second.pdf"));
+    assertThat(state.getModifiedAt()).isEqualTo(deletedAt);
+  }
+
+  @Test
+  void updatingDraftDocumentTypeIgnoresOtherAndDeletedDocuments() {
+    UUID applicationId = UUID.randomUUID();
+    UUID activeDocumentId = UUID.randomUUID();
+    UUID deletedDocumentId = UUID.randomUUID();
+    Instant uploadedAt = Instant.parse("2026-09-28T10:00:00Z");
+    Instant deletedAt = uploadedAt.plusSeconds(10);
+    Instant updatedAt = uploadedAt.plusSeconds(20);
+    ApplicationState state = new ApplicationState();
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDocumentUploadedEvent(
+            applicationId,
+            activeDocumentId,
+            "GATEWAY_EVIDENCE",
+            uploadedAt,
+            12L,
+            "application/pdf",
+            "checksum-1",
+            "CIVIL_APPLY"));
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDocumentUploadedEvent(
+            applicationId,
+            deletedDocumentId,
+            "INVOICE",
+            uploadedAt,
+            14L,
+            "application/pdf",
+            "checksum-2",
+            "CIVIL_APPLY"));
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDraftDocumentDeletedEvent(applicationId, deletedDocumentId, deletedAt));
+
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDraftDocumentTypeUpdatedEvent(
+            applicationId, activeDocumentId, "COURT_ORDER", updatedAt));
+    ApplicationEvolve.apply(
+        state,
+        new ApplicationDraftDocumentTypeUpdatedEvent(
+            applicationId, deletedDocumentId, "COURT_ORDER", updatedAt.plusSeconds(10)));
+
+    assertThat(state.uploadedDocuments)
+        .extracting(DocumentMetadata::documentId, DocumentMetadata::documentType)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(activeDocumentId, "COURT_ORDER"),
+            org.assertj.core.groups.Tuple.tuple(deletedDocumentId, "INVOICE"));
+    assertThat(state.getModifiedAt()).isEqualTo(updatedAt.plusSeconds(10));
+  }
+
+  @Test
   void givenSubmittedHistory_whenFolded_thenContentMatchesStoredApplicationData() {
     UUID applicationId = UUID.randomUUID();
     Instant at = Instant.parse("2026-11-02T10:00:00Z");

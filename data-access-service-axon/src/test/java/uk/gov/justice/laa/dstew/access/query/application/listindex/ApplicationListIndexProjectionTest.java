@@ -30,6 +30,8 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.applicationcontent.Proceeding;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentDeletedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentTypeUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataStore;
@@ -104,6 +106,34 @@ class ApplicationListIndexProjectionTest {
     assertThat(row.getModifiedAt()).isEqualTo(uploadedAt);
     assertThat(row.getStreamVersion()).isEqualTo(7L);
     verify(applicationDataStore, never()).get(any(), any(Long.class));
+  }
+
+  @Test
+  void givenDraftDocumentTypeUpdated_whenHandled_thenAdvancesOnlyNewerOrNullTimestamp() {
+    UUID applicationId = UUID.randomUUID();
+    Instant initial = Instant.parse("2026-09-28T15:10:00Z");
+    ApplicationListIndexReadModel row =
+        ApplicationListIndexReadModel.builder().applicationId(applicationId).build();
+    when(listIndexRepository.findById(applicationId)).thenReturn(Optional.of(row));
+
+    projection.on(
+        new ApplicationDraftDocumentTypeUpdatedEvent(
+            applicationId, UUID.randomUUID(), "COURT_ORDER", initial),
+        anyMessage());
+    assertThat(row.getModifiedAt()).isEqualTo(initial);
+
+    Instant newer = initial.plusSeconds(30);
+    projection.on(
+        new ApplicationDraftDocumentTypeUpdatedEvent(
+            applicationId, UUID.randomUUID(), "INVOICE", newer),
+        anyMessage());
+    assertThat(row.getModifiedAt()).isEqualTo(newer);
+
+    Instant older = initial.minusSeconds(30);
+    projection.on(
+        new ApplicationDraftDocumentDeletedEvent(applicationId, UUID.randomUUID(), older),
+        anyMessage());
+    assertThat(row.getModifiedAt()).isEqualTo(newer);
   }
 
   // -------------------------------------------------------------------------

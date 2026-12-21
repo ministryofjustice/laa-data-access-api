@@ -57,9 +57,9 @@ import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationLi
  *
  * <p>Reads event content. It stores the potential duplicates from {@link ApplicationCreatedEvent};
  * the document type, size, content type, source service and file suffix of each document from
- * {@link ApplicationDocumentUploadedEvent}, later draft document type corrections, and removal
- * from draft evidence without storing original filenames. Resetting and replaying the projection
- * after erasure rebuilds erased values as absent.
+ * {@link ApplicationDocumentUploadedEvent}, later draft document type corrections, and removal from
+ * draft evidence without storing original filenames. Resetting and replaying the projection after
+ * erasure rebuilds erased values as absent.
  */
 @Component
 @SequencingPolicy
