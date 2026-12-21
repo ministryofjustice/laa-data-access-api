@@ -2719,14 +2719,17 @@ class ApplicationDraftV1IntegrationTest {
         .atMost(Duration.ofSeconds(15))
         .untilAsserted(
             () -> {
-              var row = applicationReadRepository.findById(applicationId).orElseThrow();
-              assertThat(row.getModifiedAt()).isEqualTo(uploadedAt);
-              assertThat(row.getUploadedDocuments())
-                  .singleElement()
-                  .satisfies(
-                      document -> {
-                        assertThat(document.documentId()).isEqualTo(documentId);
-                        assertThat(document.deleted()).isTrue();
+              assertThat(applicationReadRepository.findById(applicationId))
+                  .hasValueSatisfying(
+                      row -> {
+                        assertThat(row.getModifiedAt()).isEqualTo(uploadedAt);
+                        assertThat(row.getUploadedDocuments())
+                            .singleElement()
+                            .satisfies(
+                                document -> {
+                                  assertThat(document.documentId()).isEqualTo(documentId);
+                                  assertThat(document.deleted()).isTrue();
+                                });
                       });
               assertThat(
                       jdbcTemplate.queryForObject(

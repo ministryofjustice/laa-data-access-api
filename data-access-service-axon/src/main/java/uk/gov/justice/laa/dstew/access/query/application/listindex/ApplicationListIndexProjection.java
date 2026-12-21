@@ -293,6 +293,12 @@ public class ApplicationListIndexProjection {
     updateDocumentModifiedAt(event.applicationId(), event.occurredAt(), message, true);
   }
 
+  /** Updates application list ordering after removal from draft evidence. */
+  @EventHandler
+  public void on(ApplicationDraftDocumentDeletedEvent event, EventMessage message) {
+    updateDocumentModifiedAt(event.applicationId(), event.occurredAt(), message, true);
+  }
+
   private void updateDocumentModifiedAt(
       UUID applicationId, Instant occurredAt, EventMessage message, boolean preserveLatest) {
     listIndexRepository
@@ -303,21 +309,6 @@ public class ApplicationListIndexProjection {
                   || row.getModifiedAt() == null
                   || occurredAt.isAfter(row.getModifiedAt())) {
                 row.setModifiedAt(occurredAt);
-              }
-              row.setProjectionPosition(message.identifier().hashCode());
-              listIndexRepository.save(row);
-            });
-  }
-
-  /** Updates application list ordering after removal from draft evidence. */
-  @EventHandler
-  public void on(ApplicationDraftDocumentDeletedEvent event, EventMessage message) {
-    listIndexRepository
-        .findById(event.applicationId())
-        .ifPresent(
-            row -> {
-              if (row.getModifiedAt() == null || event.occurredAt().isAfter(row.getModifiedAt())) {
-                row.setModifiedAt(event.occurredAt());
               }
               row.setProjectionPosition(message.identifier().hashCode());
               listIndexRepository.save(row);
