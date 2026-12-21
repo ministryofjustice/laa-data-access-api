@@ -18,13 +18,13 @@ import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.FindAllApplicationsQuery;
 import uk.gov.justice.laa.dstew.access.query.application.LinkedApplicationMemberDetails;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadModel;
-import uk.gov.justice.laa.dstew.access.query.utils.security.OfficeCodeReadAccessScope;
 
 /**
  * Answers the application list from the per-aggregate read tables.
  *
- * <p>Every filter, sort, and office scope is on {@code data_access_read_model.application}. The
- * group link and lead come from joins to the group tables for the page.
+ * <p>Filtering, sorting, counting, paging, and access scope are enforced by the Criteria gateway
+ * over {@code data_access_read_model.application}. Linked-group enrichment remains JDBC and is
+ * restricted to the returned page IDs.
  */
 @Component
 public class ApplicationListReadQuery {
@@ -37,131 +37,50 @@ public class ApplicationListReadQuery {
       long total) {}
 
   private final NamedParameterJdbcTemplate jdbc;
+  private final ApplicationListReadGateway gateway;
 
-  public ApplicationListReadQuery(NamedParameterJdbcTemplate jdbc) {
+  public ApplicationListReadQuery(
+      NamedParameterJdbcTemplate jdbc, ApplicationListReadGateway gateway) {
     this.jdbc = jdbc;
+    this.gateway = gateway;
   }
 
   /** Returns the requested page and the total matching count. */
   public Page find(FindAllApplicationsQuery query) {
-    var params = new MapSqlParameterSource();
-    String where = where(query, params);
-    if (where == null) {
-      return new Page(List.of(), Map.of(), Map.of(), 0);
-    }
-    Long total =
-        jdbc.queryForObject(
-            "SELECT count(*) FROM data_access_read_model.application a WHERE " + where,
-            params,
-            Long.class);
-
-    params
-        .addValue("limit", query.pageSize())
-        .addValue("offset", (long) (Math.max(1, query.page()) - 1) * query.pageSize());
-    List<ApplicationReadModel> applications =
-        jdbc.query(
-            """
-            SELECT a.application_id, a.status, a.office_code, a.caseworker_id,
-                   a.assignment_version, a.application_version, a.application_data_version,
-                   a.schema_version, a.created_at, a.submitted_at, a.modified_at,
-                   g.group_id, g.lead_application_id
-            FROM data_access_read_model.application a
-            LEFT JOIN LATERAL (
-                SELECT lg.group_id, lg.lead_application_id
-                FROM data_access_read_model.linked_group_member m
-                JOIN data_access_read_model.linked_group lg ON lg.group_id = m.group_id
-                WHERE m.application_id = a.application_id
-                ORDER BY lg.modified_at DESC LIMIT 1) g ON TRUE
-            WHERE\s"""
-                + where
-                + " ORDER BY "
-                + order(query)
-                + ", a.application_id ASC LIMIT :limit OFFSET :offset",
-            params,
-            (rs, i) -> application(rs));
-
+    ApplicationListReadGateway.ReadPage readPage = gateway.find(query, query.accessScope());
+    List<ApplicationReadModel> applications = readPage.applications();
+    attachGroupLinks(applications);
     var groups = groups(applications);
-    return new Page(applications, groups, memberDetails(groups.values()), total);
+    return new Page(applications, groups, memberDetails(groups.values()), readPage.total());
   }
 
-  private static @Nullable String where(FindAllApplicationsQuery query, MapSqlParameterSource p) {
-    List<String> clauses = new ArrayList<>();
-    clauses.add("a.stage = 'SUBMITTED'");
-    if (query.accessScope() instanceof OfficeCodeReadAccessScope office) {
-      if (office.permittedOfficeCodes().isEmpty()) {
-        return null;
-      }
-      clauses.add("a.office_code IN (:officeCodes)");
-      p.addValue("officeCodes", office.permittedOfficeCodes());
+  private void attachGroupLinks(List<ApplicationReadModel> page) {
+    if (page.isEmpty()) {
+      return;
     }
-    add(clauses, p, "a.status = :status", "status", query.status());
-    add(clauses, p, "a.laa_reference = :laaReference", "laaReference", query.laaReference());
-    add(
-        clauses,
-        p,
-        "a.matter_type_code = :matterTypeCode",
-        "matterTypeCode",
-        query.matterTypeCode());
-    add(
-        clauses,
-        p,
-        "lower(a.client_first_name) LIKE :firstName",
-        "firstName",
-        query.clientFirstName() == null ? null : query.clientFirstName().toLowerCase() + "%");
-    add(
-        clauses,
-        p,
-        "lower(a.client_last_name) LIKE :lastName",
-        "lastName",
-        query.clientLastName() == null ? null : query.clientLastName().toLowerCase() + "%");
-    add(clauses, p, "a.client_date_of_birth = :dob", "dob", query.clientDateOfBirth());
-    add(
-        clauses,
-        p,
-        "a.auto_granted = :autoGranted",
-        "autoGranted",
-        query.autoGranted() == null ? null : query.autoGranted().name());
-    return String.join(" AND ", clauses);
-  }
-
-  private static void add(
-      List<String> clauses,
-      MapSqlParameterSource params,
-      String clause,
-      String name,
-      @Nullable Object value) {
-    if (value != null) {
-      clauses.add(clause);
-      params.addValue(name, value);
-    }
-  }
-
-  private static String order(FindAllApplicationsQuery query) {
-    String column =
-        "LAST_UPDATED_DATE".equalsIgnoreCase(query.sortBy()) ? "a.modified_at" : "a.submitted_at";
-    return column + ("DESC".equalsIgnoreCase(query.orderBy()) ? " DESC" : " ASC");
-  }
-
-  private static ApplicationReadModel application(ResultSet rs) throws SQLException {
-    UUID applicationId = rs.getObject("application_id", UUID.class);
-    UUID groupId = rs.getObject("group_id", UUID.class);
-    UUID leadId = rs.getObject("lead_application_id", UUID.class);
-    return ApplicationReadModel.builder()
-        .applicationId(applicationId)
-        .status(rs.getString("status"))
-        .officeCode(rs.getString("office_code"))
-        .caseworkerId(rs.getObject("caseworker_id", UUID.class))
-        .assignmentVersion(rs.getLong("assignment_version"))
-        .applicationVersion(rs.getLong("application_version"))
-        .applicationDataVersion(rs.getLong("application_data_version"))
-        .schemaVersion(rs.getInt("schema_version"))
-        .createdAt(instant(rs, "created_at"))
-        .submittedAt(instant(rs, "submitted_at"))
-        .modifiedAt(instant(rs, "modified_at"))
-        .linkedGroupId(groupId)
-        .leadApplicationId(leadId == null || leadId.equals(applicationId) ? null : leadId)
-        .uploadedDocuments(List.of())
-        .build();
+    List<UUID> applicationIds =
+        page.stream().map(ApplicationReadModel::getApplicationId).distinct().toList();
+    Map<UUID, ApplicationReadModel> applicationsById = new LinkedHashMap<>();
+    page.forEach(application -> applicationsById.put(application.getApplicationId(), application));
+    jdbc.query(
+        """
+        SELECT DISTINCT ON (m.application_id)
+               m.application_id, g.group_id, g.lead_application_id
+        FROM data_access_read_model.linked_group_member m
+        JOIN data_access_read_model.linked_group g ON g.group_id = m.group_id
+        WHERE m.application_id IN (:applicationIds)
+        ORDER BY m.application_id, g.modified_at DESC
+        """,
+        new MapSqlParameterSource("applicationIds", applicationIds),
+        rs -> {
+          ApplicationReadModel application =
+              applicationsById.get(rs.getObject("application_id", UUID.class));
+          UUID applicationId = application.getApplicationId();
+          UUID leadId = rs.getObject("lead_application_id", UUID.class);
+          application.setLinkedGroupId(rs.getObject("group_id", UUID.class));
+          application.setLeadApplicationId(
+              leadId == null || leadId.equals(applicationId) ? null : leadId);
+        });
   }
 
   private Map<UUID, LinkedApplicationGroupReadModel> groups(List<ApplicationReadModel> page) {

@@ -6,6 +6,8 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.Test;
+import uk.gov.justice.laa.dstew.access.query.readmodel.ApplicationListReadGateway;
+import uk.gov.justice.laa.dstew.access.query.readmodel.ApplicationListReadTableRepository;
 
 /** Commands decide from aggregates; read tables are for queries only. */
 class ReadModelArchitectureTest {
@@ -26,6 +28,18 @@ class ReadModelArchitectureTest {
         .because(
             "read tables can lag the event store, so deciding from them would reintroduce"
                 + " stale-read conflicts; commands load aggregates instead")
+        .check(classes);
+  }
+
+  @Test
+  void applicationListRepositoryIsOnlyAccessedThroughItsGateway() {
+    noClasses()
+        .that()
+        .doNotHaveFullyQualifiedName(ApplicationListReadGateway.class.getName())
+        .should()
+        .dependOnClassesThat()
+        .haveFullyQualifiedName(ApplicationListReadTableRepository.class.getName())
+        .because("the gateway composes mandatory read access with every application-list query")
         .check(classes);
   }
 }

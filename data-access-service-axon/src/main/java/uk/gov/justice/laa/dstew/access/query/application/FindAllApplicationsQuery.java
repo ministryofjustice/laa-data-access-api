@@ -9,10 +9,11 @@ import uk.gov.justice.laa.dstew.access.query.utils.security.UnrestrictedReadAcce
 /**
  * Query to retrieve a paginated, filtered list of Applications.
  *
- * <p>All filter fields including {@code clientFirstName}, {@code clientLastName}, and {@code
- * clientDateOfBirth} are applied as database predicates against {@code application_list_index}.
- * After paging, rich response fields are bulk-loaded from {@code application_data} only for the
- * returned page.
+ * <p>All filter fields, including {@code clientFirstName}, {@code clientLastName}, and {@code
+ * clientDateOfBirth}, are applied against the per-aggregate application read table. After paging,
+ * rich response fields are bulk-loaded from {@code application_data} only for the returned page.
+ * The existing null-to-unrestricted access-scope default is retained for caller compatibility; list
+ * reads pass the resolved scope to the access-enforcing gateway.
  */
 public record FindAllApplicationsQuery(
     String status,

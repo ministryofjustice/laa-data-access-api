@@ -133,6 +133,22 @@ class ApplicationListReadQueryIntegrationTest extends BaseIntegrationTest {
   }
 
   @Test
+  void givenProjectionRowChangesBetweenReads_whenListed_thenTheNextReadSeesTheNewValue() {
+    String name = uniqueName();
+    UUID applicationId = seed(app(name));
+
+    assertThat(listQuery.find(byLastName(name, null, null)).applications().getFirst().getStatus())
+        .isEqualTo("SUBMITTED");
+
+    jdbc.update(
+        "UPDATE data_access_read_model.application SET status = :status WHERE application_id = :id",
+        Map.of("status", "APPLICATION_GRANTED", "id", applicationId));
+
+    assertThat(listQuery.find(byLastName(name, null, null)).applications().getFirst().getStatus())
+        .isEqualTo("APPLICATION_GRANTED");
+  }
+
+  @Test
   void givenFilters_whenListed_thenEachFilterNarrowsTheResult() {
     String name = uniqueName();
     LocalDate dob = LocalDate.of(1990, 5, 17);
