@@ -1,6 +1,7 @@
 package uk.gov.justice.laa.dstew.access;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.persistence.EntityManager;
@@ -8,8 +9,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.time.LocalDate;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import javax.sql.DataSource;
 import net.ttddyy.dsproxy.ExecutionInfo;
 import net.ttddyy.dsproxy.QueryInfo;
@@ -20,13 +26,25 @@ import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadModel;
 import uk.gov.justice.laa.dstew.access.query.readmodel.ApplicationListReadQuery;
 
 /** Opt-in JDBC-level observation, independent of the list query's persistence implementation. */
 final class ApplicationListCapture implements QueryExecutionListener {
   private static final ApplicationListCapture INSTANCE = new ApplicationListCapture();
-  private final ThreadLocal<List<QueryInfo>> recording = new ThreadLocal<>();
+
+  private record CapturedExecution(
+      List<QueryInfo> queries,
+      PgWireObservation.Counts before,
+      PgWireObservation.Counts after,
+      boolean batch) {}
+
+  private final ThreadLocal<List<CapturedExecution>> recording = new ThreadLocal<>();
+  private final ThreadLocal<Deque<PgWireObservation.Counts>> starts =
+      ThreadLocal.withInitial(ArrayDeque::new);
   private DataSource dataSource;
+  private String criteriaEvidence;
 
   static ApplicationListCapture instance() {
     return INSTANCE;
@@ -41,6 +59,9 @@ final class ApplicationListCapture implements QueryExecutionListener {
         public Object postProcessAfterInitialization(Object bean, String name)
             throws BeansException {
           if (bean instanceof HikariDataSource source) {
+            source.addDataSourceProperty("socketFactory", PgWireObservation.class.getName());
+            source.addDataSourceProperty("sslmode", "disable");
+            source.addDataSourceProperty("gssEncMode", "disable");
             INSTANCE.dataSource = source;
             return ProxyDataSourceBuilder.create(source).listener(INSTANCE).build();
           }
@@ -51,17 +72,152 @@ final class ApplicationListCapture implements QueryExecutionListener {
   }
 
   @Override
-  public void beforeQuery(ExecutionInfo info, List<QueryInfo> queries) {}
+  public void beforeQuery(ExecutionInfo info, List<QueryInfo> queries) {
+    if (recording.get() != null) {
+      starts.get().push(PgWireObservation.snapshot());
+    }
+  }
 
   @Override
   public void afterQuery(ExecutionInfo info, List<QueryInfo> queries) {
     if (recording.get() != null) {
-      recording.get().addAll(queries);
+      recording
+          .get()
+          .add(
+              new CapturedExecution(
+                  List.copyOf(queries),
+                  starts.get().pop(),
+                  PgWireObservation.snapshot(),
+                  info.isBatch()));
     }
   }
 
-  void writeBaseline(ApplicationListReadQuery listQuery, EntityManager entityManager)
+  void verifyCriteriaReplay(NamedParameterJdbcTemplate jdbc, EntityManager entityManager)
       throws Exception {
+    UUID id = ApplicationListBaseline.id(301);
+    jdbc.update(
+        """
+        INSERT INTO axon.application_list_index
+          (application_id, status, auto_granted, modified_at, office_code, client_date_of_birth)
+        VALUES (:id, 'SUBMITTED', 'MANUAL', '2026-01-01Z', 'A', DATE '1990-05-17')
+        """,
+        Map.of("id", id));
+    var cb = entityManager.getCriteriaBuilder();
+    var criteria = cb.createQuery(UUID.class);
+    var root = criteria.from(ApplicationListIndexReadModel.class);
+    criteria
+        .select(root.get("applicationId"))
+        .where(
+            cb.equal(root.get("applicationId"), cb.parameter(UUID.class, "id")),
+            cb.equal(root.get("officeCode"), cb.parameter(String.class, "office")),
+            cb.equal(root.get("clientDateOfBirth"), cb.parameter(LocalDate.class, "dob")));
+    var statements = new ArrayList<CapturedExecution>();
+    recording.set(statements);
+    PgWireObservation.start();
+    try {
+      assertThat(
+              entityManager
+                  .createQuery(criteria)
+                  .setParameter("id", id)
+                  .setParameter("office", "A")
+                  .setParameter("dob", LocalDate.of(1990, 5, 17))
+                  .getResultList())
+          .containsExactly(id);
+    } finally {
+      recording.remove();
+      starts.remove();
+      PgWireObservation.finish();
+    }
+    assertThat(statements).as("Hibernate Criteria statement count").hasSize(1);
+    assertThat(statements.getFirst().queries()).hasSize(1);
+    var query = statements.getFirst().queries().getFirst();
+    assertThat(query.getParametersList()).hasSize(1);
+    var params = query.getParametersList().getFirst();
+    assertThat(params).hasSize(3);
+    assertThat(params.stream().map(p -> p.getArgs()[1].toString()).toList())
+        .containsExactlyInAnyOrder(id.toString(), "A", "1990-05-17");
+    assertThat(params.stream().map(p -> p.getMethod().getName()).toList())
+        .containsExactly("setObject", "setString", "setDate");
+    assertThat(params.stream().map(p -> p.getArgs()[1].getClass().getName()).toList())
+        .containsExactly("java.util.UUID", "java.lang.String", "java.sql.Date");
+    StringBuilder evidence =
+        new StringBuilder("\nHIBERNATE CRITERIA REPLAY\nresult: ").append(id).append('\n');
+    try (Connection connection = dataSource.getConnection()) {
+      String plan = appendPlan(evidence, connection, query);
+      assertThat(plan).containsPattern("\"Actual Rows\"\\s*:\\s*1\\b");
+    }
+    criteriaEvidence = evidence.toString();
+  }
+
+  private static String appendPlan(StringBuilder output, Connection connection, QueryInfo query)
+      throws Exception {
+    output.append("\nSQL: ").append(query.getQuery()).append('\n');
+    try (PreparedStatement explain =
+        connection.prepareStatement(
+            "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + query.getQuery())) {
+      if (!query.getParametersList().isEmpty()) {
+        for (ParameterSetOperation parameter : query.getParametersList().getFirst()) {
+          output.append("bind: ").append(parameter.getMethod().getName()).append(" args=");
+          for (Object arg : parameter.getArgs()) {
+            output
+                .append(arg)
+                .append('[')
+                .append(arg == null ? "null" : arg.getClass().getName())
+                .append("] ");
+          }
+          output.append('\n');
+          parameter.getMethod().invoke(explain, parameter.getArgs());
+        }
+      }
+      try (var result = explain.executeQuery()) {
+        result.next();
+        String plan = result.getString(1);
+        output.append("plan: ").append(plan).append('\n');
+        return plan;
+      }
+    }
+  }
+
+  private static void appendObserved(
+      StringBuilder output,
+      Connection connection,
+      List<CapturedExecution> statements,
+      PgWireObservation.Counts wire)
+      throws Exception {
+    output.append("JDBC statement executions=").append(statements.size()).append('\n');
+    output
+        .append("PostgreSQL protocol: sent=")
+        .append(wire.sent())
+        .append(" ready=")
+        .append(wire.ready())
+        .append(" flush=")
+        .append(wire.flushes())
+        .append(" max-in-flight=")
+        .append(wire.maxInFlight())
+        .append('\n');
+    if (wire.sent() == wire.ready() && wire.flushes() == 0 && wire.maxInFlight() <= 1) {
+      output.append("serialized request/response exchanges=").append(wire.ready()).append('\n');
+    } else {
+      output.append("serialized request/response exchanges=not inferable\n");
+    }
+    for (var execution : statements) {
+      output
+          .append("execution batch=")
+          .append(execution.batch())
+          .append(" sent=")
+          .append(execution.after().sent() - execution.before().sent())
+          .append(" ready=")
+          .append(execution.after().ready() - execution.before().ready())
+          .append(" flush=")
+          .append(execution.after().flushes() - execution.before().flushes())
+          .append('\n');
+      for (var query : execution.queries()) {
+        appendPlan(output, connection, query);
+      }
+    }
+  }
+
+  void writeBaseline(ApplicationListReadQuery listQuery) throws Exception {
     StringBuilder output = new StringBuilder();
     try (Connection connection = dataSource.getConnection()) {
       try (var statement = connection.createStatement();
@@ -92,13 +248,17 @@ final class ApplicationListCapture implements QueryExecutionListener {
         var cases =
             fixture == 0 ? ApplicationListBaseline.cases() : ApplicationListBaseline.planCases();
         for (var testCase : cases) {
-          var statements = new ArrayList<QueryInfo>();
+          var statements = new ArrayList<CapturedExecution>();
           recording.set(statements);
+          PgWireObservation.start();
           ApplicationListReadQuery.Page page;
+          PgWireObservation.Counts wire;
           try {
             page = listQuery.find(testCase.query());
           } finally {
             recording.remove();
+            starts.remove();
+            wire = PgWireObservation.finish();
           }
           testCase.assertResult(page);
           output.append("\nCASE ").append(testCase.name()).append('\n');
@@ -132,66 +292,63 @@ final class ApplicationListCapture implements QueryExecutionListener {
                 .append(" lead=")
                 .append(row.getLeadApplicationId())
                 .append('\n');
+            output.append("  model=").append(row).append('\n');
           }
-          page.groupsById()
+          page.groupsById().entrySet().stream()
+              .sorted(Map.Entry.comparingByKey())
               .forEach(
-                  (id, group) ->
+                  entry ->
                       output
                           .append("group ")
-                          .append(id)
-                          .append(" members=")
-                          .append(group.getMemberIds())
+                          .append(entry.getKey())
+                          .append(' ')
+                          .append(entry.getValue())
                           .append('\n'));
-          page.memberDetails()
+          page.memberDetails().entrySet().stream()
+              .sorted(Map.Entry.comparingByKey())
               .forEach(
-                  (id, details) ->
-                      output.append("member ").append(id).append(' ').append(details).append('\n'));
-          output.append("round trips=").append(statements.size()).append('\n');
-          for (var query : statements) {
-            output.append("\nSQL: ").append(query.getQuery()).append('\n');
-            try (PreparedStatement explain =
-                connection.prepareStatement(
-                    "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + query.getQuery())) {
-              if (!query.getParametersList().isEmpty()) {
-                for (ParameterSetOperation parameter : query.getParametersList().getFirst()) {
-                  output
-                      .append("bind: ")
-                      .append(parameter.getMethod().getName())
-                      .append(' ')
-                      .append(java.util.Arrays.toString(parameter.getArgs()))
-                      .append('\n');
-                  parameter.getMethod().invoke(explain, parameter.getArgs());
-                }
-              }
-              try (var result = explain.executeQuery()) {
-                result.next();
-                output.append("plan: ").append(result.getString(1)).append('\n');
-              }
+                  entry ->
+                      output
+                          .append("member ")
+                          .append(entry.getKey())
+                          .append(' ')
+                          .append(entry.getValue())
+                          .append('\n'));
+          appendObserved(output, connection, statements, wire);
+        }
+        if (fixture == 0) {
+          for (var testCase : ApplicationListBaseline.failureCases()) {
+            var statements = new ArrayList<CapturedExecution>();
+            recording.set(statements);
+            PgWireObservation.start();
+            Throwable failure;
+            PgWireObservation.Counts wire;
+            try {
+              failure = catchThrowable(() -> listQuery.find(testCase.query()));
+            } finally {
+              recording.remove();
+              starts.remove();
+              wire = PgWireObservation.finish();
             }
+            testCase.assertResult(failure);
+            output
+                .append("\nCASE ")
+                .append(testCase.name())
+                .append('\n')
+                .append("failure=")
+                .append(failure.getClass().getName())
+                .append(": ")
+                .append(failure.getMessage())
+                .append('\n');
+            appendObserved(output, connection, statements, wire);
           }
         }
       }
 
-      var hibernate = new ArrayList<QueryInfo>();
-      recording.set(hibernate);
-      try {
-        entityManager
-            .createNativeQuery(
-                "SELECT application_id FROM data_access_read_model.application WHERE application_id = :id")
-            .setParameter("id", ApplicationListBaseline.LEAD)
-            .getResultList();
-      } finally {
-        recording.remove();
-      }
-      assertThat(hibernate.stream().map(QueryInfo::getQuery).toList())
-          .as("Hibernate uses the observed datasource")
-          .anyMatch(sql -> sql.contains("SELECT application_id"));
-      output
-          .append("\nHibernate capture demonstrated: ")
-          .append(hibernate.stream().map(QueryInfo::getQuery).toList())
-          .append('\n');
+      output.append(criteriaEvidence);
     }
-    Path destination = Path.of("build", "reports", "application-list-baseline", "capture.txt");
+    Path destination =
+        Path.of("build", "reports", "application-list-baseline", "capture-review.txt");
     Files.createDirectories(destination.getParent());
     Files.writeString(destination, output.toString());
   }

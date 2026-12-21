@@ -1,6 +1,7 @@
 package uk.gov.justice.laa.dstew.access;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,9 @@ class ApplicationListBaselineIntegrationTest extends BaseIntegrationTest {
     ApplicationListBaseline.seed(jdbc);
     for (var testCase : ApplicationListBaseline.cases()) {
       testCase.assertResult(listQuery.find(testCase.query()));
+    }
+    for (var testCase : ApplicationListBaseline.failureCases()) {
+      testCase.assertResult(catchThrowable(() -> listQuery.find(testCase.query())));
     }
     var scoped = listQuery.find(ApplicationListBaseline.cases().get(1).query());
     assertThat(scoped.groupsById().get(ApplicationListBaseline.GROUP).getMemberIds())

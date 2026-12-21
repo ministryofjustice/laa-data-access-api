@@ -1,114 +1,108 @@
 # JDBC application-list baseline
 
-The JDBC implementation is the production baseline at
-`70bfb1ec5126217321ef4d2d7b8f458fcf5f336e`. The reusable test-support
-revision is `a1b1df1cf2b03481ffa417e8b4f0bf8b8ab7bf90`. It changes no
-production query, schema, index or dependency.
+The production JDBC baseline is `70bfb1ec5126217321ef4d2d7b8f458fcf5f336e`.
+The shared tests and diagnostic harness are on the ticket branch; use its
+recorded final test-support revision for both JDBC and the Criteria candidate.
+No production query, schema, index or dependency changed.
 
-[`jdbc-capture.txt`](jdbc-capture.txt) contains the captured SQL, bound values
-and setter methods, ordered rows, totals, group members and PostgreSQL JSON
-plans. All data is synthetic. The recorded measurements are diagnostic, not a
-performance benchmark.
+The local ticket records the current test-support revision and locations of
+the final captures. The tracked [`jdbc-capture.txt`](jdbc-capture.txt) is an
+earlier capture with a smaller fixture; it is retained as historical evidence,
+not the comparison baseline. All fixture data is synthetic.
 
-## Repeat the comparison
+## Reproduce the baseline
 
-Use the same test-support revision for JDBC and Criteria. The normal
-`ApplicationListBaselineIntegrationTest` invokes the public
-`ApplicationListReadQuery.find` boundary and uses the fixed requests and
-assertions in `ApplicationListBaseline`. The diagnostic task uses those same
-requests and adds the larger plan fixture. Keep behavioural expectations
-separate from plan observations.
-
-Prerequisites are Java 25, Docker and a locally available `postgres:17-alpine`
-image. Both tasks use a fresh Testcontainers database, not the Compose database.
-The capture task overwrites
-`data-access-service-axon/build/reports/application-list-baseline/capture.txt`.
+Use Java 25, Docker and `postgres:17-alpine`. Run from the repository root.
+Both tasks use fresh disposable PostgreSQL Testcontainers, not the local
+Compose database.
 
 ```shell
 ./gradlew :data-access-service-axon:integrationTest \
-  --tests '*ApplicationListBaselineIntegrationTest'
+  --tests '*ApplicationListBaselineIntegrationTest' \
+  --tests '*PgWireObservationTest'
 ./gradlew :data-access-service-axon:captureApplicationListBaseline
 ```
 
-The capture wraps the Hikari datasource at JDBC level and records calls made on
-the test thread only during `find`. Startup, seeding, `ANALYZE` and `EXPLAIN`
-are outside the count. It replays each observed statement as a prepared
-`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`, using the captured JDBC setter
-methods and arguments. These additional queries and the proxy add overhead.
-The test verifies that a Hibernate native query also passes through the
-recorder; Criteria-generated SQL has not yet been tested. A future datasource
-configuration that does not use Hikari requires adapting the test wrapper.
+The second task writes
+`data-access-service-axon/build/reports/application-list-baseline/capture-review.txt`.
+Copy the report before another run overwrites it. `ApplicationListBaseline`
+contains the fixed rows, request cases and expected complete thin read models.
+The same functional cases and assertions must run unchanged before and after
+the Criteria switch. The larger fixture checks totals and captures page rows
+for comparison, but does not independently assert its page IDs.
 
-## Fixture and results
+The capture invokes the actual `ApplicationListReadQuery.find` boundary. It
+records SQL and JDBC parameter setter arguments, then replays each statement
+with its captured bindings as `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`. It
+also executes a real Hibernate Criteria query with UUID, string and date
+bindings and checks the captured EXPLAIN result. This demonstrates that the
+instrumentation can observe and replay that Criteria query; it does not yet
+prove that every candidate query shape can be replayed.
 
-The functional fixture contains four submitted rows and a matching draft.
-Office B has the newest submitted row, so it would occupy the first page if
-office A were filtered after paging. IDs, names, times and group membership are
-fixed in `ApplicationListBaseline`. The cases cover unrestricted, one-office,
-two-office and empty-office scopes; mixed-case name prefixes and SQL `%`
-wildcards; submitted and modified sorting; tied timestamps; and page boundaries.
-The existing `ApplicationListReadQueryIntegrationTest` covers each filter,
-group selection, member order and incomplete member summaries.
+The capture wraps the Hikari datasource on the test thread. Startup, seeding,
+`ANALYZE` and EXPLAIN replay are outside the measured query interval. A
+test-only socket factory observes PostgreSQL protocol messages on the
+disposable connection, with SSL and GSS encryption disabled for that
+connection only. It reports serial request/response exchanges only when the
+observed messages permit that inference. These are protocol exchanges, not
+TCP packet counts or production latency measurements. JDBC statement counts
+and exchanges are reported separately; connection activity can add an
+exchange outside an observed statement. The proxy and EXPLAIN add overhead.
 
-The visible office-A lead is linked to an office-B member. The member's summary
-is present in the office-A response despite that member's office. This is an
-observed mixed-office visibility discrepancy, not an acceptance decision. The
-newer of two overlapping groups wins in the fixture. Equal group modification
-times have no specified tie-break.
+## Fixture and observations
 
-| Request | Total | Ordered IDs, using the final digit | JDBC statements |
-| --- | ---: | --- | ---: |
-| Unrestricted | 4 | 1, 2, 3, 4 | 4 |
-| Office A, first page | 2 | 2 | 4 |
-| Office A, standalone page | 2 | 3 | 2 |
-| Empty scope | 0 | none | 0 |
-| Prefix `aL` | 3 | 1, 2, 3 | 4 |
-| Beyond final page | 4 | none | 2 |
+The main `Baseline` name fixture contains four submitted applications and a
+matching draft. Office B has the newest submitted row, so it would occupy the
+first page if the office A restriction were applied after paging. Additional
+fixed rows cover nullable fields and LIKE patterns; separate groups exercise
+missing member details. The manifest covers every filter, AND combinations,
+scope variants, both sort fields and directions, tied and null timestamps,
+page boundaries, and `%`, `_` and backslash patterns.
 
-Four statements mean count, page, group membership and member summaries.
-Ungrouped or empty pages skip enrichment. Empty office scope skips every query.
-The full manifest and rows are in the capture.
+An office-A lead is linked to an office-B member. The member's summary
+appears in the office-A result. This is a recorded visibility discrepancy,
+not an acceptance decision. The newer of two overlapping groups wins; equal
+group modification times have no specified tie-break.
 
-The separate plan fixture adds 50,000 rows: 45,000 submitted and 5,000
-drafts. Office A has 20,000 submitted rows and B has 25,000. Five hundred
-submitted rows have the `Rare` first-name prefix. Rows have deterministic IDs
-and timestamps. The database is analysed before measuring this fixture.
+| Request | Total | Ordered IDs, using the final digits | JDBC statements | Serialized exchanges in run 2 |
+| --- | ---: | --- | ---: | ---: |
+| Unrestricted | 4 | 1, 2, 3, 4 | 4 | 4 |
+| Office A, first page | 2 | 2 | 4 | 4 |
+| Office A, standalone page | 2 | 3 | 2 | 2 |
+| Empty scope | 0 | none | 0 | 0 |
+| Prefix `aL` | 3 | 1, 2, 3 | 4 | 4 |
+| Beyond final page | 4 | none | 2 | 2 |
 
-In the recorded run, unrestricted and office-A counts used sequential scans
-(estimated/actual rows 44,957/45,000 and 22,502/20,000). Their pages used
-`idx_rm_application_modified` with an incremental sort. The rare-prefix count
-used `idx_rm_application_client_first_name` (bitmap index estimate/actual
-478/500); its page used the modified index with an incremental sort. These
-plans reflect this fixture and planner statistics. Descending timestamps with
-ascending ID tie-breaks can require sorting even when a timestamp index is
-available. See the JSON plans for buffers and times.
+Two final-fixture runs had identical functional observations and JDBC
+statement counts. The missing-last-name failure case had five protocol
+exchanges in run 1 and four in run 2, although both recorded four JDBC
+statement executions. The cause was not established; preserve both raw
+captures and do not describe the counts as invariant.
 
-## Environment and verification
+The plan fixture adds 50,000 rows: 45,000 submitted and 5,000 drafts.
+Office A has 20,000 submitted rows and B has 25,000. Five hundred submitted
+rows have the `Rare` first-name prefix. Rows and timestamps are deterministic;
+the application table is analysed before plan capture.
 
-Recorded on 2026-12-21 with Corretto 25.0.1, Gradle 9.9.3, Hibernate
-7.4.15.Final and PostgreSQL JDBC 42.7.14. Docker reported 14 CPUs and
-8,318,910,464 bytes of memory. The cached image was
-`postgres:17-alpine`, image ID
-`sha256:d3244e8ce3f165ee3c93d9c4a4b1d0fe48b3a89e2287b717fdcbbde92d405065`,
-PostgreSQL 17.12. Database time zone was Europe/London, collation `en_US.utf8`,
-`work_mem` 4 MB and `random_page_cost` 4.
+In the second final-fixture run, unrestricted and office-A counts used
+sequential scans; their pages used `idx_rm_application_modified` with an
+incremental sort. The rare-prefix count used the
+`idx_rm_application_client_first_name` bitmap index; its page used the
+modified index with an incremental sort. These observations apply to this
+fixture and planner statistics, not to production performance. Descending
+timestamps with an ascending ID tie-break can require sorting.
 
-- `./gradlew :data-access-service-axon:integrationTest --tests '*ApplicationListReadQueryIntegrationTest' --offline`:
-  seven tests passed after Docker Desktop was started. The initial attempt
-  failed because the daemon was not running.
-- `./gradlew :data-access-service-axon:spotlessApply :data-access-service-axon:integrationTest --tests '*ApplicationListBaselineIntegrationTest' --tests '*ApplicationListReadQueryIntegrationTest' --tests '*ApplicationReadTablesIntegrationTest' :data-access-service-axon:captureApplicationListBaseline --offline`:
-  12 integration tests and the capture test passed.
-- `./gradlew :data-access-service-axon:captureApplicationListBaseline --offline --quiet`:
-  passed again on a fresh container. Ordered rows, groups, totals and
-  statement counts matched the committed capture. Timings and planner estimates
-  may differ.
-- `./gradlew :data-access-service-axon:spotlessApply :data-access-service-axon:spotlessCheck :data-access-service-axon:test --tests '*ReadModelArchitectureTest' :data-access-service-axon:integrationTest --tests '*ApplicationListBaselineIntegrationTest' --offline --quiet`:
-  passed.
-- `./gradlew :data-access-service-axon:checkstyleIntegrationTest --offline --quiet`:
-  failed on 67 warnings in 17 existing integration-test files. The checkstyle
-  report contains no warnings in the four new test-support files.
+## Environment and checks
 
-The fixed manifest does not independently cover every nullable field or SQL
-`_` and backslash pattern. The larger fixture verifies totals but does not
-assert its exact page IDs. Candidate comparison and a production-scale
-performance conclusion remain outstanding.
+The captures used Corretto 25.0.1, Gradle 9.9.3, Hibernate 7.4.15.Final,
+PostgreSQL JDBC 42.7.14 and `postgres:17-alpine` (PostgreSQL 17.12).
+The image ID was
+`sha256:d3244e8ce3f165ee3c93d9c4a4b1d0fe48b3a89e2287b717fdcbbde92d405065`.
+Docker reported 14 CPUs and 8,318,910,464 bytes of memory. The database time
+zone was Europe/London, collation `en_US.utf8`, `work_mem` 4 MB and
+`random_page_cost` 4.
+
+The ticket records exact commands and their outcomes. A module Checkstyle run
+also reports pre-existing integration-test warnings; do not lower or exclude
+the quality gate to make it pass. No Criteria candidate or production-scale
+benchmark is included in this baseline.
