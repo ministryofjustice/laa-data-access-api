@@ -2,6 +2,7 @@ package uk.gov.justice.laa.dstew.access;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.axonframework.messaging.core.configuration.MessagingConfigurationDefaults.COMMAND_SEQUENCING_POLICY;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
@@ -23,9 +24,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.axonframework.common.configuration.ConfigurationEnhancer;
 import org.axonframework.messaging.commandhandling.annotation.Command;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
+import org.axonframework.messaging.core.sequencing.NoOpSequencingPolicy;
+import org.axonframework.messaging.core.sequencing.SequencingPolicy;
 import org.axonframework.messaging.eventhandling.gateway.EventAppender;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.junit.jupiter.api.Test;
@@ -79,9 +83,27 @@ import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {"feature.enable-dev-token=true"})
 @AutoConfigureTestRestTemplate
-@Import({TestJwtDecoderConfig.class, ApplicationDraftV1IntegrationTest.FixtureConfig.class})
+@Import({
+  TestJwtDecoderConfig.class,
+  ApplicationDraftV1IntegrationTest.FixtureConfig.class,
+  ApplicationDraftV1IntegrationTest.ConcurrentCommandsConfig.class
+})
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ApplicationDraftV1IntegrationTest {
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class ConcurrentCommandsConfig {
+
+    @Bean
+    ConfigurationEnhancer independentInstanceCommands() {
+      return registry ->
+          registry.registerComponent(
+              SequencingPolicy.class,
+              COMMAND_SEQUENCING_POLICY,
+              c -> NoOpSequencingPolicy.INSTANCE);
+    }
+  }
+
   @Container @ServiceConnection
   static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
