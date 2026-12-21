@@ -1,5 +1,7 @@
 # Application-list Criteria API spike: comparison and recommendation
 
+> Reader-facing overview: [Criteria spike summary](criteria-spike-summary.md).
+
 ## Recommendation
 
 **Adopt Spring Data JPA Criteria for the application-list query** (filtering,
