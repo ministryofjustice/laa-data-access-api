@@ -320,12 +320,11 @@ Any request-facing endpoint that requires an Application access policy must use 
 
 1. Resolve `ApplicationReadAccessPolicyProvider` in that use case while the authenticated request is active.
 2. Carry the resulting immutable `ReadAccessScope` in the Axon query message; do not read `SecurityContextHolder` in the query handler.
-3. In the query handler, build the functional Spring Data `Specification` and obtain the access `Specification` from the declared `ReadAccessPolicy` for the protected read model.
-4. Execute the read through `ApplicationReadQueryGateway`, which delegates to `AccessAwareQueryExecutor` to combine the functional and access predicates in SQL before counting, sorting, and paging.
+3. In the query, apply the scope as a predicate in the same SQL that filters, counts, sorts and pages. `ApplicationListReadQuery` turns an `OfficeCodeReadAccessScope` into `office_code IN (...)` on `data_access_read_model.application`, and returns no rows when there are no permitted office codes.
 
-Do not inject or call `ApplicationReadRepository` or `ApplicationListIndexReadRepository` directly from request-facing query handlers. Projection `@EventHandler` methods remain raw-repository writers: they must not resolve an access scope or apply access filtering, so replay and recovery can process every Application.
+Projection `@EventHandler` methods and read tables must not resolve an access scope or apply access filtering, so replay and recovery can process every Application.
 
-See `ApplicationProjection:handle(FindAllApplicationsQuery query)` for an example of how to combine the functional and access predicates. 
+See `ApplicationListReadQuery.find(FindAllApplicationsQuery query)` for an example of how the functional and access predicates are combined.
 
 Building an endpoint for information not related to Applications will require a new PolicyProvider and associated ReadAccessScope implementation, see the confluence documentation on `Access-aware application filtering` for a deeper explanation on the pattern used.
 

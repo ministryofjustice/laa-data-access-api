@@ -93,7 +93,8 @@ class ApplicationQueryHandlerTest {
   }
 
   @Test
-  void givenProjectedGroupLink_whenDetailQueried_thenTakesLinkAndLaterChangeFromProjection() {
+  void
+      givenProjectedGroupLink_whenDetailQueried_thenTakesLinkFromProjectionAndKeepsOwnModifiedAt() {
     UUID groupId = UUID.randomUUID();
     UUID leadId = UUID.randomUUID();
     Instant linkedAt = created.occurredAt().plusSeconds(120);
@@ -112,7 +113,7 @@ class ApplicationQueryHandlerTest {
 
     assertThat(application.getLinkedGroupId()).isEqualTo(groupId);
     assertThat(application.getLeadApplicationId()).isEqualTo(leadId);
-    assertThat(application.getModifiedAt()).isEqualTo(linkedAt);
+    assertThat(application.getModifiedAt()).isEqualTo(created.occurredAt());
   }
 
   @Test
