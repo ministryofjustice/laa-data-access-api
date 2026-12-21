@@ -152,9 +152,21 @@ tasks.named('integrationTest') {
     dependsOn tasks.named('testUtilitiesClasses')
     useJUnitPlatform()
     exclude 'uk/gov/justice/laa/dstew/access/GenerateAxonMassDataDumpTest.class'
+    exclude 'uk/gov/justice/laa/dstew/access/ApplicationListBaselineCaptureTest.class'
     jacoco {
         destinationFile = layout.buildDirectory.file("jacoco/integrationTest.exec").get().asFile
     }
+}
+
+tasks.register('captureApplicationListBaseline', Test) {
+    description = 'Captures application-list SQL and plans in a disposable PostgreSQL container.'
+    group = 'verification'
+    dependsOn tasks.named('integrationTestClasses')
+    testClassesDirs = sourceSets.integrationTest.output.classesDirs
+    classpath = sourceSets.integrationTest.runtimeClasspath
+    useJUnitPlatform()
+    include 'uk/gov/justice/laa/dstew/access/ApplicationListBaselineCaptureTest.class'
+    outputs.upToDateWhen { false }
 }
 
 tasks.register('bddTest', Test) {
