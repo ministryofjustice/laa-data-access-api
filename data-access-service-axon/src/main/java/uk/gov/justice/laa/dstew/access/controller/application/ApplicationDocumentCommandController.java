@@ -13,15 +13,20 @@ import uk.gov.justice.laa.dstew.access.model.ServiceName;
 import uk.gov.justice.laa.dstew.access.model.UploadApplicationDocumentResponse;
 import uk.gov.justice.laa.dstew.access.observability.logging.aspects.LogMethodArguments;
 import uk.gov.justice.laa.dstew.access.observability.logging.aspects.LogMethodResponse;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
 
 /** HTTP command adapter for Application document command writes. */
 @RestController
 public class ApplicationDocumentCommandController implements ApplicationDocumentCommandApi {
   private final UploadDocumentUseCase uploadDocumentUseCase;
+  private final AuthenticatedCallerFactory authenticatedCallerFactory;
 
   /** Creates the command adapter. */
-  public ApplicationDocumentCommandController(UploadDocumentUseCase uploadDocumentUseCase) {
+  public ApplicationDocumentCommandController(
+      UploadDocumentUseCase uploadDocumentUseCase,
+      AuthenticatedCallerFactory authenticatedCallerFactory) {
     this.uploadDocumentUseCase = uploadDocumentUseCase;
+    this.authenticatedCallerFactory = authenticatedCallerFactory;
   }
 
   @Override
@@ -30,7 +35,12 @@ public class ApplicationDocumentCommandController implements ApplicationDocument
   public ResponseEntity<UploadApplicationDocumentResponse> uploadApplicationDocument(
       ServiceName serviceName, UUID id, MultipartFile file, DocumentType documentType) {
     DocumentUploadResult result =
-        uploadDocumentUseCase.execute(id, file, documentType.getValue(), serviceName.getValue());
+        uploadDocumentUseCase.execute(
+            id,
+            file,
+            documentType.getValue(),
+            serviceName.getValue(),
+            authenticatedCallerFactory.currentCaller());
     UploadApplicationDocumentResponse response =
         new UploadApplicationDocumentResponse()
             .documentId(result.documentId())

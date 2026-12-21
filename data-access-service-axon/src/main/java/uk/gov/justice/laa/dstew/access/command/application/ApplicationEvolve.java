@@ -1,6 +1,8 @@
 package uk.gov.justice.laa.dstew.access.command.application;
 
+import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -13,6 +15,8 @@ import uk.gov.justice.laa.dstew.access.command.application.certificate.Applicati
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationMeritsDecision;
 import uk.gov.justice.laa.dstew.access.command.application.decision.ApplicationDecisionMadeEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftCreatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftReplacedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftStartedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ready.ApplicationReadyForManualAssessmentEvent;
@@ -20,10 +24,38 @@ import uk.gov.justice.laa.dstew.access.command.application.update.ApplicationUpd
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemAssigned;
 import uk.gov.justice.laa.dstew.access.command.worklist.WorkItemUnassigned;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
+import uk.gov.justice.laa.dstew.access.model.PotentialDuplicate;
 
 /** Event-fold functions for {@link ApplicationState}. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ApplicationEvolve {
+
+  private static void applyDraftStarted(
+      ApplicationState state,
+      UUID applicationId,
+      int schemaVersion,
+      @Nullable String requestFingerprint,
+      Instant occurredAt,
+      @Nullable String officeCode,
+      @Nullable String laaReference,
+      @Nullable Map<String, Object> applicationContent,
+      @Nullable List<PotentialDuplicate> potentialDuplicates,
+      @Nullable Map<String, Object> stash,
+      boolean versionedDraft) {
+    state.applicationId = applicationId;
+    state.schemaVersion = schemaVersion;
+    state.requestFingerprint = requestFingerprint;
+    state.officeCode = officeCode;
+    state.laaReference = laaReference;
+    state.draftStash = stash;
+    state.versionedDraft = versionedDraft;
+    state.draftApplicationContent = applicationContent;
+    state.draftPotentialDuplicates = potentialDuplicates;
+    if (state.createdAt == null) {
+      state.createdAt = occurredAt;
+      state.modifiedAt = occurredAt;
+    }
+  }
 
   /** Applies an {@link ApplicationCreatedEvent} to the given state. */
   public static void apply(ApplicationState state, ApplicationCreatedEvent event) {
@@ -32,10 +64,12 @@ public final class ApplicationEvolve {
     state.schemaVersion = event.schemaVersion();
     state.requestFingerprint = event.requestFingerprint();
     state.status = event.status();
-    state.officeCode = event.officeCode();
+    if (!state.versionedDraft) {
+      state.officeCode = event.officeCode();
+    }
     state.autoGranted = AutoGrantedState.PENDING;
     state.applicationDataVersion = event.applicationDataVersion();
-    state.applicationVersion = 0L;
+    state.applicationVersion = event.applicationVersion();
     state.laaReference = event.laaReference();
     state.proceedingIds.clear();
     state.proceedingIds.addAll(event.proceedingIds());
@@ -48,7 +82,7 @@ public final class ApplicationEvolve {
     }
     state.submittedAt = event.occurredAt();
     state.modifiedAt = event.occurredAt();
-    state.draftStatus = null;
+    state.draftStash = null;
     state.draftApplicationContent = null;
     state.draftPotentialDuplicates = null;
     state.draftDocumentFilenames.clear();
@@ -56,18 +90,44 @@ public final class ApplicationEvolve {
 
   /** Applies an {@link ApplicationDraftStartedEvent} to the given state. */
   public static void apply(ApplicationState state, ApplicationDraftStartedEvent event) {
-    state.applicationId = event.applicationId();
-    state.schemaVersion = event.schemaVersion();
-    state.requestFingerprint = event.requestFingerprint();
-    state.officeCode = event.officeCode();
+    applyDraftStarted(
+        state,
+        event.applicationId(),
+        event.schemaVersion(),
+        event.requestFingerprint(),
+        event.occurredAt(),
+        event.officeCode(),
+        event.laaReference(),
+        event.applicationContent(),
+        event.potentialDuplicates(),
+        null,
+        false);
+  }
+
+  /** Applies a {@link ApplicationDraftCreatedEvent} to the given state. */
+  public static void apply(ApplicationState state, ApplicationDraftCreatedEvent event) {
+    applyDraftStarted(
+        state,
+        event.applicationId(),
+        event.schemaVersion(),
+        event.requestFingerprint(),
+        event.occurredAt(),
+        event.officeCode(),
+        event.laaReference(),
+        event.applicationContent(),
+        event.potentialDuplicates(),
+        event.stash(),
+        true);
+  }
+
+  /** Applies a versioned replacement without changing previously recorded document filenames. */
+  public static void apply(ApplicationState state, ApplicationDraftReplacedEvent event) {
+    state.applicationVersion = event.applicationVersion();
+    state.modifiedAt = event.occurredAt();
     state.laaReference = event.laaReference();
-    state.draftStatus = event.status();
     state.draftApplicationContent = event.applicationContent();
     state.draftPotentialDuplicates = event.potentialDuplicates();
-    if (state.createdAt == null) {
-      state.createdAt = event.occurredAt();
-      state.modifiedAt = event.occurredAt();
-    }
+    state.draftStash = event.stash();
   }
 
   /** Applies an {@link ApplicationUpdatedEvent} to the given state. */

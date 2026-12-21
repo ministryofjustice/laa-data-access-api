@@ -2,6 +2,7 @@
   "kept": {
     "applicationId": "00000000-0000-0000-0000-000000000001",
     "applicationDataVersion": 0,
+    "applicationVersion": 0,
     "requestFingerprint": "7860d8c032bbd540f5a0a017e0b57bbb66551026ff74d1f0b9cf3b76cd22feb4",
     "status": "APPLICATION_SUBMITTED",
     "schemaVersion": 1,

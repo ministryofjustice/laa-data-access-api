@@ -89,7 +89,7 @@ public class ApplicationListIndexProjection {
             .clientLastName(client != null ? client.getLastName() : null)
             .clientDateOfBirth(client != null ? client.getDateOfBirth() : null)
             .officeCode(officeCode(data))
-            .streamVersion(0L)
+            .streamVersion(event.applicationVersion())
             .projectionPosition(message.identifier().hashCode())
             .build());
   }

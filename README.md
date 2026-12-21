@@ -22,6 +22,25 @@ See `docs/network-policies.md` for details on the Kubernetes network policy that
 
 See `docs/pre-commit-hooks.md` for information on setting up and using pre-commit hooks in this project.
 
+### AI coding assistant instructions
+
+The instructions in `.github/instructions/` come from the
+[MoJ AI toolkit](https://github.com/ministryofjustice/ai-toolkit) through
+[APM](https://github.com/microsoft/apm) (Agent Package Manager). They are committed, so GitHub
+Copilot applies them by default with no setup. `apm.yml` lists the toolkits, and `apm.lock.yaml`
+pins the exact commits.
+
+Don't edit these files by hand: `apm install` overwrites them. To pick up toolkit changes:
+
+```shell
+apm update     # refresh to the latest toolkit commits and rewrite apm.lock.yaml
+apm install    # or restore the versions pinned in apm.lock.yaml
+apm audit --ci # check the committed files match the lock file
+```
+
+Commit the refreshed `.github/instructions/` files and `apm.lock.yaml` together. Put repository-specific
+guidance in a separate file, or propose it to the toolkit.
+
 ### Project structure
 Includes the following subprojects:
 
@@ -679,7 +698,6 @@ Both restore modes run `pg_restore --clean --if-exists`, so use a disposable dat
   methods like getters, setters, constructors etc. at compile-time using annotations.
 - [MapStruct](https://mapstruct.org/) - used for object mapping, specifically for converting between different Java object types, such as Data Transfer Objects (DTOs)
   and Entity objects. It generates mapping code at compile code.
-- [H2](https://www.h2database.com/html/main.html) - used to provide an example database and should not be used in production.
 
 ### Gradle plugin used
 The project uses the `laa-spring-boot-gradle-plugin` Gradle plugin which provides

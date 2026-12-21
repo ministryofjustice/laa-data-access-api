@@ -18,10 +18,9 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
 /**
- * Publishes documentation-only schemas from the bundled source specification. springdoc derives the
- * runtime document from the generated code, so it omits schemas that no operation references (for
- * example, schemas documenting conditional validation). This copies every such schema, and any
- * schema it references that the runtime document lacks, exactly as written in the source spec.
+ * Publishes schemas from the bundled source specification when springdoc omits them or flattens
+ * their discriminator-based oneOf structure. This copies documentation-only schemas and preserves
+ * discriminated unions and their variants exactly as written in the source spec.
  */
 @Slf4j
 @Component
@@ -50,6 +49,8 @@ public class DocumentationOnlySchemaCustomizer implements OpenApiCustomizer {
     JsonNode specComponents = spec.path("components");
     JsonNode specSchemas = specComponents.path("schemas");
     Set<String> referencedByOperations = schemasReachableFrom(spec.path("paths"), specComponents);
+    Set<String> contractUnionSchemas = discriminatedUnionSchemaNames(specSchemas);
+    contractUnionSchemas.retainAll(referencedByOperations);
 
     if (openApi.getComponents() == null) {
       openApi.setComponents(new Components());
@@ -63,6 +64,8 @@ public class DocumentationOnlySchemaCustomizer implements OpenApiCustomizer {
             name -> {
               if (!referencedByOperations.contains(name)) {
                 pending.add(name);
+              } else if (contractUnionSchemas.contains(name)) {
+                pending.add(name);
               }
             });
 
@@ -70,7 +73,10 @@ public class DocumentationOnlySchemaCustomizer implements OpenApiCustomizer {
     while (!pending.isEmpty()) {
       String name = pending.poll();
       JsonNode schemaNode = specSchemas.get(name);
-      if (!visited.add(name) || schemaNode == null || hasSchema(components, name)) {
+      if (!visited.add(name) || schemaNode == null) {
+        continue;
+      }
+      if (hasSchema(components, name) && !contractUnionSchemas.contains(name)) {
         continue;
       }
       components.addSchemas(name, toSchema(schemaNode));
@@ -136,6 +142,22 @@ public class DocumentationOnlySchemaCustomizer implements OpenApiCustomizer {
 
   private static boolean hasSchema(Components components, String name) {
     return components.getSchemas() != null && components.getSchemas().containsKey(name);
+  }
+
+  private static Set<String> discriminatedUnionSchemaNames(JsonNode schemas) {
+    var names = new HashSet<String>();
+    schemas
+        .fields()
+        .forEachRemaining(
+            entry -> {
+              JsonNode schema = entry.getValue();
+              if (!schema.has("oneOf") || !schema.has("discriminator")) {
+                return;
+              }
+              names.add(entry.getKey());
+              names.addAll(schemaNames(refsIn(schema.path("oneOf"))));
+            });
+    return names;
   }
 
   private static Set<String> schemasReachableFrom(JsonNode paths, JsonNode specComponents) {

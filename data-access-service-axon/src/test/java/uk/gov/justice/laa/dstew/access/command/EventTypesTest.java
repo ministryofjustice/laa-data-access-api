@@ -7,6 +7,7 @@ import java.util.Optional;
 import org.axonframework.messaging.core.MessageType;
 import org.junit.jupiter.api.Test;
 import uk.gov.justice.laa.dstew.access.command.application.note.NoteCreatedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.priorauthority.PriorAuthorityDraftUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.update.ApplicationUpdatedEvent;
 
 class EventTypesTest {
@@ -16,6 +17,13 @@ class EventTypesTest {
     assertThat(EventTypes.all())
         .containsEntry("access.NoteCreated", NoteCreatedEvent.class)
         .containsEntry("access.ApplicationUpdated", ApplicationUpdatedEvent.class);
+  }
+
+  @Test
+  void givenDraftUpdateEventCatalog_whenScanned_thenKeepsPriorAuthorityButNotApplicationUpdate() {
+    assertThat(EventTypes.all())
+        .doesNotContainKey("access.ApplicationDraftUpdated")
+        .containsEntry("access.PriorAuthorityDraftUpdated", PriorAuthorityDraftUpdatedEvent.class);
   }
 
   @Test

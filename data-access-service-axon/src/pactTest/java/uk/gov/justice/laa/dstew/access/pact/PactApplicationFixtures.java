@@ -19,8 +19,11 @@ import uk.gov.justice.laa.dstew.access.model.CreateApplicationDraftRequest;
  */
 final class PactApplicationFixtures {
 
-  /** Office code shared by every seeded application, so any pair of them can be linked. */
+  /** Office code shared by seeded submitted applications, so any pair of them can be linked. */
   static final String OFFICE_CODE = "1A001B";
+
+  // The provider dev token is entitled to this office (see SecurityConfig).
+  private static final String UPLOAD_DRAFT_OFFICE_CODE = "0Z123A";
 
   private PactApplicationFixtures() {}
 
@@ -36,7 +39,7 @@ final class PactApplicationFixtures {
         .id(applicationId)
         .status(ApplicationStatus.APPLICATION_SUBMITTED)
         .laaReference(laaReference)
-        .applicationContent(content(applicationId, clientFirstName, clientLastName))
+        .applicationContent(content(applicationId, clientFirstName, clientLastName, OFFICE_CODE))
         .build();
   }
 
@@ -51,7 +54,8 @@ final class PactApplicationFixtures {
         .id(applicationId)
         .status(ApplicationStatus.APPLICATION_SUBMITTED)
         .laaReference(laaReference)
-        .applicationContent(content(applicationId, clientFirstName, clientLastName))
+        .applicationContent(
+            content(applicationId, clientFirstName, clientLastName, UPLOAD_DRAFT_OFFICE_CODE))
         .build();
   }
 
@@ -61,12 +65,12 @@ final class PactApplicationFixtures {
   }
 
   private static Map<String, Object> content(
-      UUID applicationId, String clientFirstName, String clientLastName) {
+      UUID applicationId, String clientFirstName, String clientLastName, String officeCode) {
     return Map.ofEntries(
         Map.entry("createdAt", "2026-01-15T09:30:00Z"),
         Map.entry("submittedAt", "2026-01-15T10:00:00Z"),
         Map.entry(
-            "provider", Map.of("officeCode", OFFICE_CODE, "contactEmail", "provider@example.com")),
+            "provider", Map.of("officeCode", officeCode, "contactEmail", "provider@example.com")),
         Map.entry(
             "client",
             Map.ofEntries(

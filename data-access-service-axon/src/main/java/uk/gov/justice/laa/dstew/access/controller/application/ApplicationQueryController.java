@@ -16,6 +16,7 @@ import uk.gov.justice.laa.dstew.access.model.ApplicationResponse;
 import uk.gov.justice.laa.dstew.access.model.ApplicationSortBy;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.model.ApplicationSummaryResponse;
+import uk.gov.justice.laa.dstew.access.model.ApplicationV1Response;
 import uk.gov.justice.laa.dstew.access.model.AutoGranted;
 import uk.gov.justice.laa.dstew.access.model.DomainEventType;
 import uk.gov.justice.laa.dstew.access.model.ServiceName;
@@ -112,6 +113,26 @@ public class ApplicationQueryController implements ApplicationQueryApi {
     ApplicationDetailResult detail = applicationQueryUseCase.getApplicationDetail(id);
     return ResponseEntity.ok(
         responseMapper.toResponse(
+            detail.application(),
+            detail.linkedGroup(),
+            detail.priorAuthorities(),
+            detail.linkedMemberDetails()));
+  }
+
+  /** Returns a versioned draft or submitted Application through the v1 read contract. */
+  @Override
+  @LogMethodArguments
+  @LogMethodResponse
+  public ResponseEntity<ApplicationV1Response> getApplicationByIdV1(
+      ServiceName serviceName, UUID applicationId) {
+    var draft = applicationQueryUseCase.getVersionedDraft(applicationId);
+    if (draft.applicationId() != null) {
+      return ResponseEntity.ok(responseMapper.toDraftV1Response(draft));
+    }
+
+    ApplicationDetailResult detail = applicationQueryUseCase.getApplicationDetail(applicationId);
+    return ResponseEntity.ok(
+        responseMapper.toSubmittedV1Response(
             detail.application(),
             detail.linkedGroup(),
             detail.priorAuthorities(),

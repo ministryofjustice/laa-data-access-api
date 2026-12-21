@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
@@ -48,6 +49,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.annotation.DirtiesContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -55,7 +57,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadCommand;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
+import uk.gov.justice.laa.dstew.access.command.application.draft.ApplicationDraftResult;
 import uk.gov.justice.laa.dstew.access.command.application.draft.CreateApplicationDraftCommand;
+import uk.gov.justice.laa.dstew.access.command.application.draft.FindApplicationDraftQuery;
 import uk.gov.justice.laa.dstew.access.command.application.draft.SubmitApplicationDraftCommand;
 import uk.gov.justice.laa.dstew.access.eventcontent.EventContentStore;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
@@ -83,6 +87,7 @@ import uk.gov.justice.laa.dstew.access.model.MeritsDecisionDetailsRequest;
 import uk.gov.justice.laa.dstew.access.model.MeritsDecisionStatus;
 import uk.gov.justice.laa.dstew.access.model.MeritsDecisionStatusResponse;
 import uk.gov.justice.laa.dstew.access.model.OpponentResponse;
+import uk.gov.justice.laa.dstew.access.model.PriorAuthorityEventResponse;
 import uk.gov.justice.laa.dstew.access.model.PriorAuthorityEventType;
 import uk.gov.justice.laa.dstew.access.model.PriorAuthorityHistoryGroup;
 import uk.gov.justice.laa.dstew.access.model.PriorAuthorityType;
@@ -95,7 +100,9 @@ import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHistoryEventResult;
 import uk.gov.justice.laa.dstew.access.query.application.history.ApplicationHistoryResult;
 import uk.gov.justice.laa.dstew.access.query.application.history.FindApplicationHistoryQuery;
+import uk.gov.justice.laa.dstew.access.query.utils.security.OfficeCodeReadAccessScope;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
@@ -188,7 +195,8 @@ class PostgresAxonIntegrationTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "originalFilename.pdf"));
+            "originalFilename.pdf",
+            AuthenticatedCallerFixture.providerForOffice("1A001B")));
 
     List<Map<String, Object>> events =
         jdbcTemplate.queryForList(
@@ -260,6 +268,13 @@ class PostgresAxonIntegrationTest {
         .contains(documentId.toString())
         .contains("fileSuffix", ".pdf")
         .doesNotContain("originalFilename.pdf", "fileName");
+    int eventsBeforeRejectedUpload =
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+            Integer.class,
+            applicationId.toString());
+    List<String> uploadedEventIdsBeforeRejectedUpload = uploadedEventIds(applicationId);
+
     assertThatThrownBy(
             () ->
                 commandGateway.sendAndWait(
@@ -272,12 +287,54 @@ class PostgresAxonIntegrationTest {
                         "application/pdf",
                         "checksum",
                         "CIVIL_APPLY",
-                        "another.pdf")))
+                        "another.pdf",
+                        AuthenticatedCallerFixture.providerForOffice("1A001B"))))
         .isInstanceOfSatisfying(
             ValidationException.class,
             failure ->
                 assertThat(failure.errors())
                     .contains("Documents can only be uploaded to an application draft"));
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+                Integer.class,
+                applicationId.toString()))
+        .isEqualTo(eventsBeforeRejectedUpload);
+    assertThat(uploadedEventIds(applicationId))
+        .containsExactlyElementsOf(uploadedEventIdsBeforeRejectedUpload);
+  }
+
+  @Test
+  void givenCallerFromDifferentOffice_whenUploadCommandHandled_thenRejectsBeforeAppending() {
+    UUID applicationId = UUID.randomUUID();
+    createDocumentDraft(applicationId);
+    int eventsBefore =
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+            Integer.class,
+            applicationId.toString());
+    ApplicationDocumentUploadCommand command =
+        new ApplicationDocumentUploadCommand(
+            applicationId,
+            UUID.randomUUID(),
+            "GATEWAY_EVIDENCE",
+            Instant.now(),
+            12L,
+            "application/pdf",
+            "checksum",
+            "CIVIL_APPLY",
+            "unauthorised.pdf",
+            AuthenticatedCallerFixture.providerForOffice("3C003D"));
+
+    assertThatThrownBy(() -> commandGateway.sendAndWait(command))
+        .isInstanceOf(AccessDeniedException.class);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM axon.domain_event_entry WHERE aggregate_identifier = ?",
+                Integer.class,
+                applicationId.toString()))
+        .isEqualTo(eventsBefore);
+    assertThat(uploadedEventIds(applicationId)).isEmpty();
   }
 
   @Test
@@ -295,7 +352,8 @@ class PostgresAxonIntegrationTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "client-report.pdf");
+            "client-report.pdf",
+            AuthenticatedCallerFixture.providerForOffice("1A001B"));
     jdbcTemplate.execute(
         """
                 CREATE OR REPLACE FUNCTION axon.reject_test_document_upload()
@@ -464,7 +522,8 @@ class PostgresAxonIntegrationTest {
         "application/pdf",
         "checksum",
         "CIVIL_APPLY",
-        filename);
+        filename,
+        AuthenticatedCallerFixture.providerForOffice("1A001B"));
   }
 
   private List<String> uploadedEventIds(UUID applicationId) {
@@ -529,6 +588,18 @@ class PostgresAxonIntegrationTest {
             String.class);
 
     assertThat(appliedVersions).containsExactlyElementsOf(expectedMigrationVersions());
+    assertThat(appliedVersions).contains("38", "41");
+    assertThat(
+            jdbcTemplate.queryForObject(
+                """
+                SELECT count(*)
+                FROM information_schema.columns
+                WHERE table_schema = 'axon'
+                  AND table_name = 'application_current_state'
+                  AND column_name = 'draft_document_filenames'
+                """,
+                Integer.class))
+        .isZero();
     assertThat(tables)
         .containsExactly(
             "application_current_state",
@@ -691,28 +762,35 @@ class PostgresAxonIntegrationTest {
     ApplicationCreateRequest submitted =
         validCreateApplicationRequest(applicationId, UUID.randomUUID());
     assertThat(post(submitted, headers()).getStatusCode()).isEqualTo(HttpStatus.CREATED);
-    jdbcTemplate.execute(
-        """
-        CREATE OR REPLACE FUNCTION axon.reject_test_application_update()
-        RETURNS trigger AS $$
-        BEGIN
-          IF NEW.aggregate_identifier = '%s' AND NEW.sequence_number = 1 THEN
-            RAISE EXCEPTION 'forced ApplicationUpdatedEvent append failure';
-          END IF;
-          RETURN NEW;
-        END;
-        $$ LANGUAGE plpgsql
-        """
-            .formatted(applicationId));
-    jdbcTemplate.execute(
-        """
-        CREATE TRIGGER reject_test_application_update
-        BEFORE INSERT ON axon.domain_event_entry
-        FOR EACH ROW EXECUTE FUNCTION axon.reject_test_application_update()
-        """);
-
     ResponseEntity<String> response;
+    // Sequence increments survive rollback, proving the trigger saw the uncommitted payload.
+    jdbcTemplate.execute("CREATE SEQUENCE axon.test_application_submit_failure_probe");
     try {
+      jdbcTemplate.execute(
+          """
+          CREATE FUNCTION axon.reject_test_application_update()
+          RETURNS trigger AS $$
+          BEGIN
+            IF NEW.aggregate_identifier = '%1$s' AND NEW.sequence_number = 1
+                AND NEW.payload_type = 'access.ApplicationCreated' THEN
+              IF EXISTS (
+                  SELECT 1 FROM axon.application_data WHERE application_id = '%1$s'::uuid
+              ) THEN
+                PERFORM nextval('axon.test_application_submit_failure_probe');
+              END IF;
+              RAISE EXCEPTION 'forced application submission event append failure';
+            END IF;
+            RETURN NEW;
+          END;
+          $$ LANGUAGE plpgsql
+          """
+              .formatted(applicationId));
+      jdbcTemplate.execute(
+          """
+          CREATE TRIGGER reject_test_application_update
+          BEFORE INSERT ON axon.domain_event_entry
+          FOR EACH ROW EXECUTE FUNCTION axon.reject_test_application_update()
+          """);
       response =
           restTemplate.postForEntity(
               "http://localhost:"
@@ -722,10 +800,16 @@ class PostgresAxonIntegrationTest {
                   + "/submit",
               new HttpEntity<>(headers()),
               String.class);
+      assertThat(
+              jdbcTemplate.queryForObject(
+                  "SELECT is_called FROM axon.test_application_submit_failure_probe",
+                  Boolean.class))
+          .isTrue();
     } finally {
       jdbcTemplate.execute(
           "DROP TRIGGER IF EXISTS reject_test_application_update ON axon.domain_event_entry");
       jdbcTemplate.execute("DROP FUNCTION IF EXISTS axon.reject_test_application_update()");
+      jdbcTemplate.execute("DROP SEQUENCE IF EXISTS axon.test_application_submit_failure_probe");
     }
 
     assertThat(response.getStatusCode().is5xxServerError()).isTrue();
@@ -741,15 +825,16 @@ class PostgresAxonIntegrationTest {
                 Integer.class,
                 applicationId.toString()))
         .isEqualTo(1);
-    assertThat(
-            restTemplate
-                .exchange(
-                    "http://localhost:" + port + "/api/v0/applications/" + applicationId,
-                    HttpMethod.GET,
-                    new HttpEntity<>(headers()),
-                    String.class)
-                .getStatusCode())
-        .isEqualTo(HttpStatus.NOT_FOUND);
+    ApplicationDraftResult draft =
+        queryGateway
+            .query(
+                new FindApplicationDraftQuery(
+                    applicationId, new OfficeCodeReadAccessScope(Set.of("1A001B"))),
+                ApplicationDraftResult.class)
+            .join();
+    assertThat(draft.applicationId()).isEqualTo(applicationId);
+    assertThat(draft.version()).isZero();
+    assertThat(draft.applicationContent()).isEqualTo(submitted.getApplicationContent());
   }
 
   @Test
@@ -1973,12 +2058,12 @@ class PostgresAxonIntegrationTest {
     assertThat(group.getPriorAuthorityType()).isEqualTo(PriorAuthorityType.EXPERT);
     assertThat(group.getEvents()).hasSize(2);
     assertThat(group.getEvents())
-        .extracting(event -> event.getEventType())
+        .extracting(PriorAuthorityEventResponse::getEventType)
         .containsExactlyInAnyOrder(
             PriorAuthorityEventType.PRIOR_AUTHORITY_SUBMITTED,
             PriorAuthorityEventType.ASSIGN_APPLICATION_TO_CASEWORKER);
     assertThat(group.getEvents())
-        .extracting(event -> event.getCaseworkerId())
+        .extracting(PriorAuthorityEventResponse::getCaseworkerId)
         .allSatisfy(
             caseworkerId -> assertThat(caseworkerId).isEqualTo(TestJwtDecoderConfig.CASEWORKER_ID));
   }
@@ -2071,7 +2156,7 @@ class PostgresAxonIntegrationTest {
     assertThat(group.getPriorAuthorityType()).isEqualTo(PriorAuthorityType.EXPERT);
     assertThat(group.getEvents()).hasSize(3);
     assertThat(group.getEvents())
-        .extracting(event -> event.getEventType())
+        .extracting(PriorAuthorityEventResponse::getEventType)
         .containsExactlyInAnyOrder(
             PriorAuthorityEventType.PRIOR_AUTHORITY_SUBMITTED,
             PriorAuthorityEventType.UNASSIGN_APPLICATION_TO_CASEWORKER,
@@ -2196,7 +2281,7 @@ class PostgresAxonIntegrationTest {
     assertThat(group.getPriorAuthorityType()).isEqualTo(PriorAuthorityType.EXPERT);
     assertThat(group.getEvents()).hasSize(4);
     assertThat(group.getEvents())
-        .extracting(event -> event.getEventType())
+        .extracting(PriorAuthorityEventResponse::getEventType)
         .containsExactlyInAnyOrder(
             PriorAuthorityEventType.PRIOR_AUTHORITY_SUBMITTED,
             PriorAuthorityEventType.UNASSIGN_APPLICATION_TO_CASEWORKER,
@@ -2322,13 +2407,13 @@ class PostgresAxonIntegrationTest {
     assertThat(assignedGroup.getPriorAuthorityType()).isEqualTo(PriorAuthorityType.EXPERT);
     assertThat(assignedGroup.getEvents()).hasSize(2);
     assertThat(assignedGroup.getEvents())
-        .extracting(event -> event.getEventType())
+        .extracting(PriorAuthorityEventResponse::getEventType)
         .containsExactlyInAnyOrder(
             PriorAuthorityEventType.PRIOR_AUTHORITY_SUBMITTED,
             PriorAuthorityEventType.ASSIGN_APPLICATION_TO_CASEWORKER);
 
     assertThat(assignedGroup.getEvents())
-        .extracting(event -> event.getCaseworkerId())
+        .extracting(PriorAuthorityEventResponse::getCaseworkerId)
         .allSatisfy(
             caseworkerId -> assertThat(caseworkerId).isEqualTo(TestJwtDecoderConfig.CASEWORKER_ID));
 

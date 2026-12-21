@@ -22,7 +22,8 @@ each state through the real use cases, and `DataAccessApiProviderTests` replays 
 
 1. **Send your real headers.** Only the `Authorization` bearer token is replaced at replay time.
    `X-Service-Name` and everything else is sent exactly as written in the pact.
-2. **The caller is always the dev-token caseworker**, Entra OID
+2. **Application document uploads use the dev provider token.** The token has access to the office
+   that owns the seeded draft. Other requests use the dev-token caseworker, Entra OID
    `00000000-0000-0000-0000-000000000001`. "Assigned to the caseworker" means assigned to that
    identity, so decisions and unassignments replay as that user.
 3. **Use the identifiers a state guarantees.** They are fixed. A GET for any other ID returns 404.
@@ -60,7 +61,7 @@ each state through the real use cases, and `DataAccessApiProviderTests` replays 
 | `application 00000000-0000-0000-0000-000000000006 has notes` | Submitted with at least one note | Note count beyond one | GET notes, POST notes |
 | `applications 00000000-0000-0000-0000-000000000007 and 00000000-0000-0000-0000-000000000008 are linked with 007 as lead` | Both submitted, one family group, `…0007` is lead, `…0008` is member, linked group version 0 | | GET by id with linked group, POST unlink, POST make-lead |
 | `no application exists with id 00000000-0000-0000-0000-00000000dead` | That ID is never created | | Any application endpoint expecting 404 |
-| `a new application draft exists` | A draft created for this interaction only, under a generated identifier: in its aggregate, submittable, accepts document uploads, content schema version 1, office code `1A001B`, status on submission `APPLICATION_SUBMITTED`. Not returned by GET application by id until submitted. Returns `applicationId` as an injected value (see "Using injected identifiers") | Anything time-based | POST application-drafts/{id}/submit, POST applications/{id}/documents |
+| `a new application draft exists` | A draft created for this interaction only, under a generated identifier: in its aggregate, submittable, accepts document uploads, content schema version 1, office code `0Z123A`, status on submission `APPLICATION_SUBMITTED`. Not returned by GET application by id until submitted. Returns `applicationId` as an injected value (see "Using injected identifiers") | Anything time-based | POST application-drafts/{id}/submit, POST applications/{id}/documents |
 | `two new submitted applications exist without a linked group` | Two submitted applications created for this interaction only, under generated identifiers: auto-grant outcome pending, version 0, neither in a linked group, both office code `1A001B`. Returns `applicationId` (for the request path) and `leadApplicationId` (for the request body) as injected values (see "Using injected identifiers"). Linking makes the body application the lead | Anything time-based | POST applications/{id}/link with `linkedGroupVersion` null or omitted, expecting 204 |
 
 ## Work list
@@ -209,8 +210,8 @@ builder
 
 ## Running verification
 
-- Every pull request runs `pactBootCheck`, which boots the provider context and seeds every state
-  without the broker. A state that can no longer be built fails the build here.
+- Every pull request runs `pactBootCheck`. It seeds every state and checks that Pact can upload a
+  document to a fresh application draft, without contacting the broker.
 - Every main build runs `pactTest` against the broker and publishes results for that commit.
 - A consumer publishing a pact triggers the `Pact triggered workflow`, which verifies that consumer
   and branch.

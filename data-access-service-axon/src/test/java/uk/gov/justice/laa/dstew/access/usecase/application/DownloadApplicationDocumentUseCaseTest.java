@@ -19,10 +19,14 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.io.Resource;
+import org.springframework.security.access.AccessDeniedException;
+import uk.gov.justice.laa.dstew.access.command.application.draft.DraftDocumentResult;
+import uk.gov.justice.laa.dstew.access.command.application.draft.FindDraftDocumentQuery;
 import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.query.application.FindApplicationDocumentQuery;
 import uk.gov.justice.laa.dstew.access.query.application.priorauthority.EvidenceDocumentDownload;
+import uk.gov.justice.laa.dstew.access.security.EffectiveAuthorizationProvider;
 import uk.gov.justice.laa.dstew.access.service.sds.SdsService;
 
 @ExtendWith(MockitoExtension.class)
@@ -33,6 +37,7 @@ class DownloadApplicationDocumentUseCaseTest {
 
   @Mock private QueryGateway queryGateway;
   @Mock private SdsService sdsService;
+  @Mock private EffectiveAuthorizationProvider authorization;
 
   @InjectMocks private DownloadApplicationDocumentUseCase useCase;
 
@@ -70,7 +75,29 @@ class DownloadApplicationDocumentUseCaseTest {
     verifyNoInteractions(sdsService);
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void givenIncompleteAuthorization_whenDownloadingSubmittedDocument_thenDeniesAccess(
+      boolean hasRole) {
+    when(queryGateway.query(
+            new FindDraftDocumentQuery(APPLICATION_ID, DOCUMENT_ID), DraftDocumentResult.class))
+        .thenReturn(CompletableFuture.completedFuture(new DraftDocumentResult(false, null)));
+    when(authorization.hasAppRole("LAA_CASEWORKER")).thenReturn(hasRole);
+    if (hasRole) {
+      when(authorization.hasName()).thenReturn(false);
+    }
+
+    assertThatExceptionOfType(AccessDeniedException.class)
+        .isThrownBy(() -> useCase.downloadDocument(APPLICATION_ID, DOCUMENT_ID));
+    verifyNoInteractions(sdsService);
+  }
+
   private void givenQueryReturns(EvidenceDocument document) {
+    when(queryGateway.query(
+            new FindDraftDocumentQuery(APPLICATION_ID, DOCUMENT_ID), DraftDocumentResult.class))
+        .thenReturn(CompletableFuture.completedFuture(new DraftDocumentResult(false, null)));
+    when(authorization.hasAppRole("LAA_CASEWORKER")).thenReturn(true);
+    when(authorization.hasName()).thenReturn(true);
     when(queryGateway.query(
             new FindApplicationDocumentQuery(APPLICATION_ID, DOCUMENT_ID), EvidenceDocument.class))
         .thenReturn(CompletableFuture.completedFuture(document));

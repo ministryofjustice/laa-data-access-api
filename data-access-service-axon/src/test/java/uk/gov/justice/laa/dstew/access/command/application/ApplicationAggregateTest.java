@@ -71,6 +71,8 @@ import uk.gov.justice.laa.dstew.access.exception.InvalidApplicationStateExceptio
 import uk.gov.justice.laa.dstew.access.exception.ResourceNotFoundException;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
 import uk.gov.justice.laa.dstew.access.model.ApplicationStatus;
+import uk.gov.justice.laa.dstew.access.security.OfficeCodeWriteAccessPolicy;
+import uk.gov.justice.laa.dstew.access.testutils.AuthenticatedCallerFixture;
 import uk.gov.justice.laa.dstew.access.util.PayloadFingerprint;
 import uk.gov.justice.laa.dstew.access.validation.JsonSchemaValidator;
 import uk.gov.justice.laa.dstew.access.validation.ValidationException;
@@ -125,7 +127,8 @@ class ApplicationAggregateTest {
                 "application/pdf",
                 "checksum",
                 "CIVIL_APPLY",
-                "original.pdf"))
+                "original.pdf",
+                AuthenticatedCallerFixture.providerForOffice("1A001B")))
         .then()
         .exception(ValidationException.class)
         .noEvents();
@@ -674,7 +677,8 @@ class ApplicationAggregateTest {
             "application/pdf",
             "checksum",
             "CIVIL_APPLY",
-            "originalFilename.pdf");
+            "originalFilename.pdf",
+            AuthenticatedCallerFixture.providerForOffice("1A001B"));
     fixture
         .given()
         .events(draftStartedEvent(applicationId))
@@ -726,7 +730,8 @@ class ApplicationAggregateTest {
                 "application/pdf",
                 "checksum",
                 "CIVIL_APPLY",
-                "original.pdf"))
+                "original.pdf",
+                AuthenticatedCallerFixture.providerForOffice("1A001B")))
         .then()
         .exception(ValidationException.class)
         .noEvents();
@@ -768,7 +773,8 @@ class ApplicationAggregateTest {
                 "application/pdf",
                 "checksum",
                 "CIVIL_APPLY",
-                "original.pdf"))
+                "original.pdf",
+                AuthenticatedCallerFixture.providerForOffice("1A001B")))
         .then()
         .exception(ValidationException.class)
         .noEvents();
@@ -793,7 +799,8 @@ class ApplicationAggregateTest {
                 "application/pdf",
                 "checksum",
                 "CIVIL_APPLY",
-                filename))
+                filename,
+                AuthenticatedCallerFixture.providerForOffice("1A001B")))
         .then()
         .exception(ValidationException.class)
         .noEvents();
@@ -831,7 +838,8 @@ class ApplicationAggregateTest {
                 "application/pdf",
                 "checksum",
                 "CIVIL_APPLY",
-                "changed.pdf"))
+                "changed.pdf",
+                AuthenticatedCallerFixture.providerForOffice("1A001B")))
         .then()
         .exception(ValidationException.class)
         .noEvents();
@@ -867,7 +875,8 @@ class ApplicationAggregateTest {
                 "application/pdf",
                 "checksum",
                 "CIVIL_APPLY",
-                "original.pdf"))
+                "original.pdf",
+                AuthenticatedCallerFixture.providerForOffice("1A001B")))
         .then()
         .exception(ResourceNotFoundException.class)
         .noEvents();
@@ -977,7 +986,8 @@ class ApplicationAggregateTest {
                                     configuration -> new UpdateApplicationCommandHandler())
                                 .autodetectedCommandHandlingComponent(
                                     configuration ->
-                                        new ApplicationDocumentUploadCommandHandler())))
+                                        new ApplicationDocumentUploadCommandHandler(
+                                            mock(OfficeCodeWriteAccessPolicy.class)))))
             .componentRegistry(
                 registry ->
                     registry
