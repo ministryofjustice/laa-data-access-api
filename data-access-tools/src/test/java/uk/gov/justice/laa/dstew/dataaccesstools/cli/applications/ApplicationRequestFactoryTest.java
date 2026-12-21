@@ -69,6 +69,10 @@ class ApplicationRequestFactoryTest {
 
     assertFalse(client.get("firstName").asText().isEmpty());
     assertFalse(client.get("lastName").asText().isEmpty());
+    assertEquals("PB057", proceeding.get("code").asText());
+    assertEquals(
+        "to be represented on an application for a care order",
+        proceeding.get("description").asText());
     assertTrue(proceeding.get("scopeLimitations").get(0).get("code").asText().matches("FM\\d{3}"));
   }
 
