@@ -24,12 +24,15 @@ public final class PriorAuthorityEvolve {
     state.decided = false;
     state.draftContent = event.content();
     state.draftModifiedAt = event.occurredAt();
+    state.createdAt = event.occurredAt();
+    state.modifiedAt = event.occurredAt();
   }
 
   /** Applies a {@link PriorAuthorityDraftUpdatedEvent}, replacing the draft content. */
   public static void apply(PriorAuthorityState state, PriorAuthorityDraftUpdatedEvent event) {
     state.draftContent = event.content();
     state.draftModifiedAt = event.occurredAt();
+    state.modifiedAt = event.occurredAt();
   }
 
   /**
@@ -50,6 +53,8 @@ public final class PriorAuthorityEvolve {
     state.dataVersion = event.dataVersion();
     state.submitted = true;
     state.decided = false;
+    state.submittedAt = event.occurredAt();
+    state.modifiedAt = event.occurredAt();
   }
 
   /** Applies a {@link PriorAuthorityDecisionMadeEvent} to the given state. */
@@ -60,6 +65,8 @@ public final class PriorAuthorityEvolve {
     state.dataVersion = event.dataVersion();
     state.submitted = true;
     state.decided = true;
+    state.decision = event.overallDecision();
+    state.modifiedAt = event.occurredAt();
     if (state.submission != null) {
       state.submission =
           state.submission.withDecision(
@@ -78,12 +85,14 @@ public final class PriorAuthorityEvolve {
   public static void apply(PriorAuthorityState state, WorkItemAssigned event) {
     state.assignmentVersion = event.assignmentVersion();
     state.caseworkerId = event.caseworkerId();
+    state.modifiedAt = event.occurredAt();
   }
 
   /** Applies a generic direct PA unassignment. */
   public static void apply(PriorAuthorityState state, WorkItemUnassigned event) {
     state.assignmentVersion = event.assignmentVersion();
     state.caseworkerId = null;
+    state.modifiedAt = event.occurredAt();
   }
 
   /** Applies a {@link PriorAuthorityDocumentUploadedEvent} to the given state. */
@@ -100,6 +109,7 @@ public final class PriorAuthorityEvolve {
             false,
             event.fileSuffix()));
     state.documentFilenames.put(event.documentId(), event.originalFilename());
+    state.modifiedAt = event.uploadedAt();
   }
 
   /** Applies a {@link PriorAuthorityDocumentDeletedEvent} to the given state. */
@@ -110,12 +120,14 @@ public final class PriorAuthorityEvolve {
                 ? document.withDeleted(true)
                 : document);
     state.documentFilenames.remove(event.documentId());
+    state.modifiedAt = event.deletedAt();
   }
 
   /** Applies a {@link PriorAuthorityDocumentTypeUpdatedEvent} to the given state. */
   public static void apply(
       PriorAuthorityState state, PriorAuthorityDocumentTypeUpdatedEvent event) {
     state.draftModifiedAt = event.occurredAt();
+    state.modifiedAt = event.occurredAt();
     state.uploadedDocuments.replaceAll(
         document ->
             document.documentId().equals(event.documentId())

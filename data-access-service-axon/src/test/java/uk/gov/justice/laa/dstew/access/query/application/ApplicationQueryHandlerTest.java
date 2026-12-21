@@ -24,7 +24,7 @@ import uk.gov.justice.laa.dstew.access.content.priorauthority.EvidenceDocument;
 import uk.gov.justice.laa.dstew.access.document.DocumentMetadata;
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
-import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityReadRepository;
+import uk.gov.justice.laa.dstew.access.query.readmodel.PriorAuthorityReadQuery;
 import uk.gov.justice.laa.dstew.access.query.utils.security.OfficeCodeReadAccessScope;
 import uk.gov.justice.laa.dstew.access.query.utils.security.ReadAccessScope;
 import uk.gov.justice.laa.dstew.access.query.utils.security.UnrestrictedReadAccessScope;
@@ -39,8 +39,8 @@ class ApplicationQueryHandlerTest {
       mock(ApplicationReadRepository.class);
   private final LinkedApplicationGroupReadRepository groupReadRepository =
       mock(LinkedApplicationGroupReadRepository.class);
-  private final PriorAuthorityReadRepository priorAuthorityReadRepository =
-      mock(PriorAuthorityReadRepository.class);
+  private final PriorAuthorityReadQuery priorAuthorityReadQuery =
+      mock(PriorAuthorityReadQuery.class);
   private final ApplicationQueryHandler handler =
       new ApplicationQueryHandler(
           new ApplicationReadModelAssembler(
@@ -48,7 +48,7 @@ class ApplicationQueryHandlerTest {
               applicationReadRepository,
               groupReadRepository,
               mock(ApplicationListIndexReadRepository.class),
-              priorAuthorityReadRepository));
+              priorAuthorityReadQuery));
 
   private final ApplicationCreatedEvent created = applicationCreatedEvent(APPLICATION_ID);
   private final Instant startedAt = created.occurredAt().minusSeconds(3600);

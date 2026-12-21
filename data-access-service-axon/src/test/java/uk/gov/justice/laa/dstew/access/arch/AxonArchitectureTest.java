@@ -277,6 +277,8 @@ class AxonArchitectureTest {
         .doNotHaveSimpleName("ApplicationReadTable")
         .and()
         .doNotHaveSimpleName("LinkedGroupReadTable")
+        .and()
+        .doNotHaveSimpleName("PriorAuthorityReadTable")
         .should()
         .dependOnClassesThat()
         .haveFullyQualifiedName("org.axonframework.modelling.StateManager")

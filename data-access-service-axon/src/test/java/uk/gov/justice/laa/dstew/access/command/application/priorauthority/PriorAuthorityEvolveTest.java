@@ -38,6 +38,10 @@ class PriorAuthorityEvolveTest {
     assertThat(state.getSchemaVersion()).isEqualTo(3);
     assertThat(state.isSubmitted()).isFalse();
     assertThat(state.isDecided()).isFalse();
+    assertThat(state.getCreatedAt()).isEqualTo(occurredAt);
+    assertThat(state.getModifiedAt()).isEqualTo(occurredAt);
+    assertThat(state.getSubmittedAt()).isNull();
+    assertThat(state.getDecision()).isNull();
   }
 
   @Test
@@ -60,6 +64,8 @@ class PriorAuthorityEvolveTest {
     assertThat(state.getBillingType()).isEqualTo("HOURLY");
     assertThat(state.isSubmitted()).isTrue();
     assertThat(state.isDecided()).isFalse();
+    assertThat(state.getSubmittedAt()).isEqualTo(occurredAt);
+    assertThat(state.getModifiedAt()).isEqualTo(occurredAt);
   }
 
   @Test
@@ -88,6 +94,8 @@ class PriorAuthorityEvolveTest {
     assertThat(state.getDataVersion()).isEqualTo(1L);
     assertThat(state.isSubmitted()).isTrue();
     assertThat(state.isDecided()).isTrue();
+    assertThat(state.getDecision()).isEqualTo("REFUSED");
+    assertThat(state.getModifiedAt()).isEqualTo(occurredAt);
   }
 
   @Test
@@ -96,6 +104,7 @@ class PriorAuthorityEvolveTest {
     UUID workItemId = UUID.randomUUID();
     UUID caseworkerId = UUID.randomUUID();
     Instant occurredAt = Instant.parse("2026-08-01T10:00:00Z");
+    Instant unassignedAt = occurredAt.plusSeconds(30);
 
     PriorAuthorityEvolve.apply(
         state,
@@ -110,14 +119,16 @@ class PriorAuthorityEvolveTest {
 
     assertThat(state.getAssignmentVersion()).isEqualTo(4L);
     assertThat(state.getCaseworkerId()).isEqualTo(caseworkerId);
+    assertThat(state.getModifiedAt()).isEqualTo(occurredAt);
 
     PriorAuthorityEvolve.apply(
         state,
         new WorkItemUnassigned(
-            workItemId, WorkItemType.PRIOR_AUTHORITY, UUID.randomUUID(), 3L, 5L, occurredAt));
+            workItemId, WorkItemType.PRIOR_AUTHORITY, UUID.randomUUID(), 3L, 5L, unassignedAt));
 
     assertThat(state.getAssignmentVersion()).isEqualTo(5L);
     assertThat(state.getCaseworkerId()).isNull();
+    assertThat(state.getModifiedAt()).isEqualTo(unassignedAt);
   }
 
   @Test

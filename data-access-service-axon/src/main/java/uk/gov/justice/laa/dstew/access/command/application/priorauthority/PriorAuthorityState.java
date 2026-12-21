@@ -34,6 +34,10 @@ public class PriorAuthorityState {
   long assignmentVersion;
   String priorAuthorityType;
   String billingType;
+  String decision;
+  Instant createdAt;
+  Instant submittedAt;
+  Instant modifiedAt;
   List<DocumentMetadata> uploadedDocuments = new ArrayList<>();
 
   @Getter(AccessLevel.NONE)

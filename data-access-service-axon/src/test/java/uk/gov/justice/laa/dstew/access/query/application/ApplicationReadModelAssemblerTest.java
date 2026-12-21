@@ -27,7 +27,7 @@ import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedAppli
 import uk.gov.justice.laa.dstew.access.query.application.linkedgroup.LinkedApplicationGroupReadRepository;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadModel;
 import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationListIndexReadRepository;
-import uk.gov.justice.laa.dstew.access.query.application.priorauthority.PriorAuthorityReadRepository;
+import uk.gov.justice.laa.dstew.access.query.readmodel.PriorAuthorityReadQuery;
 
 @ExtendWith(MockitoExtension.class)
 class ApplicationReadModelAssemblerTest {
@@ -35,7 +35,7 @@ class ApplicationReadModelAssemblerTest {
   @Mock private ApplicationDataStore applicationDataStore;
   @Mock private LinkedApplicationGroupReadRepository groupReadRepository;
   @Mock private ApplicationListIndexReadRepository listIndexRepository;
-  @Mock private PriorAuthorityReadRepository priorAuthorityReadRepository;
+  @Mock private PriorAuthorityReadQuery priorAuthorityReadQuery;
   @Mock private ApplicationDataPayload payloadWithoutProvider;
   @InjectMocks private ApplicationReadModelAssembler assembler;
 
@@ -116,7 +116,7 @@ class ApplicationReadModelAssemblerTest {
             .memberIds(List.of(applicationId, linkedApplicationId))
             .build();
     when(groupReadRepository.findById(groupId)).thenReturn(Optional.of(group));
-    when(priorAuthorityReadRepository.findAllByApplicationIdIn(List.of(applicationId)))
+    when(priorAuthorityReadQuery.findByApplicationIds(List.of(applicationId)))
         .thenReturn(List.of());
     when(listIndexRepository.findAllById(List.of(applicationId, linkedApplicationId)))
         .thenReturn(
@@ -246,7 +246,7 @@ class ApplicationReadModelAssemblerTest {
   void givenStandaloneApplication_whenAssemblingDetail_thenSkipsGroupLookups() {
     UUID applicationId = UUID.randomUUID();
     var application = ApplicationReadModel.builder().applicationId(applicationId).build();
-    when(priorAuthorityReadRepository.findAllByApplicationIdIn(List.of(applicationId)))
+    when(priorAuthorityReadQuery.findByApplicationIds(List.of(applicationId)))
         .thenReturn(List.of());
 
     var result = assembler.assembleDetail(application);
