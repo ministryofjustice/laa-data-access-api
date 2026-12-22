@@ -17,7 +17,6 @@ import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -26,10 +25,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import uk.gov.justice.laa.dstew.access.model.ApplicationCreateRequest;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
@@ -45,7 +43,6 @@ import uk.gov.justice.laa.dstew.access.usecase.application.ApplicationQueryUseCa
  * scenarios; this class closes the separate gap that nothing previously asserted on {@code
  * ErrorReporter} itself through a live Spring context and HTTP call.
  */
-@Testcontainers
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {"feature.enable-dev-token=true"})
@@ -54,8 +51,10 @@ import uk.gov.justice.laa.dstew.access.usecase.application.ApplicationQueryUseCa
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ErrorReportingHttpBoundaryIntegrationTest {
 
-  @Container @ServiceConnection
-  static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+  @DynamicPropertySource
+  static void database(DynamicPropertyRegistry registry) {
+    TemplatePostgres.registerNewDatabase(registry);
+  }
 
   @LocalServerPort private int port;
 

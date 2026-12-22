@@ -6,23 +6,21 @@ import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 
 /**
- * Boots the full service on a random port against a fresh PostgreSQL Testcontainer per test class.
+ * Boots the full service on a random port against its own database cloned from a migrated template
+ * (see {@link TemplatePostgres}).
  */
-@Testcontainers
 @SpringBootTest(
     classes = DataAccessServiceAxonApplication.class,
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -33,8 +31,10 @@ import uk.gov.justice.laa.dstew.access.testsupport.TestJwtDecoderConfig;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 public abstract class BaseIntegrationTest {
 
-  @Container @ServiceConnection
-  protected static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+  @DynamicPropertySource
+  static void database(DynamicPropertyRegistry registry) {
+    TemplatePostgres.registerNewDatabase(registry);
+  }
 
   @LocalServerPort protected int port;
 

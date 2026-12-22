@@ -21,15 +21,13 @@ import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.observability.ErrorReporter;
 import uk.gov.justice.laa.dstew.access.query.application.ApplicationReadRepository;
@@ -42,7 +40,6 @@ import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
  * ErrorReporter}, and that the cooldown in {@code ReportingErrorHandler} suppresses the retry-storm
  * of re-reports that Axon's automatic segment retries would otherwise generate.
  */
-@Testcontainers
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {"feature.enable-dev-token=true"})
@@ -51,8 +48,10 @@ import uk.gov.justice.laa.dstew.access.testutils.SubmittedApplicationFixture;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ProjectionErrorReportingIntegrationTest {
 
-  @Container @ServiceConnection
-  static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+  @DynamicPropertySource
+  static void database(DynamicPropertyRegistry registry) {
+    TemplatePostgres.registerNewDatabase(registry);
+  }
 
   @Autowired private TestRestTemplate restTemplate;
   @Autowired private ApplicationReadRepository applications;

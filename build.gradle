@@ -54,6 +54,14 @@ subprojects {
         }
     }
 
+    // The LAA Spring Boot plugin enables build info; a changing build.time would
+    // invalidate main resources and rerun unit tests in each Gradle invocation.
+    tasks.matching { it.name == 'bootBuildInfo' }.configureEach {
+        properties {
+            excludes = ['time']
+        }
+    }
+
     afterEvaluate {
         if (plugins.hasPlugin('checkstyle')) {
             checkstyle {

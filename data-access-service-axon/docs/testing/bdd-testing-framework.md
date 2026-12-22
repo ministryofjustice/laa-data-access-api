@@ -78,6 +78,13 @@ The suite can also target another compatible environment by setting the `LAA_BDD
 variables in `BddConfiguration`, including `LAA_BDD_BASE_URL`, `LAA_BDD_TOKEN_URL`,
 `LAA_BDD_TOKEN_ISSUER_HOST`, timeout, and polling interval.
 
+Scenarios run one at a time by default. Set `-Dbdd.parallelism=<n>` (n > 1) to run `n`
+scenarios in parallel. Only the `@smoke` scenarios have been audited for independence; the
+smoke-test workflow runs them with `-Dbdd.parallelism=4`. A scenario that may run in parallel
+must create its own data and keep its state in PicoContainer-injected step objects (which are created per
+scenario), not in static fields, and must not depend on another scenario's data or order.
+Work-list steps locate items by ID rather than position for the same reason.
+
 ## Gherkin
 
 Gherkin is Cucumber's plain-text language for executable examples. A `.feature` file contains a

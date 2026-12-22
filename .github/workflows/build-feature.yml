@@ -119,7 +119,8 @@ jobs:
 
   deploy-ephemeral:
     runs-on: ubuntu-latest
-    needs: [ ecr-publish-service-image, smoke-tests, vulnerability-scan-app, compute-snapshot-version ]
+    # Runs concurrently with smoke-tests (release pr-<number> vs smoke-<run>); a smoke failure still fails the run.
+    needs: [ ecr-publish-service-image, vulnerability-scan-app, compute-snapshot-version ]
 
     environment: uat
     permissions:
