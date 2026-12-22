@@ -139,12 +139,14 @@ Submission and a successful submit retry return that same URI. The read uses the
 aggregate, so a committed draft or submission can be read without waiting for the Application
 projection.
 
-An open versioned draft returns `lifecycle: DRAFT`, its saved content, stash, and version only to a
-provider with access to the recorded owning office. Inaccessible drafts and open legacy drafts
-return `404`, including drafts without a recorded office. After submission, the recorded submission
-selects `lifecycle: SUBMITTED` under the existing submitted-Application read policy, regardless of
-how the Application was created. Submitted responses omit draft stash. If submitted content has
-been erased, the read remains unavailable and does not fall back to draft content.
+An open versioned draft returns `lifecycle: DRAFT`, its saved content, stash, active
+`uploadedDocuments` (excluding deleted documents, with recorded filenames when available), and
+version only to a provider with access to the recorded owning office. Inaccessible drafts and open
+legacy drafts return `404`, including drafts without a recorded office. After submission, the
+recorded submission selects `lifecycle: SUBMITTED` under the existing submitted-Application read
+policy, regardless of how the Application was created. Submitted responses omit draft stash. If
+submitted content has been erased, the read remains unavailable and does not fall back to draft
+content.
 
 ## Dedicated document GET
 

@@ -54,8 +54,77 @@ class GetApplicationResponseMapperTest {
     assertThat(response.getApplicationId()).isEqualTo(applicationId);
     assertThat(response.getApplicationContent()).isEqualTo(content);
     assertThat(response.getStash()).isEqualTo(stash);
+    assertThat(response.getUploadedDocuments()).isEmpty();
     assertThat(response.getVersion()).isEqualTo(2L);
     assertThat(response.getLifecycle()).isEqualTo(ApplicationDraftV1Response.LifecycleEnum.DRAFT);
+  }
+
+  @Test
+  void
+      givenDraftResultWithActiveDeletedAndErasedFilenameDocuments_whenMappedToV1_thenReturnsOrderedActiveDocuments() {
+    UUID applicationId = UUID.randomUUID();
+    UUID activeId = UUID.randomUUID();
+    UUID erasedFilenameId = UUID.randomUUID();
+    UUID deletedId = UUID.randomUUID();
+    Instant uploadedAt = Instant.parse("2026-09-28T10:00:00Z");
+    Map<UUID, String> filenames = new java.util.LinkedHashMap<>();
+    filenames.put(activeId, "evidence.pdf");
+    filenames.put(erasedFilenameId, null);
+    filenames.put(deletedId, "deleted.pdf");
+
+    ApplicationDraftV1Response response =
+        mapper.toDraftV1Response(
+            new ApplicationDraftResult(
+                applicationId,
+                Map.of(),
+                null,
+                1L,
+                List.of(
+                    new DocumentMetadata(
+                        activeId,
+                        "GATEWAY_EVIDENCE",
+                        uploadedAt.plusSeconds(1),
+                        12L,
+                        "application/pdf",
+                        "checksum-1",
+                        "CIVIL_APPLY",
+                        false),
+                    new DocumentMetadata(
+                        deletedId,
+                        "GATEWAY_EVIDENCE",
+                        uploadedAt,
+                        13L,
+                        "application/pdf",
+                        "checksum-deleted",
+                        "CIVIL_APPLY",
+                        true),
+                    new DocumentMetadata(
+                        erasedFilenameId,
+                        null,
+                        uploadedAt,
+                        14L,
+                        "application/pdf",
+                        "checksum-2",
+                        "CIVIL_APPLY",
+                        false)),
+                filenames));
+
+    assertThat(response.getUploadedDocuments())
+        .extracting(doc -> doc.getDocumentId())
+        .containsExactly(erasedFilenameId, activeId);
+    assertThat(response.getUploadedDocuments().getFirst().getFileName()).isNull();
+    assertThat(response.getUploadedDocuments().getFirst().getDocumentType()).isNull();
+    assertThat(response.getUploadedDocuments().getLast().getFileName()).isEqualTo("evidence.pdf");
+    assertThat(response.getUploadedDocuments().getLast().getDocumentType())
+        .isEqualTo(DocumentType.GATEWAY_EVIDENCE);
+    assertThat(response.getUploadedDocuments().getLast().getSize()).isEqualTo(12L);
+    assertThat(response.getUploadedDocuments().getLast().getContentType())
+        .isEqualTo("application/pdf");
+    assertThat(response.getUploadedDocuments().getLast().getChecksum()).isEqualTo("checksum-1");
+    assertThat(response.getUploadedDocuments().getLast().getSourceService())
+        .isEqualTo("CIVIL_APPLY");
+    assertThat(response.getUploadedDocuments().getLast().getUploadedAt())
+        .isEqualTo(uploadedAt.plusSeconds(1).atOffset(ZoneOffset.UTC));
   }
 
   @Test

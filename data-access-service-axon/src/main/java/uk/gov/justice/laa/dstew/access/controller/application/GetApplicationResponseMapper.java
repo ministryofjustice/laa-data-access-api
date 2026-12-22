@@ -132,6 +132,8 @@ public class GetApplicationResponseMapper {
         new ApplicationDraftV1Response()
             .applicationId(draft.applicationId())
             .applicationContent(draft.applicationContent())
+            .uploadedDocuments(
+                toUploadedDocuments(draft.uploadedDocuments(), draft.documentFilenames()))
             .version(draft.version())
             .lifecycle(ApplicationDraftV1Response.LifecycleEnum.DRAFT);
     response.setStash(draft.stash());
@@ -175,12 +177,17 @@ public class GetApplicationResponseMapper {
   }
 
   private List<ApplicationDocumentResponse> toUploadedDocuments(ApplicationReadModel application) {
-    if (application.getUploadedDocuments() == null) {
+    return toUploadedDocuments(
+        application.getUploadedDocuments(), application.getDocumentFilenames());
+  }
+
+  private List<ApplicationDocumentResponse> toUploadedDocuments(
+      List<DocumentMetadata> uploadedDocuments, Map<UUID, String> documentFilenames) {
+    if (uploadedDocuments == null) {
       return List.of();
     }
-    Map<UUID, String> filenames =
-        application.getDocumentFilenames() == null ? Map.of() : application.getDocumentFilenames();
-    return application.getUploadedDocuments().stream()
+    Map<UUID, String> filenames = documentFilenames == null ? Map.of() : documentFilenames;
+    return uploadedDocuments.stream()
         .filter(document -> !document.deleted())
         .sorted(
             Comparator.comparing(DocumentMetadata::uploadedAt)
@@ -189,7 +196,10 @@ public class GetApplicationResponseMapper {
             document ->
                 new ApplicationDocumentResponse()
                     .documentId(document.documentId())
-                    .documentType(DocumentType.fromValue(document.documentType()))
+                    .documentType(
+                        document.documentType() == null
+                            ? null
+                            : DocumentType.fromValue(document.documentType()))
                     .fileName(filenames.get(document.documentId()))
                     .uploadedAt(document.uploadedAt().atOffset(ZoneOffset.UTC))
                     .size(document.size())

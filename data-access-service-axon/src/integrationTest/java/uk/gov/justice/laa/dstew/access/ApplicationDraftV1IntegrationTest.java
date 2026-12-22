@@ -1418,6 +1418,111 @@ class ApplicationDraftV1IntegrationTest {
   }
 
   @Test
+  void draftV1ReadReturnsActiveUploadedDocumentsWithFilenamesImmediatelyAfterUpload()
+      throws Exception {
+    ResponseEntity<String> created = create(Map.of(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+
+    JsonNode initialDraft =
+        objectMapper.readTree(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getBody());
+    assertThat(initialDraft.path("lifecycle").asText()).isEqualTo("DRAFT");
+    assertThat(initialDraft.path("uploadedDocuments").isArray()).isTrue();
+    assertThat(initialDraft.path("uploadedDocuments")).isEmpty();
+
+    when(sdsService.saveEvidenceFile(any(), any(), any()))
+        .thenReturn(new SdsUploadResult(null, null, "draft-checksum"));
+    byte[] content = "%PDF-1.4\nevidence".getBytes(StandardCharsets.UTF_8);
+    MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+    body.add(
+        "file",
+        new ByteArrayResource(content) {
+          @Override
+          public String getFilename() {
+            return "bank-statement.pdf";
+          }
+        });
+    body.add("documentType", "GATEWAY_EVIDENCE");
+    HttpHeaders multipart = headers(TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    multipart.setContentType(MediaType.MULTIPART_FORM_DATA);
+    String id = objectMapper.readTree(created.getBody()).path("applicationId").asText();
+    ResponseEntity<String> upload =
+        restTemplate.postForEntity(
+            "http://localhost:" + port + "/api/v0/applications/" + id + "/documents",
+            new HttpEntity<>(body, multipart),
+            String.class);
+    assertThat(upload.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    String documentId = objectMapper.readTree(upload.getBody()).path("documentId").asText();
+
+    ResponseEntity<String> readAfterUpload =
+        get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
+    assertThat(readAfterUpload.getStatusCode()).isEqualTo(HttpStatus.OK);
+    JsonNode draftAfterUpload = objectMapper.readTree(readAfterUpload.getBody());
+    assertThat(draftAfterUpload.path("lifecycle").asText()).isEqualTo("DRAFT");
+    JsonNode uploadedDocuments = draftAfterUpload.path("uploadedDocuments");
+    assertThat(uploadedDocuments.isArray()).isTrue();
+    assertThat(uploadedDocuments).hasSize(1);
+    JsonNode doc = uploadedDocuments.get(0);
+    assertThat(doc.path("documentId").asText()).isEqualTo(documentId);
+    assertThat(doc.path("documentType").asText()).isEqualTo("GATEWAY_EVIDENCE");
+    assertThat(doc.path("fileName").asText()).isEqualTo("bank-statement.pdf");
+    assertThat(doc.path("size").asLong()).isEqualTo(content.length);
+    assertThat(doc.path("contentType").asText()).isEqualTo("application/pdf");
+    assertThat(doc.path("checksum").asText()).isEqualTo("draft-checksum");
+    assertThat(doc.path("sourceService").asText()).isEqualTo("CIVIL_APPLY");
+    assertThat(doc.path("uploadedAt").asText()).isNotBlank();
+
+    assertThat(
+            update(
+                    id,
+                    Map.of("version", 0, "applicationContent", Map.of("step", "documents")),
+                    TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    JsonNode draftAfterUpdate =
+        objectMapper.readTree(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getBody());
+    assertThat(draftAfterUpdate.path("uploadedDocuments")).hasSize(1);
+    assertThat(draftAfterUpdate.path("uploadedDocuments").get(0).path("documentId").asText())
+        .isEqualTo(documentId);
+    assertThat(draftAfterUpdate.path("uploadedDocuments").get(0).path("fileName").asText())
+        .isEqualTo("bank-statement.pdf");
+
+    eventContentStore.erase(
+        jdbcTemplate.queryForList(
+            "SELECT event_identifier FROM axon.domain_event_entry WHERE aggregate_identifier = ?"
+                + " AND payload_type = 'access.ApplicationDocumentUploaded'",
+            String.class,
+            id));
+    JsonNode draftAfterUploadContentErased =
+        objectMapper.readTree(
+            get(created.getHeaders().getLocation(), TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN)
+                .getBody());
+    assertThat(draftAfterUploadContentErased.path("uploadedDocuments")).hasSize(1);
+    assertThat(
+            draftAfterUploadContentErased
+                .path("uploadedDocuments")
+                .get(0)
+                .path("documentId")
+                .asText())
+        .isEqualTo(documentId);
+    assertThat(
+            draftAfterUploadContentErased
+                    .path("uploadedDocuments")
+                    .get(0)
+                    .path("fileName")
+                    .isMissingNode()
+                || draftAfterUploadContentErased
+                    .path("uploadedDocuments")
+                    .get(0)
+                    .path("fileName")
+                    .isNull())
+        .isTrue();
+  }
+
+  @Test
   void repeatingCreateGeneratesAnotherDraft() {
     Map<String, Object> body = Map.of();
     ResponseEntity<String> first = create(body, TestJwtDecoderConfig.OFFICE_A_BEARER_TOKEN);
@@ -1919,7 +2024,11 @@ class ApplicationDraftV1IntegrationTest {
     JsonNode draftVariant = openApi.at("/components/schemas/ApplicationDraftV1Response");
     assertThat(draftVariant.toString())
         .as("ApplicationDraftV1Response schema: %s", draftVariant)
-        .contains("lifecycle");
+        .contains("ApplicationDraftResponse", "lifecycle");
+    JsonNode draftSchema = openApi.at("/components/schemas/ApplicationDraftResponse");
+    assertThat(draftSchema.at("/properties/uploadedDocuments/items/$ref").asText())
+        .isEqualTo("#/components/schemas/ApplicationDocumentResponse");
+    assertThat(draftSchema.at("/required").toString()).contains("uploadedDocuments");
     JsonNode submittedVariant = openApi.at("/components/schemas/ApplicationSubmittedV1Response");
     assertThat(submittedVariant.toString())
         .as("ApplicationSubmittedV1Response schema: %s", submittedVariant)
