@@ -45,6 +45,62 @@ class ApplicationDraftQueryHandlerTest {
   }
 
   @Test
+  void draftQueryReturnsUploadedDocumentsAndNullableDraftFilenames() {
+    UUID applicationId = UUID.randomUUID();
+    UUID activeId = UUID.randomUUID();
+    UUID erasedId = UUID.randomUUID();
+    Instant uploadedAt = Instant.parse("2026-09-28T15:10:27.430Z");
+    Map<UUID, String> filenames = new java.util.LinkedHashMap<>();
+    filenames.put(activeId, "evidence.pdf");
+    filenames.put(erasedId, null);
+    DocumentMetadata activeDoc =
+        new DocumentMetadata(
+            activeId,
+            "GATEWAY_EVIDENCE",
+            uploadedAt,
+            12L,
+            "application/pdf",
+            "checksum",
+            "CIVIL_APPLY",
+            false,
+            ".pdf");
+    DocumentMetadata erasedDoc =
+        new DocumentMetadata(
+            erasedId,
+            null,
+            uploadedAt.plusSeconds(1),
+            14L,
+            "application/pdf",
+            "checksum-2",
+            "CIVIL_APPLY",
+            false,
+            null);
+    ApplicationAggregate application = mock(ApplicationAggregate.class);
+    ApplicationState state = mock(ApplicationState.class);
+    when(application.getApplicationId()).thenReturn(applicationId);
+    when(application.getState()).thenReturn(state);
+    when(state.isSubmissionRecorded()).thenReturn(false);
+    when(state.isVersionedDraft()).thenReturn(true);
+    when(state.getOfficeCode()).thenReturn("1A001B");
+    when(state.draftApplicationContent()).thenReturn(Optional.of(Map.of("step", "docs")));
+    when(state.getDraftStash()).thenReturn(Map.of("cursor", 1));
+    when(state.getApplicationVersion()).thenReturn(3L);
+    when(state.getUploadedDocuments()).thenReturn(List.of(activeDoc, erasedDoc));
+    when(state.getDraftDocumentFilenames()).thenReturn(filenames);
+
+    var query =
+        new FindApplicationDraftQuery(
+            applicationId, new OfficeCodeReadAccessScope(Set.of("1A001B")), true);
+    ApplicationDraftResult result = handler.handle(query, application);
+
+    assertThat(result.applicationId()).isEqualTo(applicationId);
+    assertThat(result.version()).isEqualTo(3L);
+    assertThat(result.uploadedDocuments()).containsExactly(activeDoc, erasedDoc);
+    assertThat(result.documentFilenames()).containsEntry(activeId, "evidence.pdf");
+    assertThat(result.documentFilenames()).containsEntry(erasedId, null);
+  }
+
+  @Test
   void uploadAccessTreatsErasedDraftAsUnavailable() {
     var query = new ApplicationDraftUploadAccessQuery(UUID.randomUUID());
     ApplicationAggregate application = mock(ApplicationAggregate.class);

@@ -1,6 +1,11 @@
 package uk.gov.justice.laa.dstew.access.command.application.handler;
 
 import jakarta.annotation.Nullable;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.axonframework.messaging.queryhandling.annotation.QueryHandler;
 import org.axonframework.modelling.annotation.InjectEntity;
 import org.springframework.stereotype.Component;
@@ -61,14 +66,19 @@ public class ApplicationDraftQueryHandler {
     if (officeCode == null || !query.accessScope().permitsOfficeCode(officeCode.trim())) {
       return ApplicationDraftResult.NONE;
     }
+    var state = application.getState();
     return ApplicationCommandHandlerSupport.findDraft(application)
         .map(
             draft ->
                 new ApplicationDraftResult(
                     query.applicationId(),
                     draft.applicationContent(),
-                    application.getState().getDraftStash(),
-                    application.getState().getApplicationVersion()))
+                    state.getDraftStash(),
+                    state.getApplicationVersion(),
+                    state.getUploadedDocuments() == null
+                        ? List.of()
+                        : List.copyOf(state.getUploadedDocuments()),
+                    copyFilenames(state.getDraftDocumentFilenames())))
         .orElse(ApplicationDraftResult.NONE);
   }
 
@@ -89,5 +99,13 @@ public class ApplicationDraftQueryHandler {
       return new ApplicationDraftUploadAccess(false, null);
     }
     return new ApplicationDraftUploadAccess(true, application.getOfficeCode());
+  }
+
+  private static Map<UUID, @org.jspecify.annotations.Nullable String> copyFilenames(
+      @Nullable Map<UUID, @org.jspecify.annotations.Nullable String> filenames) {
+    if (filenames == null || filenames.isEmpty()) {
+      return Map.of();
+    }
+    return Collections.unmodifiableMap(new LinkedHashMap<>(filenames));
   }
 }
