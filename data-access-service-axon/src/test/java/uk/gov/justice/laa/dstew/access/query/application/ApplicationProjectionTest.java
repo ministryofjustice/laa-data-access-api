@@ -1,6 +1,7 @@
 package uk.gov.justice.laa.dstew.access.query.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -33,6 +34,8 @@ import org.springframework.data.domain.Sort;
 import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentDeletedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentTypeUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataId;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
@@ -1063,5 +1066,93 @@ class ApplicationProjectionTest {
     StalledAssessments result = projection.handle(new FindStalledAssessmentsQuery(threshold));
 
     assertThat(result.applications()).isEmpty();
+  }
+
+  @Test
+  void givenDraftDocumentDeleted_whenProjected_thenMarksOnlyTargetDeletedAndPreservesLatestTime() {
+    UUID applicationId = UUID.randomUUID();
+    UUID deletedDocumentId = UUID.randomUUID();
+    UUID keptDocumentId = UUID.randomUUID();
+    Instant uploadedAt = Instant.parse("2026-09-28T10:00:00Z");
+    Instant deletedAt = uploadedAt.plusSeconds(30);
+    ApplicationReadModel application =
+        ApplicationReadModel.builder()
+            .applicationId(applicationId)
+            .uploadedDocuments(
+                List.of(
+                    uploadedDocument(deletedDocumentId, uploadedAt, false),
+                    uploadedDocument(keptDocumentId, uploadedAt, false)))
+            .build();
+    when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.of(application));
+
+    projection.on(
+        new ApplicationDraftDocumentDeletedEvent(applicationId, deletedDocumentId, deletedAt));
+    assertThat(application.getModifiedAt()).isEqualTo(deletedAt);
+
+    projection.on(
+        new ApplicationDraftDocumentDeletedEvent(
+            applicationId, deletedDocumentId, uploadedAt.minusSeconds(10)));
+
+    assertThat(application.getUploadedDocuments())
+        .extracting(DocumentMetadata::documentId, DocumentMetadata::deleted)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(deletedDocumentId, true),
+            org.assertj.core.groups.Tuple.tuple(keptDocumentId, false));
+    assertThat(application.getModifiedAt()).isEqualTo(deletedAt);
+  }
+
+  @Test
+  void givenDraftDocumentTypeUpdated_whenProjected_thenUpdatesOnlyActiveMatchingDocument() {
+    UUID applicationId = UUID.randomUUID();
+    UUID activeDocumentId = UUID.randomUUID();
+    UUID deletedDocumentId = UUID.randomUUID();
+    Instant uploadedAt = Instant.parse("2026-09-28T10:00:00Z");
+    Instant updatedAt = uploadedAt.plusSeconds(30);
+    ApplicationReadModel application =
+        ApplicationReadModel.builder()
+            .applicationId(applicationId)
+            .modifiedAt(uploadedAt)
+            .uploadedDocuments(
+                List.of(
+                    uploadedDocument(activeDocumentId, uploadedAt, false),
+                    uploadedDocument(deletedDocumentId, uploadedAt, true)))
+            .build();
+    when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.of(application));
+
+    projection.on(
+        new ApplicationDraftDocumentTypeUpdatedEvent(
+            applicationId, activeDocumentId, "COURT_ORDER", updatedAt));
+    projection.on(
+        new ApplicationDraftDocumentTypeUpdatedEvent(
+            applicationId, deletedDocumentId, "INVOICE", uploadedAt.minusSeconds(5)));
+
+    assertThat(application.getUploadedDocuments())
+        .extracting(DocumentMetadata::documentId, DocumentMetadata::documentType)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(activeDocumentId, "COURT_ORDER"),
+            org.assertj.core.groups.Tuple.tuple(deletedDocumentId, "GATEWAY_EVIDENCE"));
+    assertThat(application.getModifiedAt()).isEqualTo(updatedAt);
+  }
+
+  @Test
+  void givenMissingApplication_whenDraftDocumentEventsProjected_thenThrowsIllegalStateException() {
+    UUID applicationId = UUID.randomUUID();
+    UUID documentId = UUID.randomUUID();
+    when(applicationReadRepository.findById(applicationId)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(
+            () ->
+                projection.on(
+                    new ApplicationDraftDocumentDeletedEvent(
+                        applicationId, documentId, Instant.EPOCH)))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining(applicationId.toString());
+    assertThatThrownBy(
+            () ->
+                projection.on(
+                    new ApplicationDraftDocumentTypeUpdatedEvent(
+                        applicationId, documentId, "COURT_ORDER", Instant.EPOCH)))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining(applicationId.toString());
   }
 }

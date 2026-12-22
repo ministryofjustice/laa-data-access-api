@@ -25,6 +25,8 @@ import uk.gov.justice.laa.dstew.access.applicationcontent.ApplicationStatus;
 import uk.gov.justice.laa.dstew.access.applicationcontent.DecisionValue;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationCreatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.ApplicationDocumentUploadedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentDeletedEvent;
+import uk.gov.justice.laa.dstew.access.command.application.ApplicationDraftDocumentTypeUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.AutoGrantedState;
 import uk.gov.justice.laa.dstew.access.command.application.certificate.ApplicationCertificateUpdatedEvent;
 import uk.gov.justice.laa.dstew.access.command.application.data.ApplicationDataPayload;
@@ -55,9 +57,9 @@ import uk.gov.justice.laa.dstew.access.query.application.listindex.ApplicationLi
  *
  * <p>Reads event content. It stores the potential duplicates from {@link ApplicationCreatedEvent};
  * the document type, size, content type, source service and file suffix of each document from
- * {@link ApplicationDocumentUploadedEvent}; and, until the draft is submitted, each document's
- * original filename from the same event. Erasure reaches this content through replay: resetting and
- * replaying the projection after erasure rebuilds these values as absent.
+ * {@link ApplicationDocumentUploadedEvent}, later draft document type corrections, and removal from
+ * draft evidence without storing original filenames. Resetting and replaying the projection after
+ * erasure rebuilds erased values as absent.
  */
 @Component
 @SequencingPolicy
@@ -369,6 +371,51 @@ public class ApplicationProjection {
     applicationReadRepository.save(application);
   }
 
+  /** Hides removed evidence in the filename-free document metadata. */
+  @EventHandler
+  public void on(ApplicationDraftDocumentDeletedEvent event) {
+    ApplicationReadModel application =
+        applicationReadRepository
+            .findById(event.applicationId())
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "Application not found for document deletion: " + event.applicationId()));
+    application.setUploadedDocuments(
+        application.getUploadedDocuments().stream()
+            .map(
+                document ->
+                    document.documentId().equals(event.documentId())
+                        ? document.withDeleted(true)
+                        : document)
+            .toList());
+    advanceDocumentModifiedAt(application, event.occurredAt());
+    applicationReadRepository.save(application);
+  }
+
+  /** Updates only the affected document's classification and the last-modified time. */
+  @EventHandler
+  public void on(ApplicationDraftDocumentTypeUpdatedEvent event) {
+    ApplicationReadModel application =
+        applicationReadRepository
+            .findById(event.applicationId())
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "Application not found for document type update: "
+                            + event.applicationId()));
+    application.setUploadedDocuments(
+        application.getUploadedDocuments().stream()
+            .map(
+                document ->
+                    document.documentId().equals(event.documentId()) && !document.deleted()
+                        ? document.withDocumentType(event.documentType())
+                        : document)
+            .toList());
+    advanceDocumentModifiedAt(application, event.occurredAt());
+    applicationReadRepository.save(application);
+  }
+
   /** Creates the current-state row when an application draft is started. */
   @EventHandler
   public void on(ApplicationDraftStartedEvent event) {
@@ -471,6 +518,13 @@ public class ApplicationProjection {
   @ResetHandler
   public void reset() {
     applicationReadRepository.deleteAllInBatch();
+  }
+
+  private static void advanceDocumentModifiedAt(
+      ApplicationReadModel application, Instant occurredAt) {
+    if (application.getModifiedAt() == null || occurredAt.isAfter(application.getModifiedAt())) {
+      application.setModifiedAt(occurredAt);
+    }
   }
 
   private Sort buildSort(String sortBy, String orderBy) {

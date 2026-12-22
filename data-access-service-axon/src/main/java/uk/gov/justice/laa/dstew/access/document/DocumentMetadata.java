@@ -4,12 +4,13 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.With;
+import org.jspecify.annotations.Nullable;
 
 /** Filename-free, replayable document metadata shared by application types. */
 @With
 public record DocumentMetadata(
     UUID documentId,
-    String documentType,
+    @Nullable String documentType,
     Instant uploadedAt,
     Long size,
     String contentType,

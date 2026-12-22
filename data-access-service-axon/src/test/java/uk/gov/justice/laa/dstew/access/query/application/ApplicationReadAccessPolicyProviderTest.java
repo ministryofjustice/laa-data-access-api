@@ -19,12 +19,13 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import uk.gov.justice.laa.dstew.access.query.utils.security.OfficeCodeReadAccessScope;
 import uk.gov.justice.laa.dstew.access.query.utils.security.UnrestrictedReadAccessScope;
+import uk.gov.justice.laa.dstew.access.security.AuthenticatedCallerFactory;
 import uk.gov.justice.laa.dstew.access.security.SecurityHelper;
 
 class ApplicationReadAccessPolicyProviderTest {
 
   private final ApplicationReadAccessPolicyProvider policy =
-      new ApplicationReadAccessPolicyProvider();
+      new ApplicationReadAccessPolicyProvider(new AuthenticatedCallerFactory());
 
   @AfterEach
   void clearSecurityContext() {
