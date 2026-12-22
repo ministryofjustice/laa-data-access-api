@@ -78,14 +78,15 @@ class ApplicationListIndexSpecificationTest {
   }
 
   @Test
-  void givenLaaReferenceFilter_whenBuilt_thenAddsEqualPredicate() {
+  void givenLaaReferenceFilter_whenBuilt_thenAddsCaseInsensitiveContainsPredicate() {
     FindAllApplicationsQuery query =
-        new FindAllApplicationsQuery(null, "LAA-123", null, null, null, null, null, null, 1, 20);
+        new FindAllApplicationsQuery(null, "A-12", null, null, null, null, null, null, 1, 20);
 
     ApplicationListIndexSpecification.from(query).toPredicate(root, criteriaQuery, cb);
 
     verify(root).get("laaReference");
-    verify(cb).equal(any(), eq("LAA-123"));
+    verify(cb).lower(any());
+    verify(cb).like(any(Expression.class), eq("%a-12%"));
   }
 
   @Test
@@ -152,22 +153,13 @@ class ApplicationListIndexSpecificationTest {
   void givenMultipleFilters_whenBuilt_thenCombinesAllPredicatesIntoAnd() {
     FindAllApplicationsQuery query =
         new FindAllApplicationsQuery(
-            "APPLICATION_SUBMITTED",
-            "LAA-123",
-            "MEDIATION",
-            null,
-            "Smith",
-            null,
-            null,
-            null,
-            1,
-            20);
+            "APPLICATION_SUBMITTED", "AA-1", "MEDIATION", null, "Smith", null, null, null, 1, 20);
 
     ApplicationListIndexSpecification.from(query).toPredicate(root, criteriaQuery, cb);
 
     // Three filters: status, laaReference, matterType + clientLastName = 4 predicates
     verify(cb).equal(any(), eq("APPLICATION_SUBMITTED"));
-    verify(cb).equal(any(), eq("LAA-123"));
+    verify(cb).like(any(Expression.class), eq("%aa-1%"));
     verify(cb).equal(any(), eq("MEDIATION"));
     verify(cb).like(any(Expression.class), eq("smith%"));
   }
